@@ -598,7 +598,7 @@ struct MissionPanel: View {
             foldLabel(mission.stops[index], count: count, open: open) { store.stageExpanded["\(mission.id):\(index)"] = !open }
                 .accessibilityLabel(count == 1 ? String(localized: "\(mission.stops[index]), 1 job") : String(localized: "\(mission.stops[index]), \(count) jobs"))
         } else {
-            Text(mission.stops[index]).font(Typeface.bodyStrong).foregroundStyle(.secondary)
+            Text(mission.stops[index]).font(Typeface.calloutStrong).foregroundStyle(.secondary)
                 .padding(.leading, WorkspaceStyle.rowTitleInset).accessibilityAddTraits(.isHeader)
         }
     }
@@ -609,7 +609,7 @@ struct MissionPanel: View {
             withAnimation(Motion.reduced(Motion.expand, reduceMotion)) { toggle() }
         } label: {
             HStack(spacing: Space.s) {
-                Text(title).font(Typeface.bodyStrong).foregroundStyle(.secondary)
+                Text(title).font(Typeface.calloutStrong).foregroundStyle(.secondary)
                 if let count { Text(count, format: .number).font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary) }
                 Image(systemName: "chevron.down").font(Symbol.badge).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 0 : -90)).offset(x: open ? 0 : Symbol.chevronNudge)

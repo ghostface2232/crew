@@ -131,9 +131,9 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | `minorTitle` | 16 semibold | Rounded | Titles of suggestions that are not work under way: an issue card's title |
 | `headline` | 16 medium | Display | The request in an approval or question; a debate round's title |
 | `subheadline` | 14 semibold | Text | Detail section titles |
-| `bodyStrong` | 14 medium | Text | Row titles, report headings, a mission stop's name above its jobs, a detail item's title, a model's name in Model Scores |
+| `bodyStrong` | 14 medium | Text | Row titles, report headings, a detail item's title, a model's name in Model Scores |
 | `body` | 14 regular | Text | What the user types: message editors, the New Job sheet's fields; a question's answer row and its choices take `callout` |
-| `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, the attention banner |
+| `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, the attention banner, a mission stop's name above its jobs and the Wrap-up label, a size under the row titles they head |
 | `callout` | 13 regular | Text | Text in the detail panel: facts, reports, debate messages and points, notes |
 | `captionStrong` | 12 semibold | Text | The current mission step's name on the track; other step names use `caption` |
 | `chip` | 12 medium | Text | Status chips, the summary's labels |

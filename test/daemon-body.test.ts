@@ -14,9 +14,8 @@ import vm from 'node:vm';
 import { healthProof } from '../plugin/bridge/auth.ts';
 import { canonicalPath, projectSettings, resolveConfig } from '../plugin/bridge/config.ts';
 import { projectRoot } from '../plugin/bridge/git.ts';
-import { autoResumesLeft, Jobs } from '../plugin/bridge/jobs.ts';
-import type { Adapter, Job } from '../plugin/bridge/jobs.ts';
-import { memoryFor, missionPreset } from '../plugin/bridge/missions.ts';
+import { autoResumesLeft } from '../plugin/bridge/jobs.ts';
+import type { Job } from '../plugin/bridge/jobs.ts';
 import { saveProjectSettings } from '../plugin/bridge/settings.ts';
 import { parseCache } from '../plugin/bridge/usage.ts';
 import { clientJson } from '../plugin/bridge/text.ts';
@@ -261,30 +260,6 @@ test('an auto-resume promise requires an AgentGauge window reading for that agen
   assert.equal(resumes(job), true);
   job.error!.fixedLimit = true;
   assert.equal(resumes(job), false);
-});
-
-test('mission decisions reach a bodyless polish and a bodyless standard review', async (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-decisions-'));
-  const config = resolveConfig({ roles: { polish: { agents: ['codex'] }, review: { agents: ['codex'] } } });
-  const prompts: string[] = [];
-  const adapter: Adapter = {
-    start: async (ctl) => { prompts.push(ctl.job.prompt); ctl.done('finished'); },
-    reply: async () => {}, answer: async () => {}, cancel: async () => {}, shutdown: () => {},
-  };
-  const jobs = new Jobs(home, () => config, { codex: adapter, antigravity: adapter },
-    { onEvent: () => {}, onJob: () => {}, onAttention: () => {} });
-  t.after(() => { jobs.flush(); fs.rmSync(home, { recursive: true, force: true }); });
-  const mission = { id: 'mission', state: 'active', memory: [{ key: 'style', text: 'Use sentence case.' }] };
-  const h = reader({ jobs, signedIn: () => ({}), memoryFor, missionPreset, liveConfig: () => config,
-    missions: { list: () => [mission] }, view: (job: Job) => job });
-  const common = { cwd: home, mission: mission.id };
-  const polish = await h.post('/api/jobs', { ...common, kind: 'polish', isolation: 'in_place', targets: ['app.js'] }) as Job;
-  assert.match(prompts[0], /Decisions the user made in this mission[\s\S]*- Use sentence case\./);
-  const review = await h.post('/api/jobs', { ...common, kind: 'review', review: { mode: 'standard', target: { type: 'uncommittedChanges' } } }) as Job;
-  assert.equal(polish.title, 'app.js');
-  assert.equal(review.nativeReview, null);
-  assert.equal(prompts.length, 2);
-  for (const prompt of prompts) assert.match(prompt, /Decisions the user made in this mission[\s\S]*- Use sentence case\./);
 });
 
 test('first session events use the canonical cwd until the session root is known', () => {

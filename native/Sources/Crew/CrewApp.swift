@@ -95,7 +95,7 @@ private struct MenuBarMenu: View {
         if !recent.isEmpty {
             Divider()
             // Choosing one scopes the window to it and keeps the page, as the sidebar does.
-            Section("Recent projects") {
+            Section("Recent Projects") {
                 ForEach(recent, id: \.self) { path in
                     Button { show(nil); store.project = path } label: {
                         Label(projectName(path, among: paths), systemImage: ProjectIcons.symbol(store.state.projects?[path]?.icon))

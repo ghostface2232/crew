@@ -173,7 +173,7 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 These views keep their own geometry next to their code, built from the tokens above.
 
 **Mission track (`MissionTrack`).**
-- Step markers are `marker` (24-point) circles. The first and last marker centers sit at least `inset` (16 points: `rowTitleInset` plus half a marker) in from the edges, which puts an end marker's edge on the card's leading or trailing line. When the longer of the two end names does not fit under its marker, both end markers move in by half that name's width; a name between 24 and 32 points wide still starts a little before the card's line. The other markers are spread evenly between them.
+- Step markers are `marker` (24-point) circles. The first and last marker centers sit at least `inset` (16 points: `rowTitleInset` plus half a marker) in from the edges, which puts an end marker's edge on the card's leading or trailing line. When the longer of the two end names does not fit under its marker, both end markers sit half that name's width in from the edges. A name wider than 24 points starts up to 4 points before the card's line. The other markers are spread evenly between them.
 - Each step name is centered under its marker and truncated to the space between markers.
 - Markers are joined by a `line` (2-point) track that runs under them. An outlined marker is filled with the card's color (`card`), so the track does not show through it.
 - Steps not reached yet share one color, `upcoming` (12% black in light mode, 22% white in dark), for both their outline and the track leading to them.

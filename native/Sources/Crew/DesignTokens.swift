@@ -164,7 +164,7 @@ enum WorkspaceStyle {
     static let fieldRadius: CGFloat = 14
     /// A plain field's focus outline in the accent, in place of the system's focus ring.
     static let focusOutline: CGFloat = 2
-    /// Rows, insets and thumbnails inside a card.
+    /// A selected row's fill, insets and thumbnails.
     static let rowRadius: CGFloat = 12
 }
 
@@ -183,6 +183,8 @@ enum Palette {
     static func chip(_ color: Color) -> Color { color.opacity(0.12) }
     /// The row whose details are open: a neutral tint over the card.
     static let selection = Color.primary.opacity(0.06)
+    /// A row under the pointer that a click would open: half the selection's tint.
+    static let hover = Color.primary.opacity(0.03)
     /// Outlines when the user asks for more contrast.
     static let contrastStroke = Color.primary.opacity(0.25)
     /// Deeper in dark mode, where a light-mode shadow vanishes into the canvas (as --shadow-pop does on the web board).
@@ -191,7 +193,7 @@ enum Palette {
 
 extension Color {
     /// A status color as text: darkened in light mode and lightened in dark mode, so it reads on its own tint and on
-    /// gray rows (about 3:1 on chips, 4.5:1 for red captions on rows in dark).
+    /// a card (about 3:1 on chips; red captions about 5:1 on a card and 4.5:1 on a selected row).
     func ink(_ scheme: ColorScheme) -> Color { scheme == .light ? mix(with: .black, by: 0.22) : mix(with: .white, by: 0.35) }
 }
 

@@ -176,7 +176,6 @@ private struct IssueCard: View {
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        // Set into the page rather than raised on it as missions are: a suggestion, not work under way.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).card(fill: WorkspaceStyle.rowFill)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).card()
     }
 }

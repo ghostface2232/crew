@@ -157,7 +157,7 @@ struct BoardView: View {
             Button("Retry") { store.start() }.pillButton()
         }.padding(WorkspaceStyle.bannerPadding).background(Palette.attention(Palette.warning), in: RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius))
     }
-    /// Requests waiting on the user, opening Needs You: a row's size, whether it runs across the page or sits in
+    /// Requests waiting on the user, opening Needs You: a compact banner, whether it runs across the page or sits in
     /// Overview's heading.
     private func attentionBanner(pending: Int) -> some View {
         Button { store.selection = "needs"; store.search = "" } label: {
@@ -729,7 +729,7 @@ struct NeedsYouView: View {
             requestHeader(agent: session.agent, title: session.title, project: session.projectPath, since: session.waitingSince, open: { store.toggleSession(session.id) }) { OpenInAgentButton(session: session) }
             requestBody {
                 Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil {
                     Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)

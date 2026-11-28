@@ -36,11 +36,9 @@ A mission groups one user command and the jobs it took, so the board can answer 
 
 ## Decisions
 
-- A mission keeps the decisions the user made during it (`memory`: `{ key, text, tasks?, at }`, at most 12, text up to 400 characters). On any `mission` call—including the call that opens it—the lead records a decision with `remember` (one or two short sentences summarizing what was decided and what it covers, without quoting the user's message) and drops one with `forget`. Reusing a key replaces that decision so a change supersedes the earlier entry; an invalid update (an unknown task, an unknown key to forget, or more than 12 entries) leaves the list unchanged.
-- Each job started for the mission receives the mission-wide decisions and any decisions scoped to its task at the end of its brief, under a heading stating that they permit no action (`memoryFor` in `missions.ts`, applied in `POST /api/jobs`). Running jobs are not updated; the lead replies to them directly. Mission replies and resume context list decisions so a lead retains them after compaction.
-- Decisions live only as long as the mission and are never permissions: a choice about taste or scope does not approve an action. Preferences that outlast the mission belong in `.crew/instructions.md`, which the lead offers when it ends.
-- The mission card shows one *Decisions* row with the count; opening it lists the decisions in the detail panel, where the user can drop an entry (*Forget*, `POST /api/missions/:id` with `forget`). Only the lead sends `remember` and `summary` (`LEAD_FIELDS` in `daemon.ts`).
-- **Why so few.** Every decision goes into every later job's brief, so the cap keeps briefs short; past 12, the lead must fold or forget entries rather than accumulate them.
+- A mission keeps no decisions of its own. A choice the user makes along the way goes into the briefs of the jobs it affects, or to a running job by `reply`, and one the next step depends on goes in that task's `result`, which resume context shows again. A choice about taste or scope never approves an action.
+- Decisions that outlast the mission go into the project's docs, with the reason, in the change that makes them; a standing preference goes into `.crew/instructions.md`, which the lead offers when the mission ends. Both rules are in `/crew:run` and the lead's MCP instructions.
+- Missions saved with decisions (`memory`) drop them when the daemon loads them.
 
 ## Notes and runbooks
 
@@ -76,6 +74,7 @@ A mission groups one user command and the jobs it took, so the board can answer 
 
 ## History
 
+- 2026-11-29: Removed remembered decisions (`remember` and `forget` on `mission`, the decisions added to each job's brief, and the *Decisions* row and panel). A mission ends within a day and the lead already writes the user's choices into each brief, so the list repeated them in every job; most entries mattered only to their own mission, and some were standing instructions. Any decision set on a mission made Codex run a standard review as adversarial, so the reviewer could read it. Lasting decisions now go into the project's docs.
 - 2026-11-27: A finished mission's card keeps its wrap-up folded until the user opens it; with several finished cards open, full wrap-ups buried the cards.
 - 2026-11-27: Decisions are now saved as the lead's summary, no longer in the user's words, and the card keeps them behind one row that lists them in the detail panel. On a long mission, each entry quoted the user's message and then restated it, and the list filled the card.
 - 2026-11-25: Added wrap-up summaries, remembered decisions, and per-project switches for autonomy and away-watching. Away watching reverses the 2026-11-20 rule against polling while a session is away, opted in per project so overnight failures are caught without adding a switch to every PR chip.

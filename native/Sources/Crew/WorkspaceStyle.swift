@@ -33,7 +33,7 @@ struct WorkspaceSummary: View {
     private var jobs: [Job] { store.state.jobs.filter { store.project.isEmpty || $0.projectPath == store.project } }
     private var metrics: [(String, Int, String, Color)] {
         // Lead sessions count like jobs, as they already do under Needs you.
-        [(String(localized: "In progress"), jobs.filter { $0.state == "running" }.count + store.state.claude.filter { $0.state == "working" && (store.project.isEmpty || $0.projectPath == store.project) }.count, "circle.dotted.circle", Palette.accent),
+        [(String(localized: "In progress"), jobs.filter { $0.state == "running" }.count + store.state.claude.filter { $0.state == "working" && (store.project.isEmpty || $0.projectPath == store.project) }.count, StatusLabel(state: "running").symbol, Palette.accent),
          (String(localized: "Needs you"), jobs.filter { $0.state == "waiting" }.count + store.state.claude.filter { $0.state == "waiting" && (store.project.isEmpty || $0.projectPath == store.project) }.count, "bell.badge", Palette.warning),
          // Settled jobs stay in the list but leave the totals, which would otherwise only grow.
          (String(localized: "Finished"), jobs.filter { $0.state == "done" && $0.isUnsettled }.count, "checkmark.circle", .secondary),
@@ -90,8 +90,9 @@ struct MissionTrack: View {
         }
     }
     var body: some View {
-        // One container for the row of segments, which keeps them apart: glass shapes closer than its spacing merge.
-        GlassEffectContainer(spacing: 0) {
+        // Each segment is glass of its own. Inside one `GlassEffectContainer` a segment's tint ran into the end of
+        // the next one, even with the container's spacing at zero.
+        Group {
             HStack(alignment: .top, spacing: Space.xs) {
                 ForEach(Array(mission.stops.enumerated()), id: \.offset) { index, title in
                     let current = index == mission.step && mission.state == "active"

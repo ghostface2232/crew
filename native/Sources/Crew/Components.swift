@@ -511,17 +511,24 @@ struct ListRow: ViewModifier {
     var first: Bool
     var clickable = true
     @State private var hovered = false
+    @Environment(\.rowBackdrop) private var backdrop
+    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let filled = selected || (clickable && hovered)
         content
             .background {
                 // Past the row's edges, so filling a row does not move its contents off the card's lines, and tall
-                // enough to reach the hairlines above and below. The card's color under the tint hides the lower one,
-                // which the next row draws.
+                // enough to reach the hairlines above and below. The backdrop's color under the tint hides the lower
+                // one, which the next row draws.
                 if filled {
                     let shape = RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius)
-                    ZStack { shape.fill(WorkspaceStyle.card); shape.fill(selected ? Palette.selection : Palette.hover) }
-                        .padding(.horizontal, -WorkspaceStyle.rowBleed).padding(.vertical, -(WorkspaceStyle.rowGap / 2 + 1))
+                    ZStack {
+                        shape.fill(backdrop)
+                        shape.fill(selected ? Palette.selection : Palette.hover)
+                        // The neutral tint alone is too faint to find under Increase Contrast.
+                        if selected && contrast == .increased { shape.strokeBorder(Palette.contrastStroke) }
+                    }
+                    .padding(.horizontal, -WorkspaceStyle.rowBleed).padding(.vertical, -(WorkspaceStyle.rowGap / 2 + 1))
                 }
             }
             .overlay(alignment: .top) {
@@ -530,9 +537,12 @@ struct ListRow: ViewModifier {
                         .offset(y: -(WorkspaceStyle.rowGap + 1) / 2).allowsHitTesting(false)
                 }
             }
-            .onHover { hovered = $0 }
-            // Over the rows around it, whose hairlines its fill covers.
-            .zIndex(filled ? 1 : 0)
+            // The pointer counts as over the row to the middle of the gap on each side, so moving down a list hands
+            // the fill from one row to the next without a blank band between them.
+            .padding(.vertical, WorkspaceStyle.rowGap / 2).onHover { hovered = $0 }.padding(.vertical, -WorkspaceStyle.rowGap / 2)
+            // Over the rows around it, whose hairlines its fill covers; a selected row over a hovered neighbor, whose
+            // fill would otherwise cut into its edge.
+            .zIndex(selected ? 2 : filled ? 1 : 0)
     }
 }
 extension View {
@@ -826,7 +836,7 @@ struct ClaudeAskView: View {
                             // The first question is the headline above, so the others take its style.
                             if index > 0 {
                                 Text(withCode(question.question)).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .fixedSize(horizontal: false, vertical: true).padding(.leading, WorkspaceStyle.rowTitleInset)
                             }
                             // Read here and answered in the agent's app, so the rows are not buttons.
                             ChoiceList(options: question.options)

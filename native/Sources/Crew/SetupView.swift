@@ -176,6 +176,7 @@ private struct IssueCard: View {
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).card()
+        // The row fill over the page: the cards' own gray in light mode, a shade under them in dark.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).card(fill: WorkspaceStyle.rowFill)
     }
 }

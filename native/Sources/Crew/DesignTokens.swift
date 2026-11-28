@@ -222,9 +222,7 @@ enum Typeface {
     static let chip = Font.system(size: chipSize, weight: .medium)
     /// For layout that measures `chip` text.
     static let chipSize: CGFloat = 12
-    static let caption = Font.system(size: captionSize)
-    /// For layout that counts lines of caption type.
-    static let captionSize: CGFloat = 12
+    static let caption = Font.system(size: 12)
     static let micro = Font.system(size: 11, weight: .semibold)
     static let code = Font.system(size: 13, design: .monospaced)
     static let codeSmall = Font.system(size: 12, design: .monospaced)
@@ -241,7 +239,7 @@ enum Typeface {
 
 /// SF Symbols that stand alone; a symbol inside a label takes the label's font instead.
 enum Symbol {
-    /// Inside a small filled shape, such as a passed step on the mission track.
+    /// A small chevron that folds or reveals what is under it.
     static let badge = Font.system(size: 9, weight: .bold)
     /// The glyph of a circular icon button.
     static let control = Font.system(size: 11, weight: .semibold)
@@ -461,6 +459,8 @@ private struct Morphs<Value: Hashable>: ViewModifier {
 extension EnvironmentValues {
     /// The state a pill's words follow; set by `.morphs(on:)`.
     @Entry var pillSwap: AnyHashable? = nil
+    /// What a list row sits on, which its hover and selection fills are drawn over: the card, or the detail panel.
+    @Entry var rowBackdrop: Color = WorkspaceStyle.card
 }
 
 /// A pill's words. The capsule sizes to the current words through a hidden copy; the visible words sit over it at

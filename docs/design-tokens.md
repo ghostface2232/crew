@@ -88,8 +88,8 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `fieldRadius` | 14 | Text fields and editors (`fieldSurface()`) |
 | `focusOutline` | 2 | The accent outline a plain text field takes while focused, in place of the system's focus ring |
 | `rowRadius` | 12 | A selected or hovered row's fill, gray insets, thumbnails and the attention banner |
-| capsule | — | Chips and pill buttons |
-| circle | — | Icon buttons and step markers |
+| capsule | — | Chips, pill buttons, and the segments of the summary bar and a mission track |
+| circle | — | Icon buttons and a choice's number |
 
 ## Color — `WorkspaceStyle` surfaces and `Palette`
 
@@ -109,8 +109,8 @@ Surfaces change between light and dark appearances. In light mode, the page is w
 | `Palette.merged` | A merged PR, in GitHub's own purple (`#8250df`, `#a371f7` in dark mode) |
 | `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color. A request in the detail panel stays untinted; rows waiting on the user also stay untinted and show their state through their status icon |
 | `Palette.chip(color)` | A chip's background, 12% of its status color |
-| `Palette.selection` | The row whose details are open: a neutral 6% fill of the primary color over the card in both appearances |
-| `Palette.hover` | A row under the pointer that a click would open: 3% of the primary color over the card |
+| `Palette.selection` | The row whose details are open: a neutral 6% fill of the primary color over what the row sits on, in both appearances |
+| `Palette.hover` | A row under the pointer that a click would open: 3% of the primary color over what the row sits on |
 | `Palette.contrastStroke` | Outlines when Increase Contrast is on |
 | `Palette.panelShadow` | The detail panel's shadow: black at 14% in light mode, 40% in dark, where a lighter shadow vanishes into the canvas |
 
@@ -137,7 +137,7 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | `callout` | 13 regular | Text | Text in the detail panel: facts, reports, debate messages and points, notes |
 | `captionStrong` | 12 semibold | Text | The current mission step's name on the track; other step names use `caption` |
 | `chip` | 12 medium | Text | Status chips, the summary's labels, a mission stop's name above its jobs and the Wrap-up label |
-| `caption` | 12 regular | Text | Meta lines, usage, times, a model's counts and summary; `captionSize` exposes its size for layout |
+| `caption` | 12 regular | Text | Meta lines, usage, times, a model's counts and summary |
 | `micro` | 11 semibold | Text | Chevrons that go somewhere: rows and the attention banner |
 | `code` | 13 regular | Mono | Diff stats, file paths, code blocks |
 | `codeSmall` | 12 regular | Mono | Ids |
@@ -175,9 +175,9 @@ These views keep their own geometry next to their code, built from the tokens ab
 
 **Mission track (`MissionTrack`).** A mission's stops are drawn as a segmented bar, like the summary bar.
 - Each stop is a `bar` (6-point) Liquid Glass capsule. Segments share the card's width equally with `barGap` (6 points) between them, and the track runs from the card's leading line to its trailing line (`rowTitleInset`).
-- Each stop's name sits `Space.m` under its segment's leading edge on one line, truncated to the segment's width.
+- Each stop's name sits `Space.m` under its segment's leading edge on one line, truncated to the segment's width. Segments have no least width: in a long plan they shrink together to stay inside the card, and a name wider than its segment is cut at the segment's edge.
 - On an active mission, the stop in progress is tinted with `Palette.accent`, and its name is `captionStrong` in primary. Other names are `caption` in secondary, except the stop where a mission ended without passing it, which keeps `captionStrong`.
-- Passed stops, and the stop where a mission ended, take the passed color: 50% primary while the mission is active, 70% secondary once it is done, and 40% secondary once it is abandoned.
+- Passed stops, and the stop where a mission ended, take the passed color: 50% primary while the mission is active, 70% secondary once it is done, and 55% secondary once it is abandoned. At 40% an abandoned mission's passed stops came out the same white as `upcoming` in dark mode.
 - Stops not reached yet take `upcoming` (12% black in light mode, 22% white in dark).
 - Each segment has its own glass effect. Inside a `GlassEffectContainer`, one segment's tint runs into the end of the next, even with the container's spacing set to zero.
 - VoiceOver reads the track as one element: the step number, the step count and the step's name, or that all steps passed.
@@ -185,8 +185,9 @@ These views keep their own geometry next to their code, built from the tokens ab
 **List rows (`ListRow`).** Job rows, session rows and a question's choices are drawn like rows in a System Settings group.
 - A row has no fill. A `hairline` separates it from the row above, running from the card's leading line to its trailing line through the middle of `rowGap`. The lower row draws the hairline, so a row that comes or goes takes its line with it, and the first row of a list has none.
 - A row's mark sits in `iconColumn` on the card's leading line, aligned under a mission's lead mark. Its title starts `rowMarkGap` after the mark, aligned under the mission's title.
-- The selected row is filled with `Palette.selection` at `rowRadius`, extending `rowBleed` past each side and tall enough to reach and hide the hairlines above and below it. Its contents do not move.
-- A row that a click would open takes the same shape filled with `Palette.hover` while the pointer is over it. A question's choices do this only while they can be answered; a lead session's choices, which are answered in its own app, never do.
+- The selected row is filled with `Palette.selection` at `rowRadius`, extending `rowBleed` past each side and tall enough to reach and hide the hairlines above and below it. Its contents do not move. Under Increase Contrast the fill takes a `Palette.contrastStroke` outline.
+- The fill is drawn over the color of what the row sits on, which is what hides the hairline the next row draws: `card` on a card, and `surface` in the detail panel, which sets the `rowBackdrop` environment value.
+- A row that a click would open takes the same shape filled with `Palette.hover` while the pointer is over it. The pointer counts as over a row to the middle of the gap on each side, so the fill passes from one row to the next without a blank band, and a selected row draws over a hovered neighbor. A question's choices do this only while they can be answered; a lead session's choices, which are answered in its own app, never do.
 - The headline of a request above its choices starts on the same leading line as their marks.
 - Under a mission stop's name, the first row starts `Space.xs` lower than `rowGap` alone would put it, so the fill of a hovered or selected row stays clear of the name.
 
@@ -278,5 +279,5 @@ A mission's header ellipsis menu offers Mark Done, Stop Tracking and the preset 
 
 ## History
 
-- 2026-11-29: Light mode's surfaces were flipped. The page had been light gray (`#F4F4F6`) with white cards and gray rows (4% black) inside them, like an iOS grouped list; next to System Settings, whose panes are white with gray groups, the window read like an iPad app. The page is now white and cards are `#F6F6F7`, requiring `card` as a separate token from `surface` (the detail panel and fields stay white). Rows on a card dropped their fill in favor of hairlines: a darker fill (`#E4E4E4`, a System Settings button's gray) was too heavy across an entire list, and white rows were tried and passed over for lines. The selected row had been tinted with the accent at 9%, which looked like a pale chip on a gray card; it is now a neutral 6%. A row under the pointer takes half of that, since an unfilled row no longer looks clickable. Issue suggestions had been set into the page in the row fill, which is now the cards' own gray, so they are plain cards. The welcome sheet's pictures keep their white cards. Dark mode keeps its colors and uses the same lined rows.
+- 2026-11-29: Light mode's surfaces were flipped. The page had been light gray (`#F4F4F6`) with white cards and gray rows (4% black) inside them, like an iOS grouped list; next to System Settings, whose panes are white with gray groups, the window read like an iPad app. The page is now white and cards are `#F6F6F7`, requiring `card` as a separate token from `surface` (the detail panel and fields stay white). Rows on a card dropped their fill in favor of hairlines: a darker fill (`#E4E4E4`, a System Settings button's gray) was too heavy across an entire list, and white rows were tried and passed over for lines. The selected row had been tinted with the accent at 9%, which looked like a pale chip on a gray card; it is now a neutral 6%. A row under the pointer takes half of that, since an unfilled row no longer looks clickable. Issue suggestions keep the row fill over the page, which in light mode is now the cards' own gray. The welcome sheet's pictures keep their white cards. Dark mode keeps its colors and uses the same lined rows.
 - 2026-11-29: The mission track's numbered markers and connecting line were replaced with a bar of glass segments and stop names under them, matching the summary bar. The numbers and checkmarks were removed with them; a stop's place in the bar shows which step it is. The summary bar took the same glass, and both bars' segments moved from 4 to 6 points apart, where one segment's tint no longer shows on the next.

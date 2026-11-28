@@ -109,6 +109,7 @@ struct BoardView: View {
                     else if let id = store.selectedSession { SessionDetailView(store: store, id: id).id("session:\(id)") }
                 }
                     .frame(width: WorkspaceStyle.panelWidth(store.panelWidth, page: pageWidth)).background(WorkspaceStyle.surface, in: shape)
+                    .environment(\.rowBackdrop, WorkspaceStyle.surface)
                     .clipShape(shape)
                     .overlay { if contrast == .increased { shape.strokeBorder(Palette.contrastStroke) } }
                     .overlay(alignment: .leading) { PanelResizeHandle(store: store, page: pageWidth) }

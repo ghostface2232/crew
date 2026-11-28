@@ -48,7 +48,7 @@ struct WorkspaceSummary: View {
                     // A count above zero colors its label too; an empty one fades back.
                     VStack(alignment: .leading, spacing: Space.m) {
                         // Closer than a label sets its symbol, which left the pair reading as two things.
-                        HStack(spacing: Space.s) { Image(systemName: metric.2); Text(metric.0) }.font(Typeface.chip).lineLimit(1)
+                        HStack(spacing: Space.s) { Image(systemName: metric.2).accessibilityHidden(true); Text(metric.0) }.font(Typeface.chip).lineLimit(1)
                             .foregroundStyle(metric.1 == 0 ? AnyShapeStyle(.tertiary) : AnyShapeStyle(metric.3))
                         // Proportional digits: a count changes now and then, not fast enough to need a fixed width.
                         Text(metric.1.formatted()).font(Typeface.number)
@@ -92,30 +92,32 @@ struct MissionTrack: View {
     private var passedColor: Color {
         switch mission.state {
         case "active": Color.primary.opacity(0.5)
-        case "abandoned": Color.secondary.opacity(0.4)
+        // Clear of `upcoming` in both appearances: 40% came out the same white as it in dark mode.
+        case "abandoned": Color.secondary.opacity(0.55)
         default: Color.secondary.opacity(0.7)
         }
     }
     var body: some View {
         // Each segment is glass of its own. Inside one `GlassEffectContainer` a segment's tint ran into the end of
         // the next one, even with the container's spacing at zero.
-        Group {
-            HStack(alignment: .top, spacing: WorkspaceStyle.barGap) {
-                ForEach(Array(mission.stops.enumerated()), id: \.offset) { index, title in
-                    let current = index == mission.step && mission.state == "active"
-                    // The stop in progress, or the one an ended mission stopped on unpassed. A mission marked done
-                    // can keep its step on an earlier stop, and that stop is passed like the rest.
-                    let emphasized = index == mission.step && (mission.state == "active" || !mission.passed(index))
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        Color.clear.frame(height: Self.bar).glassEffect(.regular.tint(tint(index)), in: .capsule)
-                        Text(title).font(emphasized ? Typeface.captionStrong : Typeface.caption)
-                            .foregroundStyle(current ? .primary : .secondary)
-                            .lineLimit(1)
-                            // A name the lead gave can be longer than its segment.
-                            .help(title)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .top, spacing: WorkspaceStyle.barGap) {
+            ForEach(Array(mission.stops.enumerated()), id: \.offset) { index, title in
+                let current = index == mission.step && mission.state == "active"
+                // The stop in progress, or the one an ended mission stopped on unpassed. A mission marked done
+                // can keep its step on an earlier stop, and that stop is passed like the rest.
+                let emphasized = index == mission.step && (mission.state == "active" || !mission.passed(index))
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Color.clear.frame(height: Self.bar).glassEffect(.regular.tint(tint(index)), in: .capsule)
+                    Text(title).font(emphasized ? Typeface.captionStrong : Typeface.caption)
+                        .foregroundStyle(current ? .primary : .secondary)
+                        .lineLimit(1)
+                        // A name the lead gave can be longer than its segment, and in a long plan a segment is
+                        // narrower than any name: it is cut at the segment's edge rather than run over the next.
+                        .frame(maxWidth: .infinity, alignment: .leading).clipped()
+                        .help(title)
                 }
+                // No least width, so the segments of a long plan shrink together and stay inside the card.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
         }
         // On the card's leading and trailing lines, as its titles and rows are.

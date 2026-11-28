@@ -163,13 +163,6 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 | `list` | 20 | The compact agent list; a model's row in Model Scores |
 | `card` | 22 | Agent cards, Settings role headers and the podium's second and third places |
 
-## Choice rows — `Choice`
-
-| Token | Points | Use |
-| --- | --- | --- |
-| `mark` | 24 | The circle holding a question choice's number |
-| `rowHeight` | 44 | Every choice row's height, the answer row's included, so marks and text line up down the list |
-
 ## Composite views
 
 These views keep their own geometry next to their code, built from the tokens above.

@@ -254,14 +254,6 @@ enum MarkSize {
     static let card: CGFloat = 22
 }
 
-/// A question's choice rows, as Claude's question card draws them.
-enum Choice {
-    /// The circle that holds a choice's number.
-    static let mark: CGFloat = 24
-    /// Every row's height, the answer row's included, so marks and text sit at the same places down the list.
-    static let rowHeight: CGFloat = 44
-}
-
 /// A status chip: chip type in a tinted capsule.
 enum Chip {
     static let insets = EdgeInsets(top: 5, leading: Space.m, bottom: 5, trailing: Space.m)
@@ -338,17 +330,25 @@ enum IconButton {
 struct IconButtonStyle: ButtonStyle {
     /// Filled with the accent for the action a field leads to, such as sending.
     var prominent = false
+    /// In Liquid Glass, as the primary pills beside it are.
+    var glass = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.pillSwap) private var swap
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let face = configuration.label
             .font(Symbol.control).foregroundStyle(prominent ? Color.white : .primary)
             .frame(width: IconButton.diameter, height: IconButton.diameter)
-            .background(prominent ? Palette.accent : Pill.fill, in: Circle())
+        Group {
+            if glass {
+                face.glassEffect(prominent ? .regular.tint(Palette.accent).interactive() : .regular.interactive(), in: .circle)
+            } else {
+                face.background(prominent ? Palette.accent : Pill.fill, in: Circle())
+                    .overlay { if configuration.isPressed { Circle().fill(Color.primary.opacity(0.08)) } }
+            }
+        }
             .overlay { if contrast == .increased { Circle().strokeBorder(Palette.contrastStroke) } }
-            .overlay { if configuration.isPressed { Circle().fill(Color.primary.opacity(0.08)) } }
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Circle())
     }
@@ -510,5 +510,5 @@ extension View {
         buttonStyle(GlassPillButtonStyle(prominent: prominent, insets: insets)).labelStyle(PillLabelStyle())
     }
     /// An icon-only circle at `IconButton.diameter`; its symbol takes `Symbol.control`.
-    func iconButton(prominent: Bool = false) -> some View { labelStyle(.iconOnly).buttonStyle(IconButtonStyle(prominent: prominent)) }
+    func iconButton(prominent: Bool = false, glass: Bool = false) -> some View { labelStyle(.iconOnly).buttonStyle(IconButtonStyle(prominent: prominent, glass: glass)) }
 }

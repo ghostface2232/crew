@@ -52,7 +52,7 @@ export function ClaudeAsk({ session }: { session: ClaudeSession }) {
             {index > 0 && <p className="headline selectable">{question.question}</p>}
             {question.options.length > 0 && (
               <ol className="choices" aria-label={question.multiSelect ? t('Choices, any number') : t('Choices')}>
-                {question.options.map((option, n) => <li className="choice selectable" key={n}>{option}</li>)}
+                {question.options.map((option, n) => <li className="job-row choice selectable" key={n}>{option}</li>)}
               </ol>
             )}
           </div>
@@ -96,8 +96,8 @@ export function Answer({ job }: { job: BoardJob }) {
         <>
           {/* Numbered choices, then a row for an answer of one's own, as Claude's question card. */}
           <ol className="choices">
-            <li><button className="choice" aria-label={t('Yes')} disabled={locked} onClick={() => decide('approve')}>{t('Yes')}</button></li>
-            <li><button className="choice" aria-label={t('No')} disabled={locked} onClick={() => decide('deny')}>{t('No')}</button></li>
+            <li><button className="job-row choice" aria-label={t('Yes')} disabled={locked} onClick={() => decide('approve')}>{t('Yes')}</button></li>
+            <li><button className="job-row choice" aria-label={t('No')} disabled={locked} onClick={() => decide('deny')}>{t('No')}</button></li>
             {/* The last row takes an answer of one's own in a one-line composer. */}
             <li className="choice-other" onClick={(event) => (event.currentTarget.querySelector('textarea') as HTMLTextAreaElement | null)?.focus()}>
               <Composer

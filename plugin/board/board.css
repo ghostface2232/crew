@@ -1425,24 +1425,22 @@ button.need-title, button.need-title:not(:disabled):hover { display: block; min-
 .ask { display: grid; gap: 10px; }
 /* Each further question starts apart from the choices above it, so it reads as a question of its own. */
 .ask > .ask + .ask { margin-top: 10px; }
-/* A question's choices, numbered, in rows parted by hairlines, as Claude's question card. A job's rows are buttons that
+/* A question's choices, numbered, as rows drawn like a mission's session rows (`.job-row`): a job's rows are buttons that
    answer it; a session's only show what it asks, since it is answered in the agent's own app. As in the app. */
-.choices { display: grid; margin: 0; padding: 0; list-style: none; counter-reset: choice; }
+.choices { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; counter-reset: choice; }
 .choices > li:not(.choice-other) { counter-increment: choice; }
-/* Hairlines run from the marks' edge to the same inset on the other side; drawn as a background, since a session's
-   rows number themselves with ::before. */
-.choices > li + li { background: linear-gradient(var(--hairline), var(--hairline)) 8px 0 / calc(100% - 16px) 1px no-repeat; }
-/* Every row, the last one's field included, is one height with its mark and text at the same places. */
-.choice, .choice-other { display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 8px; font-size: 13.5px; }
-.choice { width: 100%; border: 0; border-radius: var(--row-radius); background: none; box-shadow: none; font-weight: 450; text-align: start; overflow-wrap: anywhere; }
-.choice::before { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; corner-shape: round; background: var(--fill); color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.choice::before { content: counter(choice); }
-@media (hover: hover) { button.choice:not(:disabled):hover { background: var(--fill); } }
-.choice-other { cursor: text; }
-/* The board's own composer as a pill, one line at rest and growing with the answer to four before it scrolls. Its
-   send button sits 4px in on every side, and the corner is the button's radius plus that, so the two curves agree. */
-.choice-other .composer { flex: 1; min-width: 0; margin-block: 6px; border-radius: 17px; corner-shape: round; }
-.choice-other .composer textarea { min-height: 34px; max-height: calc(4lh + 16px); padding: 8px 38px 8px 14px; resize: none; font-size: 13.5px; }
+li.choice { display: flex; align-items: center; animation: none; }
+/* A session's rows are read, not clicked, so they do not lift. */
+@media (hover: hover) { li.choice:hover { background: var(--row); box-shadow: none; } }
+.choice { font-size: 13px; overflow-wrap: anywhere; }
+/* The number in the rows' icon column, where a session row has its agent's mark. */
+.choice::before { content: counter(choice); flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; corner-shape: round; background: var(--tertiary); color: var(--surface); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The last row takes an answer of one's own: the board's own composer as a pill, one line at rest and growing with the
+   answer to four before it scrolls. Its send button sits 4px in on every side, and the corner is the button's radius
+   plus that, so the two curves agree. */
+.choice-other { display: flex; padding-top: 4px; cursor: text; }
+.choice-other .composer { flex: 1; min-width: 0; border-radius: 17px; corner-shape: round; }
+.choice-other .composer textarea { min-height: 34px; max-height: calc(4lh + 16px); padding: 8px 38px 8px 14px; resize: none; font-size: 13px; }
 .choice-other .composer > button { right: 4px; bottom: 4px; cursor: default; }
 /* Empty, the status adds no row, and so no gap; it stays in place to announce what comes. */
 .answer > .action-message:empty { display: contents; }

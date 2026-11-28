@@ -382,11 +382,10 @@ struct AnswerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if waiting.type == "question" {
                     // Numbered choices, then a row for an answer of one's own, as Claude's question card.
-                    VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: WorkspaceStyle.rowGap) {
                         ChoiceList(options: [String(localized: "Yes"), String(localized: "No")], disabled: locked) { index in
                             decide(index == 0 ? "approve" : "deny")
                         }
-                        ChoiceHairline()
                         otherAnswer
                     }
                 } else {
@@ -417,14 +416,14 @@ struct AnswerView: View {
             Button("Send Answer", systemImage: "arrow.up") {
                 Task { await store.answer(job, message: draft.wrappedValue) }
             }
-            .iconButton(prominent: true).disabled(!canSend).help("Send Answer")
+            .iconButton(prominent: true, glass: true).disabled(!canSend).help("Send Answer")
         }
         .padding(.leading, Space.l).padding([.trailing, .vertical], Space.xs)
         .background(WorkspaceStyle.surface, in: shape)
         .overlay(shape.strokeBorder(WorkspaceStyle.hairline))
         // A plain field draws no focus ring, so it takes the accent outline the app's other fields do.
         .overlay { if answering { shape.strokeBorder(Palette.accent, lineWidth: 2) } }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s).frame(minHeight: Choice.rowHeight)
+        .padding(.top, Space.xs)
         // The whole row is the field, rather than a place that opens the details.
         .contentShape(.rect).onTapGesture { answering = true }
         .disabled(locked)
@@ -442,30 +441,30 @@ struct AnswerView: View {
     }
 }
 
-/// A choice's number in a circle.
+/// A choice's number in a circle, in the rows' icon column where a session row has its agent's mark.
 struct ChoiceMark: View {
     let number: Int
     var body: some View {
-        Text(verbatim: "\(number)").font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary)
-            .frame(width: Choice.mark, height: Choice.mark)
-            .background(WorkspaceStyle.rowFill, in: Circle())
+        // A light number on a darker gray, so the circle reads as a mark rather than a hole in the row.
+        Text(verbatim: "\(number)").font(Typeface.captionStrong).monospacedDigit().foregroundStyle(WorkspaceStyle.surface)
+            .frame(width: WorkspaceStyle.iconColumn, height: WorkspaceStyle.iconColumn)
+            .background(.tertiary, in: Circle())
             .accessibilityHidden(true)
     }
 }
 
-/// A question's choices, numbered, in rows parted by hairlines, as Claude's question card. With `choose` each row is a
-/// button that answers; without, the rows only show what is asked, as a lead session's are, answered in its own app.
+/// A question's choices, numbered, as rows drawn like a mission's session rows. With `choose` each row is a button that
+/// answers; without, the rows only show what is asked, as a lead session's are, answered in its own app.
 struct ChoiceList: View {
     let options: [String]
     var disabled = false
     var choose: ((Int) -> Void)? = nil
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: WorkspaceStyle.rowGap) {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                if index > 0 { ChoiceHairline() }
                 if let choose {
                     Button { choose(index) } label: { row(index, option) }
-                        .buttonStyle(ChoiceButtonStyle()).disabled(disabled).accessibilityLabel(option)
+                        .buttonStyle(WorkspacePressStyle()).disabled(disabled).accessibilityLabel(option)
                 } else {
                     row(index, option).textSelection(.enabled)
                 }
@@ -477,29 +476,8 @@ struct ChoiceList: View {
             ChoiceMark(number: index + 1)
             Text(option).font(Typeface.callout).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, Space.m).frame(minHeight: Choice.rowHeight)
-        .contentShape(.rect)
-    }
-}
-
-/// Parts choice rows, from the marks' edge to the same inset on the other side.
-struct ChoiceHairline: View {
-    var body: some View { WorkspaceStyle.hairline.frame(height: 1).padding(.horizontal, Space.m) }
-}
-
-/// A choice row that fills while pointed at or pressed, so it reads as something to click.
-private struct ChoiceButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
-    private struct Row: View {
-        let configuration: Configuration
-        @State private var hovering = false
-        @Environment(\.isEnabled) private var enabled
-        var body: some View {
-            configuration.label
-                .background(enabled && (hovering || configuration.isPressed) ? WorkspaceStyle.rowFill : .clear, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
-                .opacity(enabled ? 1 : 0.5)
-                .onHover { hovering = $0 }
-        }
+        .padding(WorkspaceStyle.rowInsets).contentShape(.rect)
+        .background(WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
     }
 }
 

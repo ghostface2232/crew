@@ -73,8 +73,6 @@ export interface JobSpec {
   title?: string;
   /** delegate: what to build. polish: what to change. review: what to focus on. */
   task?: string;
-  /** Mission context supplied by the daemon, independently of the lead's brief. */
-  missionDecisions?: string;
   done_when?: string;
   /** delegate: a shell command the bridge runs in the worktree after each turn, recording its exit status. */
   check?: string;
@@ -873,13 +871,6 @@ export class Jobs {
       spec.targets = spec.targets?.map((t) => slashed(path.relative(targetRoot, path.resolve(spec.cwd, t))));
 
       const title = clip((spec.title ?? spec.task ?? spec.targets?.join(', ') ?? spec.kind).split('\n')[0], 80);
-      if (spec.missionDecisions) {
-        spec.task = [spec.task, spec.missionDecisions].filter(Boolean).join('\n\n');
-        if (agent === 'codex' && spec.review?.mode === 'standard') {
-          spec.review = { ...spec.review, mode: 'adversarial' };
-          notes.push('Ran an adversarial review so the reviewer could read the mission decisions.');
-        }
-      }
       const now = Date.now();
       const job: Job = {
         id,

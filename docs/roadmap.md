@@ -123,7 +123,7 @@ Decided 2026-11-25 from independent proposals by Claude, Codex (Astra), and Anti
 - **F3. Resume.** Adds a Resume action on stopped jobs, plus a per-project switch that resumes a mission's job after a usage-limit stop once usage resets—never for a finished or dismissed mission ([jobs.md](jobs.md#follow-ups-and-sync)).
 - **F4. Start from an issue.** Shows up to three open project issues assigned to the user or unassigned, each as a card that opens the issue or starts work on it in New Job; dismissed issues are not suggested again ([board.md](board.md#navigation-and-workspace)).
 - **F5. Guards for unattended work.** Enforces per-turn token and wall-time budgets, runs failing checks against the base commit, and sends one automatic fix turn when only the job's change broke the check ([jobs.md](jobs.md#token-use)).
-- **F6. Decisions kept in a mission.** Records mission decisions and passes them to later jobs, never counting them as approvals ([missions.md](missions.md#decisions)).
+- **F6. Decisions kept in a mission.** Removed on 2026-11-29: the lead writes the user's choices into job briefs, and lasting decisions go into the project's docs ([missions.md](missions.md#decisions)).
 - **F7. Worktree preflight.** Shows one hint per project when ignored dependency paths exist without a `.worktreeinclude` file ([jobs.md](jobs.md#worktree-includes-and-shared-links)).
 - **F8. Reset-aware routing.** Factors time to reset alongside remaining quota without burn-rate projections ([usage-and-presets.md](usage-and-presets.md#routing)).
 
@@ -192,6 +192,7 @@ Requirements R4 and R6 (computer use, side chat, visibility in the desktop app) 
 
 Summary of design turns recorded across the roadmap:
 
+- 2026-11-29: **Mission decisions removed (F6)**: The lead's briefs already carried the user's choices, so the per-mission list repeated them in every job. Lasting decisions now go into the project's docs.
 - 2026-11-25: **Issue suggestions as cards (F4)**: The user replaced the copy-command rows with cards that open the issue or start work in New Job, on the inset gray so they read as suggestions; Start Work fills in the task and leaves sending it to the user.
 - 2026-11-25: **Less of the user's attention (F)**: Added per-project switches (stored in the user's config rather than the repository) for autonomy, watching pull requests while away, and resuming after a usage limit; mission wrap-ups and remembered decisions; issue suggestions; per-turn budgets with base-commit checks and one automatic fix turn; and reset-aware routing. Away watching reverses the 2026-11-20 rule against polling while a session is closed, when turned on for a project.
 - 2026-11-12–13: **Board and desktop shells**: Built the React + Vite board (L5) and direct dispatch (`POST /api/jobs`) while keeping the independent daemon; replaced Electron with a native SwiftUI/AppKit macOS app (`native/`, Swift 6, macOS 26+) and kept Electron for Windows (`desktop/`) ([board.md](board.md), [macos-app.md](macos-app.md)).

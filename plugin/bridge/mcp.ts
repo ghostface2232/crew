@@ -109,6 +109,7 @@ Rules:
 - ${skill('run')} sets when to review; outside it, review only if the user asks (never hold a commit or push for one). After a review and its fix, record the result with \`note\`: facts only, no impressions.
 - Report multi-step user commands with \`mission\` (title and stages first; done once work finishes); skip for a single delegated job. Open a new mission before further work after done; a command while one is open gets its own beside it. \`tasks\` saves the split for resumed sessions; \`pr\` links a pull request.
 - Add worker-reported machine or project workarounds to .crew/instructions.md (given to every later job).
+- Record important decisions and changes of direction, with reasons, in the project's docs.
 - \`route\` says who should take a kind of work from remaining usage. ${skill('run')} calls it each stage; outside it, follow roles unless a job hits a limit.
 ${PRESET_LINE}
 
@@ -272,20 +273,6 @@ const buildTools = () => [
         outcome: { type: 'string', description: 'With done or abandoned: one line on how it ended.' },
         record: { type: 'string', description: 'Optional, with done: the decisions taken and why, approaches that failed, and prerequisites the next person would need. A few short lines; `crew export <mission>` turns it and the jobs into a runbook.' },
         summary: { type: 'string', description: 'With done, for work that changed something: the wrap-up the user reads on the board, in Markdown and in the user\'s language. What changed, what was verified and how, what was skipped or not verified, and what is left for the user (a push, a pull request, a decision). Facts only, a few short lines.' },
-        remember: {
-          type: 'array',
-          description: 'Decisions the user made during this mission that later jobs must follow (a chosen sample, a wording, a scope). Summarize each in one or two short sentences. New jobs of the mission get them in their brief; tell a running job yourself with reply. Kept only for this mission. Not for approvals: a decision about taste or scope never grants a permission.',
-          items: {
-            type: 'object',
-            properties: {
-              key: { type: 'string', description: 'Your short name for the decision, e.g. "button-style". The same key again replaces the old decision.' },
-              text: { type: 'string', description: 'What was decided and what it covers, stated once in the form the job should follow, e.g. "Buttons follow sample A; only the completion text follows B." Do not quote the user\'s message or say who said it, since the user reads this list on the board and every later job reads it in its brief.' },
-              tasks: { type: 'array', items: { type: 'string' }, description: 'Task ids it applies to; leave out for the whole mission.' },
-            },
-            required: ['key', 'text'],
-          },
-        },
-        forget: { type: 'array', items: { type: 'string' }, description: 'Keys of remembered decisions that no longer apply.' },
         preset: { type: ['string', 'null'], enum: [...PRESET_NAMES, null], description: 'Only when the user names a preset for this command: the mission\'s new jobs run under it instead of the global one. null returns to the global one; leave it out to keep what is set. Never choose one yourself.' },
         difficulty: { type: 'string', enum: [...DIFFICULTIES], description: `Only with title, when the mission starts: how hard your own work in this command is, set now so its review cannot change it. Later calls cannot pass it. ${DIFFICULTY_SCALE}` },
       },
@@ -841,7 +828,7 @@ async function updateMission(args: any, ctx?: CallContext): Promise<string> {
     throw new Error('difficulty is set only on the call that starts a mission, with title, so its review cannot change it. Nothing was changed.');
   }
   if (args.summary !== undefined && !args.done) throw new Error('summary goes with done: it is the wrap-up of finished work. Nothing was changed.');
-  const changing = Boolean(args.stage) || args.stages !== undefined || args.preset !== undefined || args.tasks !== undefined || args.remember !== undefined || args.forget !== undefined;
+  const changing = Boolean(args.stage) || args.stages !== undefined || args.preset !== undefined || args.tasks !== undefined;
   // Links a pull request and says what stands on it now; what is already there is not sent again as news.
   const link = async (mission: Mission): Promise<string> => {
     if (args.pr === undefined) return '';
@@ -861,8 +848,8 @@ async function updateMission(args: any, ctx?: CallContext): Promise<string> {
         throw new Error(`Mission ${same.id} was started ${same.difficulty ? `as ${same.difficulty}` : 'without a difficulty'}, which cannot change. Leave difficulty out. Nothing was changed.`);
       }
       track(same);
-      const mission = args.stage || args.preset !== undefined || args.tasks !== undefined || args.remember !== undefined || args.forget !== undefined
-        ? await api('POST', `/api/missions/${same.id}`, { stage: args.stage, preset: args.preset, tasks: args.tasks, remember: args.remember, forget: args.forget, lead: SESSION }) : same;
+      const mission = args.stage || args.preset !== undefined || args.tasks !== undefined
+        ? await api('POST', `/api/missions/${same.id}`, { stage: args.stage, preset: args.preset, tasks: args.tasks, lead: SESSION }) : same;
       const linked = await link(mission);
       return describeMission(mission, now) + linked;
     }
@@ -873,7 +860,7 @@ async function updateMission(args: any, ctx?: CallContext): Promise<string> {
       return `Mission ${closed.id} was closed outside this session (${closed.outcome || closed.state}). Carry on with the work and do not open a new mission for it.\n${describeMission(closed)}`;
     }
     // A mission already open stays open: the user often gives a second command while the first is still under way.
-    const opened: Mission = await api('POST', '/api/missions', { title: args.title, project: PROJECT, stage: args.stage, stages: args.stages, owner: SESSION, lead: host, preset: args.preset ?? undefined, tasks: args.tasks, remember: args.remember, forget: args.forget, difficulty: args.difficulty });
+    const opened: Mission = await api('POST', '/api/missions', { title: args.title, project: PROJECT, stage: args.stage, stages: args.stages, owner: SESSION, lead: host, preset: args.preset ?? undefined, tasks: args.tasks, difficulty: args.difficulty });
     openedHere.add(opened.id);
     track(opened);
     closedElsewhere = null;
@@ -925,8 +912,8 @@ async function updateMission(args: any, ctx?: CallContext): Promise<string> {
   track(current);
   if (ending) {
     // An ended mission takes no later call, so the tasks and the pull request this one carries go in first. If either is refused, the mission stays open.
-    if (args.tasks !== undefined || args.remember !== undefined || args.forget !== undefined) {
-      await api('POST', `/api/missions/${current.id}`, { tasks: args.tasks, remember: args.remember, forget: args.forget, lead: SESSION });
+    if (args.tasks !== undefined) {
+      await api('POST', `/api/missions/${current.id}`, { tasks: args.tasks, lead: SESSION });
     }
     const linked = await link(current);
     const ended: Mission = await api('POST', `/api/missions/${current.id}`, { done: Boolean(args.done), abandoned: Boolean(args.abandoned), outcome: args.outcome, record: args.record, summary: args.summary, by: 'lead' });
@@ -936,7 +923,7 @@ async function updateMission(args: any, ctx?: CallContext): Promise<string> {
     const others = now.open.filter((m) => m.id !== ended.id);
     return `${describeMission(ended, now)}${linked}${others.length ? `\nStill open in this session: ${listed(others)}.${others.length === 1 ? ' Calls that name no mission now go to it; work that follows up the one just finished gets a mission of its own first.' : ''}` : ''}`;
   }
-  const mission: Mission = changing ? await api('POST', `/api/missions/${current.id}`, { stage: args.stage, stages: args.stages, preset: args.preset, tasks: args.tasks, remember: args.remember, forget: args.forget, lead: SESSION }) : current;
+  const mission: Mission = changing ? await api('POST', `/api/missions/${current.id}`, { stage: args.stage, stages: args.stages, preset: args.preset, tasks: args.tasks, lead: SESSION }) : current;
   const linked = await link(mission);
   return describeMission(mission, now) + linked;
 }

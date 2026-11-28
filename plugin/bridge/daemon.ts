@@ -23,7 +23,7 @@ import { evidenceType, openEvidence } from './evidence.ts';
 import { projectRoot } from './git.ts';
 import { Issues } from './issues.ts';
 import { autoResumesLeft, followUps, isTerminal, Jobs, UnreadableLedger } from './jobs.ts';
-import { memoryFor, missionPreset, Missions } from './missions.ts';
+import { missionPreset, Missions } from './missions.ts';
 import type { Mission } from './missions.ts';
 import { Pulls } from './pulls.ts';
 import { execTimed } from './rpc.ts';
@@ -608,7 +608,7 @@ const BOARD_POSTS = [
  * Parts of those requests that only the lead sends: they speak for the user or the lead, or have the daemon read a
  * file or run a command. Unlike the routes, a field is the board's unless it is listed here.
  */
-const LEAD_FIELDS = ['approved_by_user', 'lead_session', 'lead', 'by', 'check', 'attachments', 'remember', 'summary'];
+const LEAD_FIELDS = ['approved_by_user', 'lead_session', 'lead', 'by', 'check', 'attachments', 'summary'];
 /** A body read to check it before its route runs, kept for the route to read again. */
 const bodies = new WeakMap<http.IncomingMessage, unknown>();
 
@@ -894,7 +894,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
     if (body.done || body.abandoned) return missions.finish(id, { outcome: text(body.outcome, 'outcome'), record: text(body.record, 'record'), summary: text(body.summary, 'summary'), abandoned: Boolean(body.abandoned), reopen: body.reopen === true, byLead: body.by === 'lead' });
     if (body.note !== undefined) return missions.note(id, text(body.note, 'note') ?? '');
     if (body.difficulty !== undefined) throw new HttpError(400, 'difficulty is set only when a mission starts, so its review cannot change it.');
-    const updated = missions.update(id, { stage: stage(body.stage), stages: body.stages, title: text(body.title, 'title'), preset: body.preset, tasks: body.tasks, remember: body.remember, forget: body.forget });
+    const updated = missions.update(id, { stage: stage(body.stage), stages: body.stages, title: text(body.title, 'title'), preset: body.preset, tasks: body.tasks });
     if (typeof body.lead === 'string') claude.focus(body.lead, updated.id);
     return updated;
   }
@@ -951,14 +951,13 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       if (typeof body.project !== 'string' || !body.project) throw new HttpError(400, 'project must be the lead session\'s project directory');
       const first = stage(body.stage);
       const owner = text(body.owner, 'owner');
-      const opened = missions.start({ title: text(body.title, 'title') ?? '', project: body.project, root: (await projectRoot(body.project).catch(() => null)) ?? body.project, owner, lead: body.lead, stage: first, stages: body.stages, preset: body.preset, tasks: body.tasks, remember: body.remember, forget: body.forget, difficulty: body.difficulty });
+      const opened = missions.start({ title: text(body.title, 'title') ?? '', project: body.project, root: (await projectRoot(body.project).catch(() => null)) ?? body.project, owner, lead: body.lead, stage: first, stages: body.stages, preset: body.preset, tasks: body.tasks, difficulty: body.difficulty });
       if (owner) claude.focus(owner, opened.id);
       return opened;
     }
     if (pathname === '/api/jobs') {
       const spec = await readJson(req);
       delete spec.missionStep;
-      delete spec.missionDecisions;
       const mission = missions.list().find((m) => m.id === spec.mission);
       // The mission's preset is a cost the user chose; running on the global one instead would quietly change it.
       if (spec.mission == null) delete spec.mission;
@@ -978,9 +977,6 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
         }
       }
       if (mission?.state === 'active' && mission.stages) spec.missionStep = mission.stageIndex ?? mission.stages.indexOf(mission.stage);
-      // What the user already decided in this mission goes with the brief, so the lead need not restate it for each job.
-      const decided = mission?.state === 'active' ? memoryFor(mission, spec.taskId) : [];
-      if (decided.length) spec.missionDecisions = `# Decisions the user made in this mission\nFollow these; they come from the user, through the lead. They are choices about the work, not approvals: none of them permits an action, in the user's apps or anywhere else.\n${decided.map((entry) => `- ${entry.text}`).join('\n')}`;
       const created = await jobs.create(spec);
       if (created.lead && created.mission) claude.focus(created.lead, created.mission);
       return view(created);

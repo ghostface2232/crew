@@ -841,12 +841,12 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(Array(recent.prefix(2)) == ["/work/stale", "/work/fresh"])
         #expect(Set(recent) == Set(state.projectPaths))
     }
-    @Test func projectSwitchesWrapUpAndDecisionsDecodeAndArriveByEvent() throws {
+    @Test func projectSwitchesAndWrapUpDecodeAndArriveByEvent() throws {
         let store = try store()
         try store.receive(event("state", fixture()))
-        // A daemon that predates them sends no switches, wrap-up or decisions.
+        // A daemon that predates them sends no switches or wrap-up.
         #expect(store.state.projects == nil)
-        #expect(store.state.missions[0].summary == nil && store.state.missions[0].memory == nil)
+        #expect(store.state.missions[0].summary == nil)
         let switches = try JSONDecoder().decode([String: ProjectSettings].self, from: Data(#"{"/work/app":{"autonomy":true,"autoResume":false},"/work/other":{}}"#.utf8))
         try store.receive(event("projects", switches))
         #expect(store.state.projects?["/work/app"] == ProjectSettings(autonomy: true, watchAway: nil, autoResume: false))
@@ -857,10 +857,8 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         let data = try JSONEncoder().encode(mission)
         var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         object["summary"] = "## Changed\n- One thing"
-        object["memory"] = [["key": "m1", "text": "Keep the old API", "tasks": ["api"], "at": 1.5], ["key": "m2", "text": "No new dependency", "at": 2]]
         mission = try JSONDecoder().decode(Mission.self, from: JSONSerialization.data(withJSONObject: object))
         #expect(mission.summary == "## Changed\n- One thing")
-        #expect(mission.memory == [MissionMemory(key: "m1", text: "Keep the old API", tasks: ["api"], at: 1.5), MissionMemory(key: "m2", text: "No new dependency", tasks: nil, at: 2)])
         let issues = try JSONDecoder().decode(IssueList.self, from: Data(#"{"project":"/work/app","repo":"me/app","issues":[{"number":7,"title":"Crash on start","url":"https://github.com/me/app/issues/7","assignees":["me"],"labels":["bug"]}],"checkedAt":3}"#.utf8))
         #expect(issues.issues.map(\.id) == ["https://github.com/me/app/issues/7"] && issues.error == nil)
         let failed = try JSONDecoder().decode(IssueList.self, from: Data(#"{"project":"/work/app","issues":[],"error":"gh is not signed in"}"#.utf8))
@@ -880,8 +878,7 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(job.error?.budget == nil)
         #expect(job.status == "Failed")
     }
-    @Test func projectSwitchesForgettingAndIssuesCallTheDaemon() async throws {
-        let original = try fixture().missions[0]
+    @Test func projectSwitchesAndIssuesCallTheDaemon() async throws {
         let issue = #"{"number":7,"title":"Crash","url":"https://github.com/me/app/issues/7","assignees":[],"labels":[]}"#
         let api = api { request in
             let url = try #require(request.url)
@@ -891,11 +888,6 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
                 #expect(body["project"] as? String == "/work/a+b")
                 #expect(body["changes"] as? [String: Bool] == ["watchAway": true])
                 return (200, Data(#"{"projects":{"/work/a+b":{"watchAway":true}}}"#.utf8), 0)
-            case "/api/missions/\(original.id)":
-                #expect(try requestBody(request)["forget"] as? [String] == ["m1"])
-                var updated = original
-                updated.memory = []
-                return (200, try JSONEncoder().encode(updated), 0)
             case "/api/issues":
                 // A "+" in the path must reach the daemon as itself, not as a space.
                 #expect(url.query == "project=/work/a%2Bb")
@@ -912,8 +904,6 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         try store.receive(event("state", fixture()))
         await store.setProjectSwitch("/work/a+b", "watchAway", on: true)
         #expect(store.state.projects?["/work/a+b"]?.watchAway == true)
-        await store.forget(MissionMemory(key: "m1", text: "Keep the old API", tasks: nil, at: 1), in: original)
-        #expect(store.state.missions.first { $0.id == original.id }?.memory == [])
         await store.loadIssues("/work/a+b")
         #expect(store.issues["/work/a+b"]?.issues.count == 1)
         await store.dismissIssue("https://github.com/me/app/issues/7", project: "/work/a+b")
@@ -1285,23 +1275,6 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         // A line that shows only once it has words is new when its first words come.
         var started = state; started.jobs[0].phase = ""
         for changed in [ended, asked, fewer, noted, started] { #expect(changed.rearranges(state)) }
-    }
-    @Test func decisionsTakeTheDetailPanelInPlaceOfAJobOrSession() throws {
-        let store = try store()
-        store.toggleDecisions("mission-1")
-        #expect(store.detailOpen && store.selectedDecisions == "mission-1")
-        store.openJob("cx-question")
-        #expect(store.selectedDecisions == nil && store.selectedJob == "cx-question")
-        store.toggleDecisions("mission-1")
-        #expect(store.selectedJob == nil && store.selectedDecisions == "mission-1")
-        store.openSession("lead-1")
-        #expect(store.selectedDecisions == nil && store.selectedSession == "lead-1")
-        // The row clicked again closes the panel it opened, and a page switch closes it as it does a job's.
-        store.toggleDecisions("mission-1"); store.toggleDecisions("mission-1")
-        #expect(!store.detailOpen)
-        store.toggleDecisions("mission-1")
-        store.selection = "history"
-        #expect(!store.detailOpen)
     }
     @Test func completionLeasePreservesOwnershipAcrossTransientFailure() async throws {
         let calls = Mutex(0)

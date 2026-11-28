@@ -4,7 +4,7 @@ import { board } from './store.ts';
 import {
   BranchRequest16Regular, BranchRequestClosed16Regular, Checkmark16Regular, CheckmarkCircleRegular, CheckmarkRegular,
   ChevronDown16Regular, ChevronDownRegular, ChevronRight16Regular, Clock16Regular, DismissCircleRegular,
-  GaugeRegular, Merge16Regular, MoreHorizontalRegular, TaskListSquareLtr16Regular,
+  GaugeRegular, Merge16Regular, MoreHorizontalRegular,
 } from '@fluentui/react-icons';
 import type { BoardJob, BoardPull, ClaudeSession, Mission, PresetName, Snapshot } from './types.ts';
 import { actions, request } from './api.ts';
@@ -306,7 +306,6 @@ export const MissionPanel = memo(function MissionPanel({
   selected,
   openJob,
   openSession,
-  openDecisions,
   index = 0,
 }: {
   mission: Mission;
@@ -319,7 +318,6 @@ export const MissionPanel = memo(function MissionPanel({
   selected: string;
   openJob: (id: string) => void;
   openSession: (id: string) => void;
-  openDecisions: (mission: string) => void;
   index?: number;
 }) {
   const language = useLanguage();
@@ -448,20 +446,6 @@ export const MissionPanel = memo(function MissionPanel({
           <p className="mission-note selectable" key={`${note.at}:${noteIndex}`}>{note.text}</p>
         ))}
         <MissionTrack mission={mission} />
-        {active && !!mission.memory?.length && (
-          // One row however many decisions there are, so a long mission's card stays short; the detail panel lists them.
-          <button
-            className="job-row decisions-row"
-            data-opens-panel=""
-            aria-current={selected === `decisions:${mission.id}` || undefined}
-            onClick={() => openDecisions(mission.id)}
-          >
-            <span className="row-mark"><Icon icon={TaskListSquareLtr16Regular} /></span>
-            <span className="job-row-text"><b>{t('Decisions')}</b></span>
-            <span className="job-row-time">{mission.memory.length}</span>
-            <Icon icon={ChevronRight16Regular} className="row-chevron" />
-          </button>
-        )}
         <div className="stage-groups">
           {stops.map(({ name }, stopIndex) => {
             const mine = jobsByStep[stopIndex];
@@ -530,9 +514,8 @@ export const MissionPanel = memo(function MissionPanel({
 }, (a, b) =>
   a.mission === b.mission && a.owner === b.owner && a.lead === b.lead &&
   a.projectName === b.projectName && a.index === b.index &&
-  a.openJob === b.openJob && a.openSession === b.openSession && a.openDecisions === b.openDecisions &&
+  a.openJob === b.openJob && a.openSession === b.openSession &&
   (a.selected === b.selected || (!a.jobs.some((job) => job.id === a.selected || job.id === b.selected) &&
-    a.selected !== `decisions:${a.mission.id}` && b.selected !== `decisions:${a.mission.id}` &&
     (!a.lead || (a.selected !== `session:${a.lead.id}` && b.selected !== `session:${a.lead.id}`)))) &&
   sameItems(a.jobs, b.jobs) && sameItems(a.missionJobs, b.missionJobs) &&
   (a.pulls === b.pulls || Boolean(a.pulls && b.pulls && sameItems(a.pulls, b.pulls))),

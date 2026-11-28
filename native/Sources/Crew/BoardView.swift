@@ -107,7 +107,6 @@ struct BoardView: View {
                 Group {
                     if let id = store.selectedJob { JobDetailView(store: store, id: id).id(id) }
                     else if let id = store.selectedSession { SessionDetailView(store: store, id: id).id("session:\(id)") }
-                    else if let id = store.selectedDecisions { MissionDecisionsView(store: store, id: id).id("decisions:\(id)") }
                 }
                     .frame(width: WorkspaceStyle.panelWidth(store.panelWidth, page: pageWidth)).background(WorkspaceStyle.surface, in: shape)
                     .clipShape(shape)
@@ -477,7 +476,6 @@ struct MissionPanel: View {
                     }
                     // As far from the title above as from what follows below.
                     MissionTrack(mission: mission).padding(.vertical, Space.l)
-                    decisions
                     let shown = mission.stops.indices.filter { index in
                         jobs.contains { mission.jobStep($0) == index } || (index == mission.step && leadRow != nil)
                     }
@@ -583,25 +581,6 @@ struct MissionPanel: View {
                         .accessibilityElement(children: .contain).accessibilityLabel(String(localized: "Wrap-up"))
                 }
             }
-        }
-    }
-    /// One row however many decisions there are, so a long mission's card stays short; the detail panel lists them.
-    @ViewBuilder private var decisions: some View {
-        if mission.state == "active", let memory = mission.memory, !memory.isEmpty {
-            let selected = store.selectedDecisions == mission.id
-            Button { store.toggleDecisions(mission.id) } label: {
-                HStack(spacing: Space.l) {
-                    Image(systemName: "list.bullet.rectangle").font(Symbol.control).foregroundStyle(.secondary).frame(width: WorkspaceStyle.iconColumn)
-                    Text("Decisions").font(Typeface.bodyStrong).foregroundStyle(.primary)
-                    Spacer(minLength: WorkspaceStyle.rowSpacer)
-                    Text(memory.count, format: .number).monospacedDigit().font(Typeface.caption).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
-                }
-                .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
-                .background(selected ? Palette.selection : WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
-            }.buttonStyle(WorkspacePressStyle())
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
     /// Animated from here rather than inside the card, so the cards below move with it instead of jumping.

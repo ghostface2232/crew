@@ -257,7 +257,7 @@ private func noteText(_ text: String, limit: Int = 2_000) -> String {
         Text(value).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-/// A titled section whose contents sit in a gray inset, as a mission card's rows do, so sections read apart.
+/// A titled section whose contents sit in a gray inset, so sections read apart.
 @MainActor private func detailSection<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
     detailSection(title, symbol: symbol, content: content) { EmptyView() }
 }
@@ -369,7 +369,7 @@ struct SessionDetailView: View {
         if session.state == "waiting" {
             VStack(alignment: .leading, spacing: Space.m) {
                 Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true).padding(.leading, WorkspaceStyle.rowTitleInset)
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil { Text("Answer in \(agentName(session.agent)).").font(Typeface.callout).foregroundStyle(.secondary) }
             }

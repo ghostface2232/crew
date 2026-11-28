@@ -54,14 +54,19 @@ enum Space {
 
 enum WorkspaceStyle {
     // MARK: Surfaces
-    // Dark mode follows Apple's own apps (Fitness, Health): a near-black canvas and #1C1C1E cards, set in sRGB so
+    // Light mode follows macOS's own windows (System Settings): a white page with gray cards on it. Dark mode
+    // follows Apple's own apps (Fitness, Health): a near-black canvas and #1C1C1E cards. Both are set in sRGB so
     // they render as written; calibrated grays came out lighter on screen (0.16 drew as #363636).
-    static let canvas = dynamic(light: NSColor(calibratedRed: 0.955, green: 0.955, blue: 0.965, alpha: 1),
+    static let canvas = dynamic(light: .white,
                                 dark: NSColor(srgbRed: 11 / 255, green: 11 / 255, blue: 12 / 255, alpha: 1))
+    /// A card on the page: #F6F6F7 in light mode, `surface` in dark.
+    static let card = dynamic(light: NSColor(srgbRed: 246 / 255, green: 246 / 255, blue: 247 / 255, alpha: 1),
+                              dark: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1))
     static let inverse = Color(nsColor: .windowBackgroundColor)
+    /// What floats over the page or takes typing: the detail panel and fields.
     static let surface = dynamic(light: .white, dark: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1))
-    /// Rows and insets inside a card.
-    static let rowFill = dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.04), dark: NSColor(calibratedWhite: 1, alpha: 0.06))
+    /// Insets on a surface. The light tint leans as blue as `card`, so an inset on white lands on the card's gray.
+    static let rowFill = dynamic(light: NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 55 / 255, alpha: 0.04), dark: NSColor(calibratedWhite: 1, alpha: 0.06))
     static let hairline = dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.08), dark: NSColor(calibratedWhite: 1, alpha: 0.08))
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
@@ -98,10 +103,16 @@ enum WorkspaceStyle {
         let upper = max(panelMinWidth, min(panelMaxWidth, page - panelPageRoom - windowInset))
         return max(0, min(fits, min(upper, max(panelMinWidth, wanted))))
     }
-    /// A row in a list: an icon, two lines and trailing status.
-    static let rowInsets = EdgeInsets(top: Space.l, leading: Space.l, bottom: Space.l, trailing: Space.l)
-    /// Between rows in a list.
+    /// A row in a list: an icon, two lines and trailing status. It has no fill, so its contents start and end on
+    /// the card's own lines (`rowTitleInset`).
+    static let rowInsets = EdgeInsets(top: Space.l, leading: rowTitleInset, bottom: Space.l, trailing: rowTitleInset)
+    /// Between rows in a list; the hairline that separates two rows runs through its middle.
     static let rowGap = Space.xs
+    /// A row's mark to its title, so the title starts where a mission's does after its lead's mark.
+    static let rowMarkGap = Space.m
+    /// A selected row's fill reaches this far past the row on each side, which leaves it `rowRadius` corners
+    /// concentric with the card's.
+    static let rowBleed = Space.m
     /// The gray inset that holds a section's contents.
     static let insetPadding = Space.l
     /// The column a row's leading icon or mark sits in, so titles line up.
@@ -109,7 +120,7 @@ enum WorkspaceStyle {
     /// Titles outside a card sit this far in from the cards' edge: a card's rounded corner pulls its edge in,
     /// so text flush with it looks outdented.
     static let titleInset = Space.s
-    /// The same correction inside a card, for text beside its gray rows and insets, whose smaller corners need less.
+    /// The same correction inside a card, whose contents share one leading line: titles, marks, rows and separators.
     static let rowTitleInset = Space.xs
     /// The toolbar's glass items sit this far in from the window's edges; floating panels keep the same margin.
     static let windowInset = Space.m
@@ -125,7 +136,10 @@ enum WorkspaceStyle {
     static let elapsedColumn: CGFloat = 28
     /// The least room between a row's text and what follows it.
     static let rowSpacer = Space.m
-    static let summaryBarHeight: CGFloat = 5
+    static let summaryBarHeight: CGFloat = 6
+    /// Between the glass segments of the summary bar and a mission's track. At 4 points a segment's tint still
+    /// showed on the tip of the next one.
+    static let barGap = Space.s
     static let usageBarHeight: CGFloat = 3
     /// Message editors grow with their text between these heights.
     static let editorHeight: ClosedRange<CGFloat> = 80...180
@@ -153,7 +167,7 @@ enum WorkspaceStyle {
     static let fieldRadius: CGFloat = 14
     /// A plain field's focus outline in the accent, in place of the system's focus ring.
     static let focusOutline: CGFloat = 2
-    /// Rows, insets and thumbnails inside a card.
+    /// A selected row's fill, insets and thumbnails.
     static let rowRadius: CGFloat = 12
 }
 
@@ -170,7 +184,10 @@ enum Palette {
     static func attention(_ color: Color) -> Color { color.opacity(0.07) }
     /// A chip's background.
     static func chip(_ color: Color) -> Color { color.opacity(0.12) }
-    static let selection = accent.opacity(0.09)
+    /// The row whose details are open: a neutral tint over the card.
+    static let selection = Color.primary.opacity(0.06)
+    /// A row under the pointer that a click would open: half the selection's tint.
+    static let hover = Color.primary.opacity(0.03)
     /// Outlines when the user asks for more contrast.
     static let contrastStroke = Color.primary.opacity(0.25)
     /// Deeper in dark mode, where a light-mode shadow vanishes into the canvas (as --shadow-pop does on the web board).
@@ -179,7 +196,7 @@ enum Palette {
 
 extension Color {
     /// A status color as text: darkened in light mode and lightened in dark mode, so it reads on its own tint and on
-    /// gray rows (about 3:1 on chips, 4.5:1 for red captions on rows in dark).
+    /// a card (about 3:1 on chips; red captions about 5:1 on a card and 4.5:1 on a selected row).
     func ink(_ scheme: ColorScheme) -> Color { scheme == .light ? mix(with: .black, by: 0.22) : mix(with: .white, by: 0.35) }
 }
 
@@ -205,9 +222,7 @@ enum Typeface {
     static let chip = Font.system(size: chipSize, weight: .medium)
     /// For layout that measures `chip` text.
     static let chipSize: CGFloat = 12
-    static let caption = Font.system(size: captionSize)
-    /// For layout that counts lines of caption type.
-    static let captionSize: CGFloat = 12
+    static let caption = Font.system(size: 12)
     static let micro = Font.system(size: 11, weight: .semibold)
     static let code = Font.system(size: 13, design: .monospaced)
     static let codeSmall = Font.system(size: 12, design: .monospaced)
@@ -224,7 +239,7 @@ enum Typeface {
 
 /// SF Symbols that stand alone; a symbol inside a label takes the label's font instead.
 enum Symbol {
-    /// Inside a small filled shape, such as a passed step on the mission track.
+    /// A small chevron that folds or reveals what is under it.
     static let badge = Font.system(size: 9, weight: .bold)
     /// The glyph of a circular icon button.
     static let control = Font.system(size: 11, weight: .semibold)
@@ -444,6 +459,8 @@ private struct Morphs<Value: Hashable>: ViewModifier {
 extension EnvironmentValues {
     /// The state a pill's words follow; set by `.morphs(on:)`.
     @Entry var pillSwap: AnyHashable? = nil
+    /// What a list row sits on, which its hover and selection fills are drawn over: the card, or the detail panel.
+    @Entry var rowBackdrop: Color = WorkspaceStyle.card
 }
 
 /// A pill's words. The capsule sizes to the current words through a hidden copy; the visible words sit over it at

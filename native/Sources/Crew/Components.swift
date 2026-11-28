@@ -192,7 +192,7 @@ extension View {
     func chip(_ color: Color, insets: EdgeInsets = Chip.insets) -> some View { chip(color, in: Capsule(), insets: insets) }
     /// The same face in another shape.
     func chip(_ color: Color, in shape: some InsettableShape, insets: EdgeInsets = Chip.insets) -> some View { modifier(ChipStyle(color: color, shape: shape, insets: insets)) }
-    /// A text field's or editor's surface: the card's surface in a hairline outline.
+    /// A text field's or editor's surface: `surface` in a hairline outline.
     func fieldSurface() -> some View {
         background(WorkspaceStyle.surface, in: RoundedRectangle(cornerRadius: WorkspaceStyle.fieldRadius))
             .overlay(RoundedRectangle(cornerRadius: WorkspaceStyle.fieldRadius).strokeBorder(WorkspaceStyle.hairline))
@@ -379,7 +379,7 @@ struct AnswerView: View {
                 // The request itself is what the person acts on, so it leads the hierarchy.
                 // An approval's reason is the raw command it would run, so it stays verbatim, backticks included.
                 Text(waiting.type == "question" ? withCode(waiting.reason) : AttributedString(waiting.reason)).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
                 if waiting.type == "question" {
                     // Numbered choices, then a row for an answer of one's own, as Claude's question card.
                     VStack(alignment: .leading, spacing: WorkspaceStyle.rowGap) {
@@ -478,19 +478,19 @@ struct ChoiceList: View {
                 if let choose {
                     Button { choose(index) } label: { row(index, option) }
                         .buttonStyle(WorkspacePressStyle()).disabled(disabled).accessibilityLabel(option)
+                        .listRow(first: index == 0, clickable: !disabled)
                 } else {
-                    row(index, option).textSelection(.enabled)
+                    row(index, option).textSelection(.enabled).listRow(first: index == 0, clickable: false)
                 }
             }
         }
     }
     private func row(_ index: Int, _ option: String) -> some View {
-        HStack(spacing: Space.l) {
+        HStack(spacing: WorkspaceStyle.rowMarkGap) {
             ChoiceMark(number: index + 1)
             Text(option).font(Typeface.callout).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(WorkspaceStyle.rowInsets).contentShape(.rect)
-        .background(WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+        .listRowContents()
         // Locked rows dim, as the app's other buttons do while disabled.
         .opacity(choose != nil && disabled ? 0.45 : 1)
     }
@@ -504,11 +504,61 @@ struct ElapsedText: View {
     var body: some View { Text(elapsed((end ?? store.now) - start)) }
 }
 
+/// A row in a list, as a System Settings group draws one: no fill of its own, and a hairline between it and the row
+/// above, which the lower row draws in the gap so a row that comes or goes takes its line along.
+struct ListRow: ViewModifier {
+    var selected = false
+    var first: Bool
+    var clickable = true
+    @State private var hovered = false
+    @Environment(\.rowBackdrop) private var backdrop
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        let filled = selected || (clickable && hovered)
+        content
+            .background {
+                // Past the row's edges, so filling a row does not move its contents off the card's lines, and tall
+                // enough to reach the hairlines above and below. The backdrop's color under the tint hides the lower
+                // one, which the next row draws.
+                if filled {
+                    let shape = RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius)
+                    ZStack {
+                        shape.fill(backdrop)
+                        shape.fill(selected ? Palette.selection : Palette.hover)
+                        // The neutral tint alone is too faint to find under Increase Contrast.
+                        if selected && contrast == .increased { shape.strokeBorder(Palette.contrastStroke) }
+                    }
+                    .padding(.horizontal, -WorkspaceStyle.rowBleed).padding(.vertical, -(WorkspaceStyle.rowGap / 2 + 1))
+                }
+            }
+            .overlay(alignment: .top) {
+                if !first && !filled {
+                    Rectangle().fill(WorkspaceStyle.hairline).frame(height: 1).padding(.horizontal, WorkspaceStyle.rowTitleInset)
+                        .offset(y: -(WorkspaceStyle.rowGap + 1) / 2).allowsHitTesting(false)
+                }
+            }
+            // The pointer counts as over the row to the middle of the gap on each side, so moving down a list hands
+            // the fill from one row to the next without a blank band between them.
+            .padding(.vertical, WorkspaceStyle.rowGap / 2).onHover { hovered = $0 }.padding(.vertical, -WorkspaceStyle.rowGap / 2)
+            // Over the rows around it, whose hairlines its fill covers; a selected row over a hovered neighbor, whose
+            // fill would otherwise cut into its edge.
+            .zIndex(selected ? 2 : filled ? 1 : 0)
+    }
+}
+extension View {
+    /// Goes on the whole row, around its button when it is one. `first` leaves out the hairline above the row that
+    /// starts a list; `clickable` lets the pointer over the row show that it opens something.
+    func listRow(selected: Bool = false, first: Bool, clickable: Bool = true) -> some View { modifier(ListRow(selected: selected, first: first, clickable: clickable)) }
+    /// A list row's contents: the insets, and the whole of that area as what a click lands on.
+    func listRowContents() -> some View { padding(WorkspaceStyle.rowInsets).contentShape(Rectangle()) }
+}
+
 /// A job as a row: the mark of the agent that ran it, its title and what it is doing. Under a mission stop the stop
 /// names the kind of work; elsewhere `showsKind` puts it in the detail line instead.
 struct JobRow: View {
     let job: Job
     var selected = false
+    var first = false
     var showsKind = true
     let store: CrewStore
     var open: () -> Void
@@ -519,11 +569,13 @@ struct JobRow: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         Button(action: open) {
             HStack(spacing: Space.l) {
-                AgentMark(agent: job.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn).help(agentName(job.agent))
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(job.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
-                    if !detail.isEmpty {
-                        Text(detail).font(Typeface.caption).foregroundStyle(job.error == nil ? Color.secondary : Palette.danger.ink(scheme)).lineLimit(1)
+                HStack(spacing: WorkspaceStyle.rowMarkGap) {
+                    AgentMark(agent: job.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn).help(agentName(job.agent))
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(job.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
+                        if !detail.isEmpty {
+                            Text(detail).font(Typeface.caption).foregroundStyle(job.error == nil ? Color.secondary : Palette.danger.ink(scheme)).lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength: WorkspaceStyle.rowSpacer)
@@ -532,10 +584,10 @@ struct JobRow: View {
                 StatusIcon(state: job.stalled ? "stalled" : job.state, title: job.status)
                 Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
             }
-            .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
-            // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
-            .background(selected ? Palette.selection : WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+            .listRowContents()
         }.buttonStyle(WorkspacePressStyle())
+        // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
+        .listRow(selected: selected, first: first)
         .accessibilityElement(children: .combine)
         // The mark is decorative to VoiceOver, so the agent it shows is read here.
         .accessibilityValue(agentName(job.agent))
@@ -547,6 +599,7 @@ struct JobRow: View {
 struct SessionRow: View {
     let session: ClaudeSession
     var selected = false
+    var first = false
     let store: CrewStore
     var open: () -> Void
     var body: some View {
@@ -555,13 +608,15 @@ struct SessionRow: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         Button(action: open) {
             HStack(spacing: Space.l) {
-                AgentMark(agent: session.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn)
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(session.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
-                    // A new status line swaps in over the old one rather than cutting to it.
-                    ZStack(alignment: .leading) {
-                        if !detail.isEmpty {
-                            Text(detail).font(Typeface.caption).foregroundStyle(.secondary).lineLimit(1).id(detail).transition(.wordSwap(anchor: .leading))
+                HStack(spacing: WorkspaceStyle.rowMarkGap) {
+                    AgentMark(agent: session.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn)
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(session.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
+                        // A new status line swaps in over the old one rather than cutting to it.
+                        ZStack(alignment: .leading) {
+                            if !detail.isEmpty {
+                                Text(detail).font(Typeface.caption).foregroundStyle(.secondary).lineLimit(1).id(detail).transition(.wordSwap(anchor: .leading))
+                            }
                         }
                     }
                 }
@@ -572,10 +627,10 @@ struct SessionRow: View {
                 StatusIcon(state: session.stalled ? "stalled" : session.state, title: session.stalled ? String(localized: "May be stuck") : localizedCrewLabel(session.state.capitalized))
                 Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
             }
-            .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
-            // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
-            .background(selected ? Palette.selection : WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+            .listRowContents()
         }.buttonStyle(WorkspacePressStyle())
+        // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
+        .listRow(selected: selected, first: first)
         .accessibilityElement(children: .combine)
         .accessibilityValue(agentName(session.agent))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -781,7 +836,7 @@ struct ClaudeAskView: View {
                             // The first question is the headline above, so the others take its style.
                             if index > 0 {
                                 Text(withCode(question.question)).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .fixedSize(horizontal: false, vertical: true).padding(.leading, WorkspaceStyle.rowTitleInset)
                             }
                             // Read here and answered in the agent's app, so the rows are not buttons.
                             ChoiceList(options: question.options)

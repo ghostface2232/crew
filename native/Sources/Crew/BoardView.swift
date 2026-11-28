@@ -109,6 +109,7 @@ struct BoardView: View {
                     else if let id = store.selectedSession { SessionDetailView(store: store, id: id).id("session:\(id)") }
                 }
                     .frame(width: WorkspaceStyle.panelWidth(store.panelWidth, page: pageWidth)).background(WorkspaceStyle.surface, in: shape)
+                    .environment(\.rowBackdrop, WorkspaceStyle.surface)
                     .clipShape(shape)
                     .overlay { if contrast == .increased { shape.strokeBorder(Palette.contrastStroke) } }
                     .overlay(alignment: .leading) { PanelResizeHandle(store: store, page: pageWidth) }
@@ -157,7 +158,7 @@ struct BoardView: View {
             Button("Retry") { store.start() }.pillButton()
         }.padding(WorkspaceStyle.bannerPadding).background(Palette.attention(Palette.warning), in: RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius))
     }
-    /// Requests waiting on the user, opening Needs You: a row's size, whether it runs across the page or sits in
+    /// Requests waiting on the user, opening Needs You: a compact banner, whether it runs across the page or sits in
     /// Overview's heading.
     private func attentionBanner(pending: Int) -> some View {
         Button { store.selection = "needs"; store.search = "" } label: {
@@ -250,15 +251,15 @@ struct BoardView: View {
                     MissionPanel(store: store, mission: mission, jobs: missionJobs(mission))
                 case .loose:
                     ContentPanel(title: history ? String(localized: "Jobs") : String(localized: "Other jobs"), symbol: "rectangle.stack") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(loose) { job in JobRow(job: job, selected: store.selectedJob == job.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(loose) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == loose.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
                     }
                 case .finished:
                     ContentPanel(title: String(localized: "Recently finished"), symbol: "checkmark.circle") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(recentJobs) { job in JobRow(job: job, selected: store.selectedJob == job.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(recentJobs) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == recentJobs.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
                     }
                 case .sessions:
                     ContentPanel(title: String(localized: "Lead sessions"), symbol: "bubble.left.and.bubble.right") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(sessions) { session in SessionRow(session: session, selected: store.selectedSession == session.id, store: store) { store.toggleSession(session.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(sessions) { session in SessionRow(session: session, selected: store.selectedSession == session.id, first: session.id == sessions.first?.id, store: store) { store.toggleSession(session.id) }.transition(.card) } }
                     }
                 }
             }
@@ -401,9 +402,9 @@ private struct AgentCard: View {
                 Spacer(minLength: Space.m)
                 StatusLabel(state: activity.mark, title: activity.title, spins: activity.mark == "working")
             }
-            // The agent's work in a gray inset, apart from its name above and its account usage below; with
-            // nothing open, the inset is left out rather than saying so.
-            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).inset() }
+            // The agent's work on a line of its own, between its name above and its account usage below, whose
+            // leading edge it shares; with nothing open, the line is left out rather than saying so.
+            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
             if store.usage == nil || store.usage?.source == "none" { AgentUsageView(store: store, agent: agent) }
             // Cards in a row share a height; usage sits at the bottom, so one bar lines up with the last of two.
             if let usage = store.usage, usage.source != "none" {
@@ -487,13 +488,15 @@ struct MissionPanel: View {
                                 let lead = index == mission.step ? leadRow : nil
                                 let open = !foldsStages || store.isStageOpen(mission, index, jobs: mine, hasLead: lead != nil)
                                 // The first stage sits as far under the track as the track sits under the title.
+                                // Room under the name for the fill a hovered or selected first row draws past its edge.
                                 stageLabel(index, count: mine.count, open: open)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.top, index == shown.first ? 0 : Space.m)
+                                    .padding(.bottom, open ? Space.xs : 0)
                                 if open {
                                     if let lead {
-                                        SessionRow(session: lead, selected: store.selectedSession == lead.id, store: store) { store.toggleSession(lead.id) }.transition(.card)
+                                        SessionRow(session: lead, selected: store.selectedSession == lead.id, first: true, store: store) { store.toggleSession(lead.id) }.transition(.card)
                                     }
-                                    ForEach(mine) { job in JobRow(job: job, selected: store.selectedJob == job.id, showsKind: false, store: store) { store.toggleJob(job.id) }.transition(.card) }
+                                    ForEach(mine) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: lead == nil && job.id == mine.first?.id, showsKind: false, store: store) { store.toggleJob(job.id) }.transition(.card) }
                                 }
                             }
                         }
@@ -596,7 +599,7 @@ struct MissionPanel: View {
             foldLabel(mission.stops[index], count: count, open: open) { store.stageExpanded["\(mission.id):\(index)"] = !open }
                 .accessibilityLabel(count == 1 ? String(localized: "\(mission.stops[index]), 1 job") : String(localized: "\(mission.stops[index]), \(count) jobs"))
         } else {
-            Text(mission.stops[index]).font(Typeface.bodyStrong).foregroundStyle(.secondary)
+            Text(mission.stops[index]).font(Typeface.chip).foregroundStyle(.secondary)
                 .padding(.leading, WorkspaceStyle.rowTitleInset).accessibilityAddTraits(.isHeader)
         }
     }
@@ -607,7 +610,7 @@ struct MissionPanel: View {
             withAnimation(Motion.reduced(Motion.expand, reduceMotion)) { toggle() }
         } label: {
             HStack(spacing: Space.s) {
-                Text(title).font(Typeface.bodyStrong).foregroundStyle(.secondary)
+                Text(title).font(Typeface.chip).foregroundStyle(.secondary)
                 if let count { Text(count, format: .number).font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary) }
                 Image(systemName: "chevron.down").font(Symbol.badge).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 0 : -90)).offset(x: open ? 0 : Symbol.chevronNudge)
@@ -729,7 +732,7 @@ struct NeedsYouView: View {
             requestHeader(agent: session.agent, title: session.title, project: session.projectPath, since: session.waitingSince, open: { store.toggleSession(session.id) }) { OpenInAgentButton(session: session) }
             requestBody {
                 Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil {
                     Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)

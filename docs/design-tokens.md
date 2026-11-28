@@ -5,7 +5,7 @@ Every size, gap, color and type style in the native app comes from `native/Sourc
 When no token fits, add one here and in the file; do not write the number in the view.
 
 Some numbers stay outside the token file.
-- **Geometry a single view owns** is a named constant next to its code, listed under Composite views below. Examples are `MissionTrack.marker` and `EvidenceTile.minWidth`, the heading widths in `BoardView`, and the Settings sidebar width and app icon sizes.
+- **Geometry a single view owns** is a named constant next to its code, listed under Composite views below. Examples are `MissionTrack.bar` and `EvidenceTile.minWidth`, the heading widths in `BoardView`, and the Settings sidebar width and app icon sizes.
 - **Bare numbers** are left only where a name would add nothing:
   - motion (durations, delays, and the small offsets of a transition)
   - 1-point hairlines
@@ -20,10 +20,10 @@ One scale for gaps (`spacing:`) and padding. Values between two steps are rounde
 | --- | --- | --- |
 | `xxs` | 2 | A name over its role |
 | `xs` | 4 | A title over its meta line; rows in a list (`rowGap`) |
-| `s` | 6 | Items in a chip line or meta line |
-| `m` | 8 | Items in a row; the window inset |
-| `ml` | 10 | A mark or icon beside its text; a row's vertical padding |
-| `l` | 12 | Controls in a group; a row's horizontal padding; gray insets |
+| `s` | 6 | Items in a chip line or meta line; between a summary label's symbol and words; between a glass bar's segments (`barGap`) |
+| `m` | 8 | Items in a row; gap between a row's mark and title; the window inset |
+| `ml` | 10 | A mark or icon beside its text; vertical padding of the attention banner and a debate point |
+| `l` | 12 | Controls in a group; a list row's top and bottom padding; gray inset padding |
 | `xl` | 16 | Blocks inside a card; the gap between cards; banner padding |
 | `xxl` | 20 | Sheet and header spacing |
 | `x3l` | 24 | Detail panel and sheet padding |
@@ -43,20 +43,23 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `cardGap` | 16 | Between cards, across and down |
 | `blockGap` | 16 | Between blocks stacked inside a card or section |
 | `sectionGap` | 28 | Between detail panel sections |
-| `bannerPadding` | 16 | The connection banner. The attention banner is a row's size instead: `Space.ml` × `Space.l` and `rowRadius` |
+| `bannerPadding` | 16 | The connection banner. The attention banner is smaller, with `Space.ml` × `Space.l` padding and `rowRadius` corners |
 | `panelPadding` | 24 | Detail panel and New Job sheet |
 | `panelWidth` | 420 | The detail panel's width until the user drags it; a drag keeps to `panelMinWidth` (360) to `panelMaxWidth` (760), and the page keeps `panelPageRoom` (240) visible beside it and its inset, so a narrow window lowers the limit. `panelWidth(_:page:)` applies all three |
 | `panelHandleWidth` | 12 | The strip on the panel's leading edge that takes a resize drag |
-| `rowInsets` | 12 × 12 | Job and session rows |
-| `rowGap` | 4 | Between rows of one kind: a mission's jobs and the list cards (Recently finished, Other jobs, Lead sessions) |
-| `insetPadding` | 12 | The gray inset (`inset()`) holding a detail section's contents, or an agent card's sessions or jobs. The agent card leaves the inset out when there are none |
+| `rowInsets` | 12 top and bottom, 4 at the sides | Job rows, session rows and a question's choices. Because they have no fill, their contents start and end on the card's leading and trailing lines (`rowTitleInset`) |
+| `rowGap` | 4 | Between rows in a list of one kind, such as a mission's jobs or the list cards (Recently finished, Other jobs, Lead sessions). The hairline between two rows runs through its middle |
+| `rowMarkGap` | 8 | Between a row's mark and its title, so the title starts where a mission's title does after its lead mark |
+| `rowBleed` | 8 | How far a selected or hovered row's fill extends past each side of the row, keeping its corners concentric with the card's |
+| `insetPadding` | 12 | Padding inside the gray inset (`inset()`) that holds a detail section's contents |
 | `iconColumn` | 20 | The column a row's icon or mark sits in, so titles line up |
 | `titleInset` | 6 | Titles outside a card (page heading, Agents) sit this far in from the cards' edge, since a rounded corner pulls the card's edge in visually |
-| `rowTitleInset` | 4 | The same correction inside a card, for text beside its gray rows and insets: mission titles and their meta lines, mission stop names, notes and outcomes, list card titles, detail section titles |
+| `rowTitleInset` | 4 | The same correction inside a card, aligning its contents on one leading line: mission titles and meta lines, mission stop names, notes and outcomes, list card titles, rows and the hairlines between them, and detail section titles |
 | `factLabelWidth` | 72 | A fact's label column in the detail panel; `factColumnGap` (16) and `factRowGap` (8) space its grid |
 | `elapsedColumn` | 28 | The elapsed time at a row's end, so short and long times line up |
 | `rowSpacer` | 8 | The least room between a row's text and what follows it |
-| `summaryBarHeight` | 5 | The summary bar |
+| `summaryBarHeight` | 6 | Height of the summary bar and a mission track's segments |
+| `barGap` | 6 | Between glass segments in the summary bar and a mission track. At 4 points, a segment's tint still showed on the tip of the next |
 | `usageBarHeight` | 3 | An agent's usage bar |
 | `editorHeight` | 80–180 | A message editor grows within this range; a question's answer row (`otherAnswerLines`) expands up to 4 lines |
 | `liveDiffHeight` | 360 | A running turn's diff scrolls within this height in the job details |
@@ -84,32 +87,34 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `panelRadius` | 18 | The floating detail panel: concentric with the window corner across `windowInset`, and equal to the toolbar capsules |
 | `fieldRadius` | 14 | Text fields and editors (`fieldSurface()`) |
 | `focusOutline` | 2 | The accent outline a plain text field takes while focused, in place of the system's focus ring |
-| `rowRadius` | 12 | Rows, gray insets and thumbnails inside a card; the attention banner |
-| capsule | — | Chips and pill buttons |
-| circle | — | Icon buttons and step markers |
+| `rowRadius` | 12 | A selected or hovered row's fill, gray insets, thumbnails and the attention banner |
+| capsule | — | Chips, pill buttons, and segments of the summary bar and a mission track |
+| circle | — | Icon buttons and a question choice's number |
 
 ## Color — `WorkspaceStyle` surfaces and `Palette`
 
-Surfaces change between light and dark appearance. Status colors are system colors, so they follow accessibility settings.
+Surfaces change between light and dark appearances. In light mode, the page is white with gray cards on it, like a System Settings pane's groups. In dark mode, cards are lighter than the page. Status colors are system colors, so they follow accessibility settings.
 
 | Token | Use |
 | --- | --- |
-| `canvas` | The page background (`#0B0B0C` in dark mode, with `#1C1C1E` cards). |
-| `surface` | Cards and the detail panel |
-| `rowFill` | Rows, gray insets and evidence thumbnails on a surface |
-| `hairline` | Field and thumbnail outlines; cards and the detail panel have none (`Palette.contrastStroke` outlines them under Increase Contrast) |
+| `canvas` | The page background: white in light mode, `#0B0B0C` in dark |
+| `card` | Cards: `#F6F6F7` in light mode, `#1C1C1E` in dark |
+| `surface` | The detail panel and fields: white in light mode, `#1C1C1E` in dark |
+| `rowFill` | Gray insets and evidence thumbnails on a surface. Its light-mode tint leans blue like `card`, so an inset on the white panel matches the card's gray |
+| `hairline` | Field and thumbnail outlines, and the line between two rows on a card. Cards and the detail panel have none (`Palette.contrastStroke` outlines them under Increase Contrast) |
 | `Palette.accent` | Running work and the current step |
 | `Palette.success` | Done |
 | `Palette.warning` | Waiting, stalled, unsaved, usage at 70% or more or a window reported tight |
 | `Palette.danger` | Failed, errors, refusals, usage at 90% or more or at its limit |
 | `Palette.merged` | A merged PR, in GitHub's own purple (`#8250df`, `#a371f7` in dark mode) |
-| `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color; a request in the detail panel stays untinted. Rows waiting on the user keep the row fill and show it by their status icon |
+| `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color. A request in the detail panel stays untinted; rows waiting on the user also stay untinted and show their state through their status icon |
 | `Palette.chip(color)` | A chip's background, 12% of its status color |
-| `Palette.selection` | The row whose details are open |
+| `Palette.selection` | The row whose details are open: a neutral 6% primary fill over what the row sits on, in both appearances |
+| `Palette.hover` | A row under the pointer that a click would open: a 3% primary fill over what the row sits on |
 | `Palette.contrastStroke` | Outlines when Increase Contrast is on |
 | `Palette.panelShadow` | The detail panel's shadow: black at 14% in light mode, 40% in dark, where a lighter shadow vanishes into the canvas |
 
-Status text (chips, tinted pills, verdict words, red error text) goes through `Color.ink(_:)`: the status color mixed 22% toward black in light mode and 35% toward white in dark, so it reaches about 3:1 on its tint and red captions about 4.5:1 on gray rows.
+Status text (chips, tinted pills, verdict words, red error text) goes through `Color.ink(_:)`: the status color mixed 22% toward black in light mode and 35% toward white in dark mode. It reaches about 3:1 contrast on its tint, and red captions reach about 5:1 on a card (4.5:1 on a selected row).
 
 ## Type — `Typeface`
 
@@ -118,7 +123,7 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | Token | Size / weight | Family | Use |
 | --- | --- | --- | --- |
 | `pageTitle` | 38 semibold | Rounded | The page heading |
-| `number` | 40 regular | Rounded | Summary counts |
+| `number` | 40 regular | Rounded | Summary counts, in proportional digits: counts do not change often enough to need a fixed width |
 | `section` | 21 semibold | Display | Page section titles, such as Agents |
 | `title` | 19 semibold | Rounded | Card, mission and detail titles |
 | `emptyTitle` | 18 regular | Rounded | Empty states |
@@ -126,13 +131,13 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | `minorTitle` | 16 semibold | Rounded | Titles of suggestions that are not work under way: an issue card's title |
 | `headline` | 16 medium | Display | The request in an approval or question; a debate round's title |
 | `subheadline` | 14 semibold | Text | Detail section titles |
-| `bodyStrong` | 14 medium | Text | Row titles, report headings, a mission stop's name above its jobs, a detail item's title, a model's name in Model Scores |
+| `bodyStrong` | 14 medium | Text | Row titles, report headings, a detail item's title, a model's name in Model Scores |
 | `body` | 14 regular | Text | What the user types: message editors, the New Job sheet's fields; a question's answer row and its choices take `callout` |
-| `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, the attention banner |
+| `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, and the attention banner |
 | `callout` | 13 regular | Text | Text in the detail panel: facts, reports, debate messages and points, notes |
 | `captionStrong` | 12 semibold | Text | The current mission step's name on the track; other step names use `caption` |
-| `chip` | 12 medium | Text | Status chips, step numbers |
-| `caption` | 12 regular | Text | Meta lines, usage, times, a model's counts and summary; `captionSize` exposes its size for layout |
+| `chip` | 12 medium | Text | Status chips, summary labels, a mission stop's name above its jobs, and the Wrap-up label |
+| `caption` | 12 regular | Text | Meta lines, usage, times, and a model's counts and summary |
 | `micro` | 11 semibold | Text | Chevrons that go somewhere: rows and the attention banner |
 | `code` | 13 regular | Mono | Diff stats, file paths, code blocks |
 | `codeSmall` | 12 regular | Mono | Ids |
@@ -145,7 +150,7 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 
 | Token | Size / weight | Use |
 | --- | --- | --- |
-| `badge` | 9 bold | Inside a small filled shape, such as a passed step |
+| `badge` | 9 bold | A small chevron that folds or reveals what is under it |
 | `control` | 11 semibold | The glyph of an icon button or the send button |
 | `large` | 17 medium | Thumbnail placeholders |
 | `empty` | 30 light | Empty state illustrations |
@@ -168,16 +173,25 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 
 These views keep their own geometry next to their code, built from the tokens above.
 
-**Mission track (`MissionTrack`).**
-- Step markers are `marker` (24-point) circles. The first and last marker centers sit `inset` (24 points) in from the edges, and the other markers are spread evenly between them.
-- Each step name is centered under its marker and truncated to the space between markers.
-- Markers are joined by a `line` (2-point) track that runs under them. An outlined marker is filled with the card's surface, so the track does not show through it.
-- Steps not reached yet share one color, `upcoming` (12% black in light mode, 22% white in dark), for both their outline and the track leading to them.
-- A passed step is a Liquid Glass bead, faintly tinted with the passed color, with a `Symbol.badge` checkmark in primary. A done mission uses secondary instead. An abandoned one outlines its passed and stopped steps in a lighter secondary (55%), with the glyph in the same color, so the glyph stays legible.
-- The space between markers never goes below zero, however narrow the card or long the plan.
-- The current step of an active mission is Liquid Glass tinted with `Palette.accent`, its number in white. The step a mission ended on without passing it is filled like a passed step, with its number in the surface color.
+**Mission track (`MissionTrack`).** A mission's stops are drawn as a segmented bar, like the summary bar.
+- Each stop is a Liquid Glass capsule `bar` (6 points) tall. Segments share the width equally, with `barGap` (6 points) between them, from the card's leading line to its trailing line (`rowTitleInset`).
+- Each stop's name sits `Space.m` below its segment's leading edge on one line, truncated to the segment's width. Segments have no minimum width: in a long plan they shrink together to stay inside the card, and a name wider than its segment is cut at the segment's edge.
+- On an active mission, the stop in progress is tinted with `Palette.accent`, and its name is `captionStrong` in primary. Other names are `caption` in secondary, except the stop where a mission ended without passing it, which keeps `captionStrong`.
+- Passed stops, and the stop where a mission ended, take the passed color: 50% primary while active, 70% secondary once done, and 55% secondary once abandoned. At 40%, an abandoned mission's passed stops came out the same white as `upcoming` in dark mode.
+- Stops not reached yet take `upcoming` (12% black in light mode, 22% white in dark).
+- Each segment has its own glass effect. Inside a `GlassEffectContainer`, one segment's tint runs into the end of the next, even with the container's spacing set to zero.
+- VoiceOver reads the track as one element: the step number, the step count, and the step's name, or that all steps passed.
 
-**Summary bar (`WorkspaceSummary`).** The bar is `summaryBarHeight` (5 points) tall and made only of its colored parts, 4 points (`Space.xs`) apart. The bare `quaternary` track shows only when every count is zero.
+**List rows (`ListRow`).** Job rows, session rows, and a question's choices are drawn like rows in a System Settings group.
+- A row has no fill at rest. A `hairline` separates it from the row above, running from the card's leading line to its trailing line through the middle of `rowGap`. The lower row draws the hairline, so a row that comes or goes takes its line with it, and the first row of a list has none.
+- A row's mark sits in `iconColumn` on the card's leading line, aligned under a mission's lead mark. Its title starts `rowMarkGap` after the mark, aligned under the mission's title.
+- The selected row takes a `Palette.selection` fill with `rowRadius` corners, extending `rowBleed` past each side and tall enough to cover the hairlines above and below it. Its contents do not move. Under Increase Contrast, the fill takes a `Palette.contrastStroke` outline.
+- The fill is drawn over the color of what the row sits on: `card` on a card, and `surface` in the detail panel, which sets the `rowBackdrop` environment value. That base color is what hides the hairline the next row draws.
+- A row that a click would open takes the same shape with a `Palette.hover` fill while the pointer is over it. The pointer counts as over a row to the middle of the gap above and below, so the fill passes from one row to the next without a blank band, and a selected row draws over a hovered neighbor. A question's choices take this fill only while they can be answered; a lead session's choices, which are answered in its own app, never do.
+- A request's headline above its choices starts on the same leading line as their marks.
+- Under a mission stop's name, the first row starts `Space.xs` lower than `rowGap` alone would put it, so a hovered or selected row's fill stays clear of the name.
+
+**Summary bar (`WorkspaceSummary`).** The bar is `summaryBarHeight` (6 points) tall and made only of its colored segments, `barGap` (6 points) apart. Each segment is its own Liquid Glass capsule, tinted with its count's color, like a mission track's segments. The bare track—glass tinted with `MissionTrack.upcoming`—shows only when every count is zero. Above the bar, each label's symbol sits `Space.s` before its words, and In progress uses the same status symbol as running work elsewhere.
 
 **Detail sections (`detailSection`, `DetailItem`).** A section is a `subheadline` title over a gray inset.
 - The inset holds items `Space.l` apart.
@@ -262,3 +276,8 @@ Placement follows two rules.
 - **Reveals sit at the leading edge.** A reveal goes directly under what it reveals. Pills run actions and are never used to reveal content.
 
 A mission's header ellipsis menu offers Mark Done, Stop Tracking and the preset for new jobs while it is active; a mission that looks finished says so in a caption rather than with buttons. An abandoned mission's menu offers Mark Done alone, which reopens it explicitly: the mission's controls lock per state through `Mission.actionKey`, so Stop Tracking never leaves Mark Done locked.
+
+## History
+
+- 2026-11-29: Light mode's surfaces were flipped. The page had been light gray (`#F4F4F6`) with white cards and gray rows (4% black), like an iOS grouped list. Next to System Settings, whose panes are white with gray groups, the window read like an iPad app. The page is now white and cards are `#F6F6F7`, requiring `card` as a separate token from `surface` (the detail panel and fields stay white). Rows on a card dropped their fill for hairlines: a darker fill (`#E4E4E4`, a System Settings button's gray) was too heavy across an entire list, and white rows were tried and passed over for hairlines. The selected row had used a 9% accent tint, which looked like a pale chip on a gray card; it now uses a neutral 6% fill. A row under the pointer takes half of that, since an unfilled row no longer looks clickable. Issue suggestions keep the row fill over the page, which in light mode is now the cards' own gray. The welcome sheet's pictures keep their white cards. Dark mode keeps its colors and uses the same lined rows.
+- 2026-11-29: The mission track's numbered markers and connecting line were replaced with a bar of glass segments and stop names under them, matching the summary bar. The numbers and checkmarks were removed with them; a stop's place in the bar shows which step it is. The summary bar took the same glass, and the gap between segments in both bars grew from 4 to 6 points so one segment's tint no longer shows on the next.

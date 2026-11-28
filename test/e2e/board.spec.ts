@@ -423,7 +423,7 @@ test('question drafts and focus survive stream updates and a reconnect', async (
 
 test('answering in the detail panel locks the same request on Needs You', async ({ page, request }) => {
   await needsYou(page);
-  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  await page.locator('article[data-job] .need-title').first().click();
   const drawer = page.getByRole('dialog');
   await drawer.getByRole('textbox', { name: 'Your answer' }).fill('Keep the current selection');
   await drawer.getByRole('button', { name: 'Send your answer' }).click();
@@ -435,6 +435,69 @@ test('answering in the detail panel locks the same request on Needs You', async 
   const calls = await (await request.get('/__requests')).json();
   expect(calls.filter((call: { route: string }) => call.route.endsWith('/reply'))).toHaveLength(1);
   expect(calls[0].body.request_id).toBe('request-1');
+});
+
+test('an answer being typed keeps its focus and caret when its card changes column', async ({ page, request }) => {
+  await needsYou(page);
+  const field = page.getByRole('textbox', { name: 'Your answer' });
+  await field.fill('Half');
+  await field.press('ArrowLeft');
+  await field.press('ArrowLeft');
+  const data = fixture();
+  data.jobs.push(job({ id: 'cx-newer', title: 'Newer request', state: 'waiting', waiting: { id: 'request-9', type: 'approval', reason: 'Run tests', since: NOW } }));
+  await request.post('/__push', { data: { type: 'state', data } });
+  // The newer request leads, as on every page that pairs cards, so the card being answered moves to the other column.
+  await expect(page.locator('.column').nth(0).locator('article.need').first()).toHaveAttribute('data-job', 'cx-newer');
+  await expect(page.locator('.column').nth(1).locator('article.need').first()).toHaveAttribute('data-job', 'cx-question');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Half');
+  expect(await field.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd])).toEqual([2, 2]);
+  // Left alone when the other request is answered elsewhere, it moves back and still keeps both, a selection included.
+  await field.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(1, 3));
+  data.jobs = data.jobs.filter((item) => item.id !== 'cx-newer');
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(page.locator('article[data-job="cx-newer"]')).toHaveCount(0);
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd])).toEqual([1, 3]);
+});
+
+test('a question card answers from its rows and opens its details from anywhere else', async ({ page, request }) => {
+  await needsYou(page);
+  const card = page.locator('article[data-job="cx-question"]');
+  // A press on a control does not open the details; one on the card's text does, and its title button too.
+  await card.getByRole('textbox', { name: 'Your answer' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await card.locator('.headline').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Close details' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await card.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const calls = await (await request.get('/__requests')).json();
+  expect(calls.find((call: { route: string }) => call.route.endsWith('/reply')).body).toMatchObject({ decision: 'deny', request_id: 'request-1' });
+});
+
+test('cards hold their columns while a word is being composed, and a focused button keeps its focus when they move', async ({ page, request }) => {
+  await needsYou(page);
+  const yes = page.locator('article[data-job="cx-question"]').getByRole('button', { name: 'Yes', exact: true });
+  await yes.focus();
+  const data = fixture();
+  data.jobs.push(job({ id: 'cx-newer', title: 'Newer request', state: 'waiting', waiting: { id: 'request-9', type: 'approval', reason: 'Run tests', since: NOW } }));
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(page.locator('.column').nth(1).locator('article[data-job="cx-question"]')).toHaveCount(1);
+  await expect(yes).toBeFocused();
+
+  // A composition under way in the moved card's field keeps the cards where they are until it ends.
+  const field = page.locator('article[data-job="cx-question"]').getByRole('textbox', { name: 'Your answer' });
+  await field.focus();
+  await field.dispatchEvent('compositionstart');
+  data.jobs = data.jobs.filter((item) => item.id !== 'cx-newer');
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(page.locator('article[data-job="cx-newer"]')).toHaveCount(0);
+  await expect(page.locator('.column').nth(1).locator('article[data-job="cx-question"]')).toHaveCount(1);
+  await field.dispatchEvent('compositionend');
+  await expect(page.locator('.columns > .column')).toHaveCount(1);
+  await expect(field).toBeFocused();
 });
 
 test('a failed answer retains its text and unlocks retry', async ({ page }) => {
@@ -2060,13 +2123,13 @@ test('a session row opens its own panel and closes it again, as job rows do', as
 
 test('a Codex lead session is shown as Codex\'s, on its card, in Needs You and in its panel', async ({ page, request }) => {
   const data = fixture();
-  Object.assign(data.claude[1], { host: 'codex', state: 'waiting', waitingFor: 'needs your permission to use Bash', waitingId: 'w-3', ask: { tool: 'Bash', input: 'git push' } });
+  Object.assign(data.claude[1], { host: 'codex', state: 'waiting', waitingFor: 'Codex needs your permission to use Bash', waitingId: 'w-3', ask: { tool: 'Bash', input: 'git push' } });
   await request.post('/__push', { data: { type: 'state', data } });
   await expect(page.locator('.agent-card[data-agent="codex"] .caption')).toContainText('Lead');
   await expect(page.locator('.agent-card[data-agent="codex"] .agent-activity')).toContainText('1 active session');
   await needsYou(page);
   const card = page.locator('article[data-session="lead-2"]');
-  await expect(card.locator('.need-who')).toHaveText('Codex');
+  await expect(card.locator('.need-title')).toHaveText('Other project');
   await expect(card.getByText('Answer in Codex.')).toBeVisible();
   await card.locator('.need-title').click();
   const panel = page.getByRole('dialog');
@@ -2104,7 +2167,7 @@ test('a waiting Claude session shows what it asks, opens in Claude, and opens it
   await request.post('/__push', { data: { type: 'state', data } });
   await needsYou(page);
   const card = page.locator('article[data-session="lead-1"]');
-  await expect(card.locator('.need-who')).toHaveText('Claude');
+  await expect(card.locator('.need-title')).toHaveText('Desktop migration');
   await expect(card.getByRole('listitem')).toHaveText(['Tabs (Recommended)', 'Single column']);
   await expect(card.getByText('Answer in Claude.')).toHaveCount(0);
   // A terminal session has no desktop id, so it keeps the hint instead of the button.

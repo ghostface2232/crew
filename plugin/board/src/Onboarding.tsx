@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { ArrowUp16Filled, CheckmarkCircleRegular, ErrorCircleRegular } from '@fluentui/react-icons';
 import appIcon from './icons/CrewAppIcon.png';
 import { desktop } from './desktop.ts';
-import { AgentMark, Chip, Dialog, Icon, tNodes } from './ui.tsx';
+import { AgentMark, Dialog, Icon, tNodes } from './ui.tsx';
 import { t, translated } from './i18n.ts';
 import styles from './Onboarding.module.css';
 
@@ -121,19 +121,17 @@ function NeedsArt() {
   return (
     <div className={styles.needs}>
       <div className={`card need ${styles.behind}`}>
-        <div className="need-bar">
-          <Chip state="waiting">{t('Input')}</Chip>
-          <span className="need-who"><AgentMark agent="claude" size={13} /><span>Claude</span></span>
+        <div className="need-head">
+          <span className="mission-lead"><AgentMark agent="claude" size={20} /></span>
         </div>
       </div>
       <div className={`card need ${styles.front}`}>
         <div className="need-head">
-          <div className="need-bar">
-            <Chip state="waiting">{t('Approval')}</Chip>
-            <span className="need-who"><AgentMark agent="codex" size={13} /><span>Codex</span></span>
-            <span className="need-age digits">{t('{n}m', { n: 2 })}</span>
+          <span className="mission-lead"><AgentMark agent="codex" size={20} /></span>
+          <div className="need-heading">
+            <p className="title need-title">{t('Add a dark mode to the settings page')}</p>
+            <p className="mission-meta">Codex · {t('{n}m', { n: 2 })}</p>
           </div>
-          <p className="need-title">{t('Add a dark mode to the settings page')}</p>
         </div>
         <div className="answer">
           <p className="headline">{tNodes('Run {command}', { command: <code>npm test</code> })}</p>

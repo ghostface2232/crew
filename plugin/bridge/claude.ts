@@ -19,6 +19,8 @@ export interface ClaudeSession {
   waitingFor: string | null;
   /** Identifies a waiting episode even if desktop polling misses the intervening work. */
   waitingId?: string;
+  /** When the current waiting episode began; set with each new `waitingId`. */
+  waitingSince?: number;
   /** Inside a tool call; silence here is the tool running, not a stall. */
   inTool: boolean;
   stalled: boolean;
@@ -281,7 +283,7 @@ export class ClaudeSessions {
       case 'PermissionRequest': {
         // Codex's counterpart of the permission prompt, naming the call it asks about.
         const ask = askOf(p.tool_name, p.tool_input);
-        this.wait(s, typeof p.agent_id === 'string' ? p.agent_id : '', ask, `needs your permission to use ${ask?.tool ?? 'a tool'}`);
+        this.wait(s, typeof p.agent_id === 'string' ? p.agent_id : '', ask, `${s.host === 'codex' ? 'Codex' : 'Claude'} needs your permission to use ${ask?.tool ?? 'a tool'}`);
         break;
       }
       case 'Interrupt':
@@ -307,6 +309,7 @@ export class ClaudeSessions {
         if (this.asked.has(id)) {
           const asked = this.asked.get(id)!;
           s.waitingId = randomUUID();
+          s.waitingSince = now;
           this.waitingFrom.set(id, '');
           s.state = 'waiting';
           s.waitingFor = oneLine(asked.question);
@@ -333,6 +336,7 @@ export class ClaudeSessions {
     }
     if (s.state !== 'waiting') {
       delete s.waitingId;
+      delete s.waitingSince;
       delete s.ask;
     }
     this.hooks.onSession(s);
@@ -342,7 +346,11 @@ export class ClaudeSessions {
   private wait(s: ClaudeSession, from: string, ask: ClaudeAsk | undefined, fallback: string): void {
     // A question reads better than the prompt's "needs your permission to use AskUserQuestion".
     const message = ask?.questions ? oneLine(ask.questions[0].question) : oneLine(fallback);
-    if (s.state !== 'waiting' || s.waitingFor !== message || !s.waitingId) s.waitingId = randomUUID();
+    // Another caller (a sub-agent, or the main loop) asking in the same words is a wait of its own.
+    if (s.state !== 'waiting' || s.waitingFor !== message || !s.waitingId || this.waitingFrom.get(s.id) !== from) {
+      s.waitingId = randomUUID();
+      s.waitingSince = Date.now();
+    }
     this.waitingFrom.set(s.id, from);
     s.state = 'waiting';
     s.waitingFor = message;
@@ -467,6 +475,7 @@ export class ClaudeSessions {
     s.state = 'working';
     s.waitingFor = null;
     delete s.waitingId;
+    delete s.waitingSince;
     delete s.ask;
   }
 

@@ -129,7 +129,8 @@ enum WorkspaceStyle {
     static let usageBarHeight: CGFloat = 3
     /// Message editors grow with their text between these heights.
     static let editorHeight: ClosedRange<CGFloat> = 80...180
-    static let answerHeight: ClosedRange<CGFloat> = 56...160
+    /// The answer row on a question grows to this many lines, then scrolls.
+    static let otherAnswerLines = 4
     /// A running turn's diff scrolls inside this height.
     static let liveDiffHeight: CGFloat = 360
 
@@ -150,6 +151,8 @@ enum WorkspaceStyle {
     /// Concentric with the window's corner across `windowInset`, and the same as the toolbar items' capsules.
     static let panelRadius: CGFloat = 18
     static let fieldRadius: CGFloat = 14
+    /// A plain field's focus outline in the accent, in place of the system's focus ring.
+    static let focusOutline: CGFloat = 2
     /// Rows, insets and thumbnails inside a card.
     static let rowRadius: CGFloat = 12
 }
@@ -329,17 +332,25 @@ enum IconButton {
 struct IconButtonStyle: ButtonStyle {
     /// Filled with the accent for the action a field leads to, such as sending.
     var prominent = false
+    /// In Liquid Glass, as the primary pills beside it are.
+    var glass = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.pillSwap) private var swap
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let face = configuration.label
             .font(Symbol.control).foregroundStyle(prominent ? Color.white : .primary)
             .frame(width: IconButton.diameter, height: IconButton.diameter)
-            .background(prominent ? Palette.accent : Pill.fill, in: Circle())
+        Group {
+            if glass {
+                face.glassEffect(prominent ? .regular.tint(Palette.accent).interactive() : .regular.interactive(), in: .circle)
+            } else {
+                face.background(prominent ? Palette.accent : Pill.fill, in: Circle())
+                    .overlay { if configuration.isPressed { Circle().fill(Color.primary.opacity(0.08)) } }
+            }
+        }
             .overlay { if contrast == .increased { Circle().strokeBorder(Palette.contrastStroke) } }
-            .overlay { if configuration.isPressed { Circle().fill(Color.primary.opacity(0.08)) } }
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Circle())
     }
@@ -501,5 +512,5 @@ extension View {
         buttonStyle(GlassPillButtonStyle(prominent: prominent, insets: insets)).labelStyle(PillLabelStyle())
     }
     /// An icon-only circle at `IconButton.diameter`; its symbol takes `Symbol.control`.
-    func iconButton(prominent: Bool = false) -> some View { labelStyle(.iconOnly).buttonStyle(IconButtonStyle(prominent: prominent)) }
+    func iconButton(prominent: Bool = false, glass: Bool = false) -> some View { labelStyle(.iconOnly).buttonStyle(IconButtonStyle(prominent: prominent, glass: glass)) }
 }

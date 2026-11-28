@@ -234,11 +234,11 @@ kbd {
 
 /* Tinted controls raised in their own tone: a lit top edge and a drop of the tone, no outline. Declared on the elements
    themselves, since a custom property resolves its var()s where it is declared, and :root has no --tone. */
-.answer-card, .job-row {
+.job-row {
   --shadow-tinted: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 20px -12px color-mix(in srgb, var(--tone, var(--secondary)) 32%, transparent);
 }
 @media (prefers-color-scheme: dark) {
-  .answer-card, .job-row {
+  .job-row {
     --shadow-tinted: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px -8px rgb(0 0 0 / 0.7);
   }
 }
@@ -695,9 +695,8 @@ button.compare-toggle[aria-pressed="true"] { background: var(--ink); color: var(
 .approval { display: flex; gap: 10px; }
 .approval > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--secondary); }
 .approval > div { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
-.answer-card { --tone: var(--orange); background: color-mix(in srgb, var(--orange) 7%, var(--surface)); box-shadow: var(--shadow-tinted); }
-/* An inset in the panel, not a card of its own: a card's corner would be rounder than the panel's. */
-.detail-scroll .answer-card { padding: 14px; border-radius: var(--row-radius); }
+/* The request sits on the panel itself, untinted, as on its Needs You card. */
+.answer-card { padding: 0; background: none; box-shadow: none; }
 .session-mission { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; }
 .detail-foot { display: grid; gap: 10px; padding-top: var(--panel-padding); border-top: 1px solid var(--hairline); font-size: 12px; }
 /* A finished job may have nothing left to do, and then has no footer. */
@@ -1413,25 +1412,40 @@ th[aria-sort] .sort { color: var(--label); }
 @container page (max-width: 640px) { .narrow-hide { display: none; } }
 
 /* Needs You */
-.needs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: var(--card-gap); }
 .need { display: grid; gap: 16px; align-content: start; box-shadow: var(--outline-ring), var(--shadow-card); }
-.need-head { display: grid; gap: 10px; }
-.need-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.need-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 11.5px; font-weight: 550; }
-.need-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.need-age { color: var(--tertiary); font-size: 11px; }
-.need-title { color: var(--secondary); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.need-session { cursor: pointer; }
+.need[data-opens-panel] { cursor: pointer; }
+/* Laid out as a mission card's head, with its mark (`.mission-lead`) and meta line (`.mission-meta`). */
+.need-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-inline-start: 4px; }
+.need-heading { flex: 1; min-width: 0; display: grid; gap: 2px; }
 /* The title is the card's keyboard stop, so it keeps the look of text. */
-button.need-title { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: start; font-weight: inherit; }
+.need-title { min-width: 0; color: var(--label); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button.need-title, button.need-title:not(:disabled):hover { display: block; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: start; }
+/* Out to the card's edges for the hairline, as a mission's pull requests are. */
+.need > .answer { margin-inline: calc(-1 * var(--card-padding)); padding: 16px var(--card-padding) 0; border-top: 1px solid var(--hairline); }
 .ask { display: grid; gap: 10px; }
 /* Each further question starts apart from the choices above it, so it reads as a question of its own. */
 .ask > .ask + .ask { margin-top: 10px; }
-.ask-options { display: grid; margin: 0; padding: 0; border-radius: var(--row-radius); background: var(--surface-2); list-style: none; }
-/* A question's choices as one gray group, rows parted by hairlines: they are read here and answered in the agent's
-   app, so they are not drawn as buttons. As in the app. */
-.ask-options li { position: relative; padding: 9px 12px; font-size: 12.5px; overflow-wrap: anywhere; }
-.ask-options li + li::before { content: ''; position: absolute; inset: 0 0 auto 12px; height: 1px; background: var(--hairline); }
+/* A question's choices, numbered, as rows drawn like a mission's session rows (`.job-row`): a job's rows are buttons that
+   answer it; a session's only show what it asks, since it is answered in the agent's own app. As in the app. */
+.choices { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; counter-reset: choice; }
+.choices > li { counter-increment: choice; }
+li.choice { display: flex; align-items: center; }
+/* No rise of their own: a card that changes column shows in place, rows included. */
+.choice { font-size: 13px; overflow-wrap: anywhere; animation: none; }
+/* A session's rows are read, not clicked, so they do not lift. */
+@media (hover: hover) { li.job-row.choice:hover { background: var(--row); box-shadow: none; } }
+/* The number in the rows' icon column, where a session row has its agent's mark. The list already numbers its items
+   for assistive technology, so the drawn number has no text of its own. */
+.choice::before { content: counter(choice) / ""; flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; corner-shape: round; background: var(--tertiary); color: var(--surface); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A field for an answer of one's own: the board's own composer as a pill, one line at rest and growing with the answer
+   to four before it scrolls. Its send button sits 4px in on every side, and the corner is the button's radius plus
+   that, so the two curves agree. */
+.choice-other { display: flex; margin-top: -6px; cursor: text; }
+.choice-other .composer { flex: 1; min-width: 0; border-radius: 17px; corner-shape: round; }
+.choice-other .composer textarea { min-height: 34px; max-height: calc(4lh + 16px); padding: 8px 38px 8px 14px; resize: none; font-size: 13px; }
+.choice-other .composer > button { right: 4px; bottom: 4px; }
+/* Empty, the status adds no row, and so no gap; it stays in place to announce what comes. */
+.answer > .action-message:empty { margin-top: -14px; }
 .ask-input { margin: 0; max-height: 180px; overflow: auto; padding: 8px 10px; border-radius: var(--row-radius); background: var(--fill); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* AnswerView */
@@ -1613,4 +1627,4 @@ dialog.palette-layer::backdrop { background: var(--scrim-light); animation: fade
 /* The two actions share the card's width evenly, so neither row end is left empty. */
 .issue-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .issue-card-actions > button { min-width: 0; }
-.setup-list code { font-size: 0.92em; padding: 1px 4px; border-radius: 6px; background: var(--fill); }
+.setup-list code, .headline code { font-size: 0.92em; padding: 1px 4px; border-radius: 6px; background: var(--fill); }

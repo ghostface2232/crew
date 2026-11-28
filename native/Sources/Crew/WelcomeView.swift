@@ -190,22 +190,21 @@ private struct NeedsArt: View {
     var body: some View {
         ZStack(alignment: .top) {
             HStack(spacing: Space.ml) {
-                StatusLabel(state: "waiting", title: String(localized: "Input"))
-                who("claude", "Claude")
+                AgentMark(agent: "claude", size: MarkSize.list)
                 Spacer()
             }
             .frame(width: Welcome.artCard - 2 * Space.xl)
             .card(padding: Space.xl)
             .scaleEffect(Welcome.behindScale, anchor: .top).opacity(Welcome.behindOpacity)
             VStack(alignment: .leading, spacing: Space.l) {
-                VStack(alignment: .leading, spacing: Space.ml) {
-                    HStack(spacing: Space.ml) {
-                        StatusLabel(state: "waiting", title: String(localized: "Approval"))
-                        who("codex", "Codex")
-                        Spacer()
-                        Text("2m").font(Typeface.chip).foregroundStyle(.secondary)
+                // As a Needs You card's head: the mark before the title and its meta line.
+                HStack(spacing: Space.m) {
+                    AgentMark(agent: "codex", size: MarkSize.list)
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text("Add a dark mode to the settings page").font(Typeface.title).lineLimit(1)
+                        Text(verbatim: "Codex · " + String(localized: "2m")).font(Typeface.caption).foregroundStyle(.secondary)
                     }
-                    Text("Add a dark mode to the settings page").font(Typeface.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
                 Text(withCode(String(localized: "Run `npm test`"))).font(Typeface.headline)
                 HStack(spacing: Space.m) {
@@ -220,12 +219,6 @@ private struct NeedsArt: View {
             // Positioned low enough that the waiting session's header shows above it.
             .padding(.top, Space.x6l)
         }
-    }
-    private func who(_ agent: String, _ name: String) -> some View {
-        HStack(spacing: Space.s) {
-            AgentMark(agent: agent, size: MarkSize.inline)
-            Text(name)
-        }.font(Typeface.chip).foregroundStyle(.secondary)
     }
 }
 

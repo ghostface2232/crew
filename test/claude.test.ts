@@ -260,6 +260,7 @@ test('a question asked in the wrap-up box keeps the session waiting after the tu
   assert.equal(s.state, 'waiting');
   assert.equal(s.waitingFor, 'Which finding first?');
   assert.ok(s.waitingId);
+  assert.equal(typeof s.waitingSince, 'number');
   assert.ok(events.includes('waiting:Which finding first?'));
   hook('Notification', { notification_type: 'idle_prompt' });
   assert.equal(s.state, 'waiting');
@@ -382,6 +383,20 @@ test('a Codex session gets its desktop id only when marked as a desktop thread, 
   assert.equal(claude.sessions.sessions.get('s1')!.desktopId, undefined);
 });
 
+test('a prompt from another caller in the same words is a wait of its own', () => {
+  const { sessions, hook } = tracker();
+  const codex = (name: string, extra: object = {}) => hook(name, { host: 'codex', turn_id: 't1', ...extra });
+  codex('SessionStart', { source: 'startup' });
+  const s = sessions.sessions.get('s1')!;
+  codex('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' } });
+  const first = { id: s.waitingId, since: s.waitingSince! - 1000 };
+  s.waitingSince = first.since;
+  codex('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'npm test' }, agent_id: 'a1' });
+  assert.equal(s.waitingFor, 'Codex needs your permission to use Bash');
+  assert.notEqual(s.waitingId, first.id);
+  assert.ok(s.waitingSince! > first.since);
+});
+
 test('a Codex lead session is tracked from the same hooks, with its own prompts, approvals and interruptions', () => {
   const { sessions, events, hook } = tracker();
   const codex = (name: string, extra: object = {}) => hook(name, { host: 'codex', turn_id: 't1', model: 'gpt-6.2-sol', ...extra });
@@ -399,7 +414,13 @@ test('a Codex lead session is tracked from the same hooks, with its own prompts,
   codex('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'git push' }, tool_use_id: 'c1' });
   codex('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' } });
   assert.equal(s.state, 'waiting');
-  assert.equal(s.waitingFor, 'needs your permission to use Bash');
+  assert.equal(s.waitingFor, 'Codex needs your permission to use Bash');
+  assert.equal(typeof s.waitingSince, 'number');
+  // The same prompt again is the same wait, so it keeps when the wait began.
+  const since = s.waitingSince;
+  s.waitingSince = since! - 1000;
+  codex('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' } });
+  assert.equal(s.waitingSince, since! - 1000);
   assert.deepEqual(s.ask, { tool: 'Bash', input: 'git push' });
   // A sub-agent's task starts the sub-agent; the lead's prompt still waits.
   codex('UserPromptSubmit', { prompt: 'Check the tests', agent_id: 'a3', agent_type: 'default' });
@@ -409,6 +430,8 @@ test('a Codex lead session is tracked from the same hooks, with its own prompts,
   assert.equal(s.state, 'working');
   assert.equal(s.waitingFor, null);
   assert.equal(s.ask, undefined);
+  // The wait over, it no longer records when one began.
+  assert.equal(s.waitingSince, undefined);
 
   // Codex's own sub-agent tools, as Codex 0.172 names them in hooks.
   codex('PreToolUse', { tool_name: 'collaborationwait_agent', tool_input: { targets: ['a1'] } });
@@ -421,7 +444,7 @@ test('a Codex lead session is tracked from the same hooks, with its own prompts,
   codex('Interrupt');
   assert.equal(s.state, 'idle');
   assert.equal(s.phase, 'turn interrupted');
-  assert.ok(events.includes('waiting:needs your permission to use Bash'));
+  assert.ok(events.includes('waiting:Codex needs your permission to use Bash'));
   assert.ok(!events.some((e) => e.startsWith('done:')));
 });
 

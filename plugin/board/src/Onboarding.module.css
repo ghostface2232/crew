@@ -50,7 +50,7 @@
 
 /* Page 3: a Needs You approval card over a waiting Claude session's. */
 .needs { position: relative; width: 320px; height: 196px; translate: 0 6px; }
-.needs :global(.card) { position: absolute; inset-inline: 0; padding: 16px; border-radius: 20px; }
+.needs :global(.card) { position: absolute; inset-inline: 0; --card-padding: 16px; padding: var(--card-padding); border-radius: 20px; }
 .behind { top: 0; scale: 0.92; translate: 0 -6px; opacity: 0.7; }
 .front { top: 34px; gap: 12px; }
 .front :global(.headline) { font-size: 13.5px; text-align: start; }

@@ -19,7 +19,7 @@ import { ReportText as RenderReport } from './Report.ts';
 import { debatePoints, stanceCounts } from './debate.ts';
 import type { Stance } from './debate.ts';
 import { Answer, ClaudeAsk, OpenInAgent, sessionAppLink } from './NeedsYou.tsx';
-import { EventList } from './Overview.tsx';
+import { EventList, withCode } from './Overview.tsx';
 import { jobStatusState, missionStateLabel, SessionAgents, sessionStateLabel, SessionWorkflow } from './Missions.tsx';
 import { t, translated } from './i18n.ts';
 
@@ -959,9 +959,9 @@ export const SessionDrawer = memo(function SessionDrawer({ id, state, close }: {
       ) : (
         <>
           {session.state === 'waiting' && (
-            // Untinted, unlike a job's waiting card: the session is answered in its own app, not from this panel.
+            // The session is answered in its own app, not from this panel.
             <div className="answer">
-              <p className="headline selectable">{session.waitingFor ?? t('{agent} needs your input.', { agent: NAMES[sessionAgent(session)] })}</p>
+              <p className="headline selectable">{session.waitingFor ? withCode(session.waitingFor) : t('{agent} needs your input.', { agent: NAMES[sessionAgent(session)] })}</p>
               <ClaudeAsk session={session} />
               {!sessionAppLink(session) && <p className="callout secondary">{t('Answer in {agent}.', { agent: NAMES[sessionAgent(session)] })}</p>}
             </div>

@@ -384,7 +384,7 @@ export function App() {
               )}
             </header>
             {page === 'needs' ? (
-              <NeedsYou jobs={scopedJobs} sessions={scopedSessions} pending={pending} openJob={openJob} openSession={openSession} />
+              <NeedsYou jobs={scopedJobs} sessions={scopedSessions} pending={pending} projectName={(path) => (project ? undefined : names.get(path) ?? path)} openJob={openJob} openSession={openSession} />
             ) : page === 'activity' ? (
               <Activity events={events} jobs={activityJobs} missions={activityMissions} openJob={openJob} />
             ) : page === 'history' ? (

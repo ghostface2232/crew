@@ -51,7 +51,7 @@ const PAIR_WIDTH = 1040;
  * below it in its own column. Cards alternate left and right in order and keep their column, as in the app's
  * masonry. A lone card keeps the full width.
  */
-function Columns({ children }: { children: ReactNode }) {
+export function Columns({ children }: { children: ReactNode }) {
   const cards = Children.toArray(children);
   const root = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
@@ -70,23 +70,67 @@ function Columns({ children }: { children: ReactNode }) {
     const frame = requestAnimationFrame(() => { entered.current = true; });
     return () => cancelAnimationFrame(frame);
   }, []);
+  // A card that changes column mounts again, which would end a word being composed with an input method in one of its
+  // fields. While a composition runs here, cards keep the columns they had; they move once it ends.
+  const composing = useRef(false);
+  const [, settle] = useState(0);
+  const last = useRef({ paired: false, sides: new Map<string, number>() });
+  const keys = cards.map((card) => (card as { key: string }).key);
+  const hold = composing.current && !!root.current?.contains(document.activeElement);
+  const paired = hold && last.current.paired ? true : wide && cards.length > 1;
+  const sides = keys.map((key, index) => (hold && last.current.sides.has(key) ? last.current.sides.get(key)! : index % 2));
+  last.current = { paired, sides: new Map(keys.map((key, index) => [key, sides[index]])) };
   // A column's wrapper stays mounted in both layouts, so only the cards that change column mount again.
-  const columns = wide && cards.length > 1 ? [0, 1].map((side) => cards.filter((_, index) => index % 2 === side)) : [cards];
+  const columns = paired ? [0, 1].map((side) => cards.filter((_, index) => sides[index] === side)) : [cards];
   return (
-    <div className="columns" ref={root}>
+    <div
+      className="columns"
+      ref={root}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; settle((count) => count + 1); }}
+    >
       {columns.map((column, index) => (
         <div className="column" key={index}>
-          {column.map((card) => <Placed key={(card as { key: string }).key} still={entered.current}>{card}</Placed>)}
+          {column.map((card) => {
+            const key = (card as { key: string }).key;
+            return <Placed key={key} id={key} still={entered.current}>{card}</Placed>;
+          })}
         </div>
       ))}
     </div>
   );
 }
 
-/** Holds whether its card mounted after the page came in, which no later render changes. */
-function Placed({ still, children }: { still: boolean; children: ReactNode }) {
+/** The control that had focus in a card as the card left its column, so the same card can take it back. */
+let moving: { id: string; index: number; start: number | null; end: number | null } | null = null;
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+
+/**
+ * Holds whether its card mounted after the page came in, which no later render changes. A card that changes column
+ * mounts again in the other one; the control that had focus in it, with a field's caret or selection, takes it back.
+ */
+function Placed({ id, still, children }: { id: string; still: boolean; children: ReactNode }) {
   const [settled] = useState(still);
-  return <div className="placed" data-still={settled || undefined}>{children}</div>;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    if (moving?.id === id) {
+      const target = element.querySelectorAll<HTMLElement>(FOCUSABLE)[moving.index];
+      target?.focus({ preventScroll: true });
+      if (target instanceof HTMLTextAreaElement && moving.start !== null) target.setSelectionRange(moving.start, moving.end);
+      moving = null;
+    }
+    return () => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !element.contains(active)) return;
+      const field = active instanceof HTMLTextAreaElement ? active : null;
+      const record = { id, index: [...element.querySelectorAll(FOCUSABLE)].indexOf(active), start: field?.selectionStart ?? null, end: field?.selectionEnd ?? null };
+      moving = record;
+      // The card mounts again in the same commit; one that left for good leaves nothing behind.
+      queueMicrotask(() => { if (moving === record) moving = null; });
+    };
+  }, [id]);
+  return <div className="placed" ref={box} data-still={settled || undefined}>{children}</div>;
 }
 
 /** Bars of hourly counts; the pointer reads one off. */
@@ -658,8 +702,11 @@ ${issue.url}`, event.currentTarget)}
   );
 }
 
-/** Shows the `backticked` names in a setup item as code. */
-const withCode = (text: string) => text.split('`').map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
+/**
+ * Shows `backticked` spans as code. Only a matched, non-empty pair on one line counts, so a lone backtick, or one
+ * whose pair a truncated prompt cut off, stays as text.
+ */
+export const withCode = (text: string) => text.split(/`([^`\n]+)`/).map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
 
 const noJobs: BoardJob[] = [];
 

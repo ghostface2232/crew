@@ -58,7 +58,7 @@ struct BoardView: View {
                 if setupShown { SetupCard(store: store) }
                 // Overview puts the banner in its heading instead.
                 if pending > 0 && store.selection != "needs" && !overview { attentionBanner(pending: pending).transition(.card) }
-                if store.selection == "needs" { NeedsYouView(store: store) }
+                if store.selection == "needs" { NeedsYouView(store: store, wide: wide) }
                 else if store.selection == "activity" { activity }
                 else { workspace }
             }
@@ -692,57 +692,36 @@ private struct Reveal: ViewModifier {
 }
 
 struct NeedsYouView: View {
-    /// Request cards fill the page in columns of this width.
-    private static let requestWidth: ClosedRange<CGFloat> = 420...620
     @Bindable var store: CrewStore
+    /// Whether the page is wide enough for two columns, as the overview's missions pair up.
+    var wide: Bool
     private func matches(_ text: String) -> Bool { store.search.isEmpty || text.localizedCaseInsensitiveContains(store.search) }
     private var jobs: [Job] { store.scopedWaitingJobs.filter { matches("\($0.title) \($0.projectPath) \($0.agent) \($0.waiting?.reason ?? "")") } }
     private var sessions: [ClaudeSession] { store.scopedWaitingSessions.filter { matches("\($0.title) \($0.projectPath) \(agentName($0.agent)) \($0.waitingFor ?? "")") } }
+    /// A job's or a session's request, so the two sort together.
+    private enum Request: Identifiable {
+        case job(Job), session(ClaudeSession)
+        var id: String { switch self { case .job(let job): "job:\(job.id)"; case .session(let session): "session:\(session.id)" } }
+        /// A session from a daemon that predates `waitingSince` sorts by its last activity.
+        var since: Double { switch self { case .job(let job): job.waiting?.since ?? job.activeAt; case .session(let session): session.waitingSince ?? session.activeAt } }
+    }
     var body: some View {
         let jobs = jobs, sessions = sessions
+        // Jobs and sessions together, the most recent request first, as on the board.
+        let requests = (jobs.map(Request.job) + sessions.map(Request.session)).sorted { $0.since > $1.since }
         // Overlay the empty state on the grid instead of stacking it above, so the last leaving card and first
         // arriving card stay in place rather than shifting by the empty state's height.
         ZStack(alignment: .top) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.requestWidth.lowerBound, maximum: Self.requestWidth.upperBound), spacing: WorkspaceStyle.cardGap, alignment: .top)], alignment: .leading, spacing: WorkspaceStyle.cardGap) {
-                ForEach(jobs) { job in
-                    VStack(alignment: .leading, spacing: Space.xl) {
-                        VStack(alignment: .leading, spacing: Space.ml) {
-                            requestHeader(job.waiting?.type == "approval" ? String(localized: "Approval") : String(localized: "Question"), agent: job.agent, who: agentName(job.agent),
-                                          project: job.projectPath, since: job.waiting?.since) { store.openJob(job.id) }
-                            Text(job.title).font(Typeface.callout).foregroundStyle(.secondary).lineLimit(2).help(job.title)
-                        }
-                        AnswerView(store: store, job: job)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).card()
-                    .transition(.card)
-                }
-                // As on the web board: a lead session is answered in its own app, so its tile says so instead of offering a composer.
-                ForEach(sessions) { session in
-                    VStack(alignment: .leading, spacing: Space.xl) {
-                        // Laid out as a job's tile: who on the header, the session's title under it.
-                        VStack(alignment: .leading, spacing: Space.ml) {
-                            HStack(spacing: Space.ml) {
-                                StatusLabel(state: "waiting", title: String(localized: "Input"))
-                                HStack(spacing: Space.s) {
-                                    AgentMark(agent: session.agent, size: MarkSize.inline)
-                                    Text(verbatim: agentName(session.agent)).lineLimit(1)
-                                }.font(Typeface.chip).foregroundStyle(.secondary).help(session.projectPath)
-                                Spacer(minLength: WorkspaceStyle.rowSpacer)
-                                OpenInAgentButton(session: session)
-                            }
-                            Text(session.title).font(Typeface.callout).foregroundStyle(.secondary).lineLimit(2).help(session.title)
-                        }
-                        Text(session.waitingFor ?? String(localized: "\(agentName(session.agent)) needs your input.")).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                        ClaudeAskView(session: session)
-                        if OpenInAgentButton.availableURL(for: session) == nil {
-                            Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)
+            // Laid out as the overview's missions: cards alternate between two columns and keep their own height.
+            Columns(count: wide && requests.count > 1 ? 2 : 1, spacing: WorkspaceStyle.cardGap) {
+                ForEach(Array(requests.enumerated()), id: \.element.id) { index, request in
+                    Group {
+                        switch request {
+                        case .job(let job): jobTile(job)
+                        case .session(let session): sessionTile(session)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading).card()
-                    // The whole tile opens the details, as a row does.
-                    .contentShape(.rect).onTapGesture { store.toggleSession(session.id) }
-                    .accessibilityAction(named: "Show Details") { store.openSession(session.id) }
+                    .layoutValue(key: Columns.Column.self, value: index % 2)
                     .transition(.card)
                 }
             }
@@ -753,21 +732,66 @@ struct NeedsYouView: View {
             }
         }
     }
-    /// A request tile's first line: what kind of request it is, who asks and from where, how long it has waited, and Details.
-    private func requestHeader(_ kind: String, agent: String, who: String, project: String, since: Double? = nil, details: @escaping () -> Void) -> some View {
-        HStack(spacing: Space.ml) {
-            StatusLabel(state: "waiting", title: kind)
-            HStack(spacing: Space.s) {
-                AgentMark(agent: agent, size: MarkSize.inline)
-                Text(who).lineLimit(1)
-            }.font(Typeface.chip).foregroundStyle(.secondary).help(project)
-            Spacer(minLength: WorkspaceStyle.rowSpacer)
-            // How long the request has waited, as the web board's request cards show.
-            if let since {
-                ElapsedText(store: store, start: since, end: nil).font(Typeface.chip).monospacedDigit().foregroundStyle(.secondary)
-            }
-            Button("Details", systemImage: "arrow.up.right", action: details).pillButton()
+    private func jobTile(_ job: Job) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The head and the card's empty space open the details; the answer's controls keep their clicks.
+            requestHeader(agent: job.agent, title: job.title, project: job.projectPath, since: job.waiting?.since, open: { store.toggleJob(job.id) }) { EmptyView() }
+                .contentShape(.rect).onTapGesture { store.toggleJob(job.id) }
+            requestBody { AnswerView(store: store, job: job) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(WorkspaceStyle.cardPadding)
+        .background { Color.clear.contentShape(.rect).onTapGesture { store.toggleJob(job.id) } }
+        .card(padding: 0)
+        .accessibilityAction(named: "Show Details") { store.openJob(job.id) }
+    }
+    /// As on the web board: a lead session is answered in its own app, so its tile says so instead of offering a composer.
+    private func sessionTile(_ session: ClaudeSession) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            requestHeader(agent: session.agent, title: session.title, project: session.projectPath, since: session.waitingSince, open: { store.toggleSession(session.id) }) { OpenInAgentButton(session: session) }
+            requestBody {
+                Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                ClaudeAskView(session: session)
+                if OpenInAgentButton.availableURL(for: session) == nil {
+                    Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).card()
+        // The whole tile opens the details, as a row does.
+        .contentShape(.rect).onTapGesture { store.toggleSession(session.id) }
+        .accessibilityAction(named: "Show Details") { store.openSession(session.id) }
+    }
+    /// A request tile's head, laid out as a mission card's: the agent's mark before the title and a meta line of who
+    /// asks, from which project when every project is in view, and how long it has waited.
+    private func requestHeader(agent: String, title: String, project: String, since: Double? = nil, open: @escaping () -> Void, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(alignment: .center, spacing: Space.m) {
+            AgentMark(agent: agent, size: MarkSize.list).padding(.leading, WorkspaceStyle.rowTitleInset)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                // A button, so the details open from the keyboard too, as the board's title does; it reads as the title.
+                Button(action: open) { Text(title).font(Typeface.title).foregroundStyle(.primary).fadeTruncated() }
+                    .buttonStyle(.plain).help(title).accessibilityHint("Show Details")
+                HStack(spacing: 0) {
+                    Text(agentName(agent))
+                    if store.project.isEmpty { Text(" · " + projectName(project, among: store.projects)) }
+                    if let since {
+                        Text(" · ")
+                        ElapsedText(store: store, start: since, end: nil)
+                    }
+                }.font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated().help(project)
+            }
+            Spacer(minLength: WorkspaceStyle.rowSpacer)
+            trailing()
+        }
+    }
+    /// A request tile's question and answers, below a hairline that runs to the card's edges, as a mission's pull requests are.
+    private func requestBody(@ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.xl) { content() }
+            .padding(.horizontal, WorkspaceStyle.cardPadding).padding(.top, Space.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Rectangle().fill(WorkspaceStyle.hairline).frame(height: 1) }
+            .padding(.horizontal, -WorkspaceStyle.cardPadding)
+            .padding(.top, WorkspaceStyle.cardPadding)
     }
 }
 

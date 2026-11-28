@@ -236,8 +236,6 @@ struct Mission: Codable, Sendable, Identifiable, Equatable {
     var tasks: [MissionTask]?
     /// The lead's wrap-up of finished work, in Markdown; absent on missions without one.
     var summary: String?
-    /// Decisions the user made in this mission, which its later jobs are given.
-    var memory: [MissionMemory]?
     private static let stopOfStage = ["plan": 0, "implement": 1, "self-review": 2, "cross-review": 2, "fix": 3, "polish": 4, "final": 5]
     var step: Int { stages.map { stageIndex ?? $0.firstIndex(of: stage) ?? 0 } ?? Self.stopOfStage[stage] ?? 0 }
     static let steps = ["Plan", "Build", "Review", "Fix", "Polish", "Final"]
@@ -274,7 +272,6 @@ struct Mission: Codable, Sendable, Identifiable, Equatable {
     }
 }
 struct MissionNote: Codable, Sendable, Equatable { var text: String; var at: Double }
-struct MissionMemory: Codable, Sendable, Equatable { var key: String; var text: String; var tasks: [String]?; var at: Double }
 /// What the user lets Crew do in one project without asking, where every switch is off unless set, and its sidebar
 /// icon (`ProjectIcons`), the folder unless set.
 struct ProjectSettings: Codable, Sendable, Equatable { var autonomy: Bool?; var watchAway: Bool?; var autoResume: Bool?; var icon: String? }

@@ -57,8 +57,8 @@ struct JobDetailView: View {
     @ViewBuilder private func contents(_ job: Job) -> some View {
         if let failure = job.error { Text(failure.message).font(Typeface.callout).foregroundStyle(Palette.danger.ink(scheme)).textSelection(.enabled) }
         if job.state == "waiting" {
+            // The request sits on the panel itself, untinted, as on its Needs You card.
             AnswerView(store: store, job: job)
-                .card(fill: Palette.attention(Palette.warning))
         }
         Grid(alignment: .leading, horizontalSpacing: WorkspaceStyle.factColumnGap, verticalSpacing: WorkspaceStyle.factRowGap) {
             // The model the session reported, else the configured one.
@@ -368,7 +368,7 @@ struct SessionDetailView: View {
     @ViewBuilder private func contents(_ session: ClaudeSession) -> some View {
         if session.state == "waiting" {
             VStack(alignment: .leading, spacing: Space.m) {
-                Text(session.waitingFor ?? String(localized: "\(agentName(session.agent)) needs your input.")).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
+                Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil { Text("Answer in \(agentName(session.agent)).").font(Typeface.callout).foregroundStyle(.secondary) }

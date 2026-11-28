@@ -60,14 +60,11 @@
 "Pull request %@ #%lld%@" = "PR %1$@ #%2$lld%3$@";
 "All caught up" = "확인할 요청이 없어요";
 "No matching requests" = "일치하는 요청이 없어요";
-"Approval" = "승인";
 "Question" = "질문";
-"Input" = "입력 필요";
 "%@ needs your input." = "%@가 응답을 기다리고 있어요.";
 "Answer in %@." = "%@에서 답변해 주세요.";
 "Show Details" = "상세 정보 보기";
 "Show More" = "더 보기";
-"Details" = "세부 정보";
 "All projects" = "모든 프로젝트";
 "Projects" = "프로젝트";
 "Restart Crew to install version %@" = "Crew를 다시 시작해 %@ 버전 설치";
@@ -100,7 +97,7 @@
 "Also allow this job's later requests for %@, without asking" = "이 작업에서 %@ 요청이 다시 들어오면 묻지 않고 허용해요.";
 "Approve" = "승인";
 "Your answer" = "내 답변";
-"Write an answer…" = "답변 입력…";
+"Something else" = "직접 입력";
 "Send Answer" = "답변 보내기";
 "Debate" = "토론";
 "Runs the app" = "앱 실행";

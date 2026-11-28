@@ -49,9 +49,9 @@ const PAIR_WIDTH = 1040;
 /**
  * A page's cards in two columns on a wide page, each stacked on its own, so a card that grows moves only the cards
  * below it in its own column. Cards alternate left and right in order and keep their column, as in the app's
- * masonry. A lone card keeps the full width.
+ * masonry. A lone card keeps the full width. `side` overrides which column the card at an index takes.
  */
-function Columns({ children }: { children: ReactNode }) {
+export function Columns({ children, side }: { children: ReactNode; side?: (index: number) => number }) {
   const cards = Children.toArray(children);
   const root = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
@@ -71,7 +71,8 @@ function Columns({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, []);
   // A column's wrapper stays mounted in both layouts, so only the cards that change column mount again.
-  const columns = wide && cards.length > 1 ? [0, 1].map((side) => cards.filter((_, index) => index % 2 === side)) : [cards];
+  const sideOf = side ?? ((index: number) => index % 2);
+  const columns = wide && cards.length > 1 ? [0, 1].map((column) => cards.filter((_, index) => sideOf(index) === column)) : [cards];
   return (
     <div className="columns" ref={root}>
       {columns.map((column, index) => (
@@ -659,7 +660,7 @@ ${issue.url}`, event.currentTarget)}
 }
 
 /** Shows the `backticked` names in a setup item as code. */
-const withCode = (text: string) => text.split('`').map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
+export const withCode = (text: string) => text.split('`').map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
 
 const noJobs: BoardJob[] = [];
 

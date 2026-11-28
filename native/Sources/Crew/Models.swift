@@ -359,6 +359,8 @@ struct ClaudeSession: Codable, Sendable, Identifiable, Equatable {
     var phase: String
     var waitingFor: String?
     var waitingId: String?
+    /// When the current wait began; missing from a daemon that predates it.
+    var waitingSince: Double?
     var inTool: Bool
     var stalled: Bool
     var startedAt: Double

@@ -372,19 +372,23 @@ struct AnswerView: View {
         Binding(get: { store.drafts[job.requestKey] ?? "" }, set: { store.drafts[job.requestKey] = $0 })
     }
     private var canSend: Bool { !locked && !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    @FocusState private var answering: Bool
     var body: some View {
         if job.state == "waiting", let waiting = job.waiting {
             VStack(alignment: .leading, spacing: Space.xl) {
                 // The request itself is what the person acts on, so it leads the hierarchy.
-                Text(waiting.reason).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                // An approval's reason is the raw command it would run, so it stays verbatim, backticks included.
+                Text(waiting.type == "question" ? withCode(waiting.reason) : AttributedString(waiting.reason)).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if waiting.type == "question" {
-                    composer
-                    // Quick replies sit apart from the composer so they don't read as part of sending.
-                    GlassEffectContainer(spacing: Space.xs) { ActionRow {
-                        decision(String(localized: "No"), symbol: "xmark", value: "deny", prominent: false)
-                        decision(String(localized: "Yes"), symbol: "checkmark", value: "approve", prominent: false)
-                    }.frame(maxWidth: .infinity, alignment: .trailing) }
+                    // Numbered choices, then a row for an answer of one's own, as Claude's question card.
+                    VStack(alignment: .leading, spacing: 0) {
+                        ChoiceList(options: [String(localized: "Yes"), String(localized: "No")], disabled: locked) { index in
+                            decide(index == 0 ? "approve" : "deny")
+                        }
+                        ChoiceHairline()
+                        otherAnswer
+                    }
                 } else {
                     // At the trailing edge with the completing action last, as everywhere a choice ends something.
                     GlassEffectContainer(spacing: Space.xs) { ActionRow {
@@ -400,34 +404,102 @@ struct AnswerView: View {
             }
         }
     }
-    private var composer: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: draft)
-                .font(Typeface.body).lineSpacing(Space.xxs)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: WorkspaceStyle.answerHeight.lowerBound, maxHeight: WorkspaceStyle.answerHeight.upperBound)
-                .accessibilityLabel("Your answer")
-            if draft.wrappedValue.isEmpty { FieldPrompt(text: String(localized: "Write an answer…")) }
-        }
-        // The trailing room keeps text clear of the send button laid over the corner: its diameter and inset.
-        .padding(.leading, Space.ml).padding(.top, Space.ml).padding(.trailing, IconButton.diameter + Space.m * 2).padding(.bottom, Space.m)
-        .overlay(alignment: .bottomTrailing) {
+    /// The last row, for an answer of one's own: the app's own text field as a pill that grows with the answer, its send
+    /// button inside.
+    private var otherAnswer: some View {
+        // The send button sits `Space.xs` in on every side, and the corner is its radius plus that, so the curves agree.
+        let shape = RoundedRectangle(cornerRadius: IconButton.diameter / 2 + Space.xs)
+        return HStack(alignment: .bottom, spacing: Space.s) {
+            TextField("", text: draft, prompt: Text("Something else"), axis: .vertical)
+                .textFieldStyle(.plain).font(Typeface.callout).lineLimit(1...WorkspaceStyle.otherAnswerLines)
+                .focused($answering).accessibilityLabel("Your answer")
+                .padding(.vertical, Space.s)
             Button("Send Answer", systemImage: "arrow.up") {
                 Task { await store.answer(job, message: draft.wrappedValue) }
             }
-            .iconButton(prominent: true)
-            .disabled(!canSend).help("Send Answer").padding(Space.m)
+            .iconButton(prominent: true).disabled(!canSend).help("Send Answer")
         }
-        .fieldSurface()
+        .padding(.leading, Space.l).padding([.trailing, .vertical], Space.xs)
+        .background(WorkspaceStyle.surface, in: shape)
+        .overlay(shape.strokeBorder(WorkspaceStyle.hairline))
+        // A plain field draws no focus ring, so it takes the accent outline the app's other fields do.
+        .overlay { if answering { shape.strokeBorder(Palette.accent, lineWidth: 2) } }
+        .padding(.horizontal, Space.m).padding(.vertical, Space.s).frame(minHeight: Choice.rowHeight)
+        // The whole row is the field, rather than a place that opens the details.
+        .contentShape(.rect).onTapGesture { answering = true }
         .disabled(locked)
     }
-    @ViewBuilder private func decision(_ title: String, symbol: String, value: String, prominent: Bool) -> some View {
-        // A draft typed before a quick reply goes along with it rather than being discarded.
+    /// A draft typed before a quick reply goes along with it rather than being discarded.
+    private func decide(_ value: String) {
         let note = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        Button(title, systemImage: symbol) { Task { await store.answer(job, decision: value, message: note.isEmpty ? nil : note) } }
+        Task { await store.answer(job, decision: value, message: note.isEmpty ? nil : note) }
+    }
+    @ViewBuilder private func decision(_ title: String, symbol: String, value: String, prominent: Bool) -> some View {
+        Button(title, systemImage: symbol) { decide(value) }
             // Liquid Glass, as the app's other primary choices are. Their container samples them together; its spacing, under
             // their gap, keeps them apart at rest.
             .glassPillButton(prominent: prominent).disabled(locked)
+    }
+}
+
+/// A choice's number in a circle.
+struct ChoiceMark: View {
+    let number: Int
+    var body: some View {
+        Text(verbatim: "\(number)").font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary)
+            .frame(width: Choice.mark, height: Choice.mark)
+            .background(WorkspaceStyle.rowFill, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// A question's choices, numbered, in rows parted by hairlines, as Claude's question card. With `choose` each row is a
+/// button that answers; without, the rows only show what is asked, as a lead session's are, answered in its own app.
+struct ChoiceList: View {
+    let options: [String]
+    var disabled = false
+    var choose: ((Int) -> Void)? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                if index > 0 { ChoiceHairline() }
+                if let choose {
+                    Button { choose(index) } label: { row(index, option) }
+                        .buttonStyle(ChoiceButtonStyle()).disabled(disabled).accessibilityLabel(option)
+                } else {
+                    row(index, option).textSelection(.enabled)
+                }
+            }
+        }
+    }
+    private func row(_ index: Int, _ option: String) -> some View {
+        HStack(spacing: Space.l) {
+            ChoiceMark(number: index + 1)
+            Text(option).font(Typeface.callout).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Space.m).frame(minHeight: Choice.rowHeight)
+        .contentShape(.rect)
+    }
+}
+
+/// Parts choice rows, from the marks' edge to the same inset on the other side.
+struct ChoiceHairline: View {
+    var body: some View { WorkspaceStyle.hairline.frame(height: 1).padding(.horizontal, Space.m) }
+}
+
+/// A choice row that fills while pointed at or pressed, so it reads as something to click.
+private struct ChoiceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
+    private struct Row: View {
+        let configuration: Configuration
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .background(enabled && (hovering || configuration.isPressed) ? WorkspaceStyle.rowFill : .clear, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+                .opacity(enabled ? 1 : 0.5)
+                .onHover { hovering = $0 }
+        }
     }
 }
 
@@ -718,17 +790,8 @@ struct ClaudeAskView: View {
                                 Text(question.question).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            // A question's choices as one gray group, rows parted by hairlines: they are read here and
-                            // answered in the agent's app, so they are not drawn as buttons.
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(question.options.enumerated()), id: \.offset) { n, option in
-                                    if n > 0 { WorkspaceStyle.hairline.frame(height: 1).padding(.leading, Space.l) }
-                                    Text(option).font(Typeface.callout).textSelection(.enabled)
-                                        .padding(.horizontal, Space.l).padding(.vertical, Space.ml)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                            .background(WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+                            // Read here and answered in the agent's app, so the rows are not buttons.
+                            ChoiceList(options: question.options)
                         }
                     }
                 }

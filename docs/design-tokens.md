@@ -58,7 +58,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `rowSpacer` | 8 | The least room between a row's text and what follows it |
 | `summaryBarHeight` | 5 | The summary bar |
 | `usageBarHeight` | 3 | An agent's usage bar |
-| `editorHeight` | 80–180 | A message editor grows within this range; `answerHeight` (56–160) for an answer field |
+| `editorHeight` | 80–180 | A message editor grows within this range; a question's answer row (`otherAnswerLines`) grows to 4 lines |
 | `liveDiffHeight` | 360 | A running turn's diff scrolls within this height in the job details |
 | `panelShadowRadius` | 26 | The detail panel's shadow, offset by `panelShadowOffset` (−8, 8) |
 | `windowInset` | 8 | The toolbar items' distance from the window edge, kept by floating panels |
@@ -102,7 +102,7 @@ Surfaces change between light and dark appearance. Status colors are system colo
 | `Palette.warning` | Waiting, stalled, unsaved, usage at 70% or more or a window reported tight |
 | `Palette.danger` | Failed, errors, refusals, usage at 90% or more or at its limit |
 | `Palette.merged` | A merged PR, in GitHub's own purple (`#8250df`, `#a371f7` in dark mode) |
-| `Palette.attention(color)` | A card or banner that needs attention (the connection banner, a request in the detail panel), tinted 7% with its status color. Rows waiting on the user keep the row fill and show it by their status icon |
+| `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color; a request in the detail panel sits on the panel untinted. Rows waiting on the user keep the row fill and show it by their status icon |
 | `Palette.chip(color)` | A chip's background, 12% of its status color |
 | `Palette.selection` | The row whose details are open |
 | `Palette.contrastStroke` | Outlines when Increase Contrast is on |
@@ -158,10 +158,17 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 
 | Token | Points | Use |
 | --- | --- | --- |
-| `inline` | 13 | Beside caption text, such as the Needs You chip line |
+| `inline` | 13 | Beside caption text |
 | `row` | 16 | A job or session row's leading mark: the agent that ran it, so the row's detail line leaves the agent's name out |
 | `list` | 20 | The compact agent list; a model's row in Model Scores |
 | `card` | 22 | Agent cards, Settings role headers and the podium's second and third places |
+
+## Choice rows — `Choice`
+
+| Token | Points | Use |
+| --- | --- | --- |
+| `mark` | 24 | The circle holding a question choice's number |
+| `rowHeight` | 44 | Every choice row's height, the answer row's included, so marks and text line up down the list |
 
 ## Composite views
 

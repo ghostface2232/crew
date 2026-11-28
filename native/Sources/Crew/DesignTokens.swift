@@ -129,7 +129,8 @@ enum WorkspaceStyle {
     static let usageBarHeight: CGFloat = 3
     /// Message editors grow with their text between these heights.
     static let editorHeight: ClosedRange<CGFloat> = 80...180
-    static let answerHeight: ClosedRange<CGFloat> = 56...160
+    /// The answer row on a question grows to this many lines, then scrolls.
+    static let otherAnswerLines = 4
     /// A running turn's diff scrolls inside this height.
     static let liveDiffHeight: CGFloat = 360
 
@@ -251,6 +252,14 @@ enum MarkSize {
     static let list: CGFloat = 20
     /// Agent cards and settings.
     static let card: CGFloat = 22
+}
+
+/// A question's choice rows, as Claude's question card draws them.
+enum Choice {
+    /// The circle that holds a choice's number.
+    static let mark: CGFloat = 24
+    /// Every row's height, the answer row's included, so marks and text sit at the same places down the list.
+    static let rowHeight: CGFloat = 44
 }
 
 /// A status chip: chip type in a tinted capsule.

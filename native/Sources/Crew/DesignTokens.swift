@@ -56,12 +56,15 @@ enum WorkspaceStyle {
     // MARK: Surfaces
     // Dark mode follows Apple's own apps (Fitness, Health): a near-black canvas and #1C1C1E cards, set in sRGB so
     // they render as written; calibrated grays came out lighter on screen (0.16 drew as #363636).
-    static let canvas = dynamic(light: NSColor(calibratedRed: 0.955, green: 0.955, blue: 0.965, alpha: 1),
+    static let canvas = dynamic(light: .white,
                                 dark: NSColor(srgbRed: 11 / 255, green: 11 / 255, blue: 12 / 255, alpha: 1))
+    /// TRIAL: cards as gray wells on a white page in light mode; the same as `surface` in dark.
+    static let card = dynamic(light: NSColor(srgbRed: 246 / 255, green: 246 / 255, blue: 247 / 255, alpha: 1),
+                              dark: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1))
     static let inverse = Color(nsColor: .windowBackgroundColor)
     static let surface = dynamic(light: .white, dark: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1))
     /// Rows and insets inside a card.
-    static let rowFill = dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.04), dark: NSColor(calibratedWhite: 1, alpha: 0.06))
+    static let rowFill = dynamic(light: NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 55 / 255, alpha: 0.04), dark: NSColor(calibratedWhite: 1, alpha: 0.06))
     static let hairline = dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.08), dark: NSColor(calibratedWhite: 1, alpha: 0.08))
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })

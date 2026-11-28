@@ -250,15 +250,15 @@ struct BoardView: View {
                     MissionPanel(store: store, mission: mission, jobs: missionJobs(mission))
                 case .loose:
                     ContentPanel(title: history ? String(localized: "Jobs") : String(localized: "Other jobs"), symbol: "rectangle.stack") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(loose) { job in JobRow(job: job, selected: store.selectedJob == job.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(loose) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == loose.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
                     }
                 case .finished:
                     ContentPanel(title: String(localized: "Recently finished"), symbol: "checkmark.circle") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(recentJobs) { job in JobRow(job: job, selected: store.selectedJob == job.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(recentJobs) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == recentJobs.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
                     }
                 case .sessions:
                     ContentPanel(title: String(localized: "Lead sessions"), symbol: "bubble.left.and.bubble.right") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(sessions) { session in SessionRow(session: session, selected: store.selectedSession == session.id, store: store) { store.toggleSession(session.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(sessions) { session in SessionRow(session: session, selected: store.selectedSession == session.id, first: session.id == sessions.first?.id, store: store) { store.toggleSession(session.id) }.transition(.card) } }
                     }
                 }
             }
@@ -403,7 +403,7 @@ private struct AgentCard: View {
             }
             // The agent's work in a gray inset, apart from its name above and its account usage below; with
             // nothing open, the inset is left out rather than saying so.
-            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).inset() }
+            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).padding(.leading, WorkspaceStyle.rowTitleInset).frame(maxWidth: .infinity, alignment: .leading) }
             if store.usage == nil || store.usage?.source == "none" { AgentUsageView(store: store, agent: agent) }
             // Cards in a row share a height; usage sits at the bottom, so one bar lines up with the last of two.
             if let usage = store.usage, usage.source != "none" {
@@ -491,9 +491,9 @@ struct MissionPanel: View {
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.top, index == shown.first ? 0 : Space.m)
                                 if open {
                                     if let lead {
-                                        SessionRow(session: lead, selected: store.selectedSession == lead.id, store: store) { store.toggleSession(lead.id) }.transition(.card)
+                                        SessionRow(session: lead, selected: store.selectedSession == lead.id, first: true, store: store) { store.toggleSession(lead.id) }.transition(.card)
                                     }
-                                    ForEach(mine) { job in JobRow(job: job, selected: store.selectedJob == job.id, showsKind: false, store: store) { store.toggleJob(job.id) }.transition(.card) }
+                                    ForEach(mine) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: lead == nil && job.id == mine.first?.id, showsKind: false, store: store) { store.toggleJob(job.id) }.transition(.card) }
                                 }
                             }
                         }

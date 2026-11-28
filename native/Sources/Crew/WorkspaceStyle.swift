@@ -163,14 +163,14 @@ struct MissionTrack: View {
         }
         .frame(width: Self.marker, height: Self.marker)
         // The track runs under the markers; an outlined one hides it behind the card's own color.
-        .background(WorkspaceStyle.surface, in: Circle())
+        .background(WorkspaceStyle.card, in: Circle())
     }
 }
 
 /// The shared card surface: one padding and radius for every card, outlined only under Increase Contrast.
 struct CardSurface: ViewModifier {
     var padding = WorkspaceStyle.cardPadding
-    var fill = WorkspaceStyle.surface
+    var fill = WorkspaceStyle.card
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius)
@@ -180,7 +180,7 @@ struct CardSurface: ViewModifier {
     }
 }
 extension View {
-    func card(padding: CGFloat = WorkspaceStyle.cardPadding, fill: Color = WorkspaceStyle.surface) -> some View {
+    func card(padding: CGFloat = WorkspaceStyle.cardPadding, fill: Color = WorkspaceStyle.card) -> some View {
         modifier(CardSurface(padding: padding, fill: fill))
     }
 }

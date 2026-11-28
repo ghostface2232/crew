@@ -490,7 +490,7 @@ struct ChoiceList: View {
             Text(option).font(Typeface.callout).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(WorkspaceStyle.rowInsets).contentShape(.rect)
-        .background(WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+        .modifier(RowSeparator(shown: index > 0))
         // Locked rows dim, as the app's other buttons do while disabled.
         .opacity(choose != nil && disabled ? 0.45 : 1)
     }
@@ -506,9 +506,23 @@ struct ElapsedText: View {
 
 /// A job as a row: the mark of the agent that ran it, its title and what it is doing. Under a mission stop the stop
 /// names the kind of work; elsewhere `showsKind` puts it in the detail line instead.
+/// TRIAL: the hairline between two rows on a card, drawn by the lower row in the gap above it.
+struct RowSeparator: ViewModifier {
+    var shown: Bool
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if shown {
+                Rectangle().fill(WorkspaceStyle.hairline).frame(height: 1).padding(.horizontal, Space.l)
+                    .offset(y: -(WorkspaceStyle.rowGap + 1) / 2).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct JobRow: View {
     let job: Job
     var selected = false
+    var first = false
     var showsKind = true
     let store: CrewStore
     var open: () -> Void
@@ -534,7 +548,8 @@ struct JobRow: View {
             }
             .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
             // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
-            .background(selected ? Palette.selection : WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+            .background(selected ? Palette.selection : .clear, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+            .modifier(RowSeparator(shown: !first))
         }.buttonStyle(WorkspacePressStyle())
         .accessibilityElement(children: .combine)
         // The mark is decorative to VoiceOver, so the agent it shows is read here.
@@ -547,6 +562,7 @@ struct JobRow: View {
 struct SessionRow: View {
     let session: ClaudeSession
     var selected = false
+    var first = false
     let store: CrewStore
     var open: () -> Void
     var body: some View {
@@ -574,7 +590,8 @@ struct SessionRow: View {
             }
             .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
             // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
-            .background(selected ? Palette.selection : WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+            .background(selected ? Palette.selection : .clear, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+            .modifier(RowSeparator(shown: !first))
         }.buttonStyle(WorkspacePressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(agentName(session.agent))

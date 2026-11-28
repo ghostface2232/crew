@@ -181,7 +181,8 @@ enum Palette {
     static func attention(_ color: Color) -> Color { color.opacity(0.07) }
     /// A chip's background.
     static func chip(_ color: Color) -> Color { color.opacity(0.12) }
-    static let selection = accent.opacity(0.09)
+    /// The row whose details are open: a neutral tint over the card.
+    static let selection = Color.primary.opacity(0.06)
     /// Outlines when the user asks for more contrast.
     static let contrastStroke = Color.primary.opacity(0.25)
     /// Deeper in dark mode, where a light-mode shadow vanishes into the canvas (as --shadow-pop does on the web board).

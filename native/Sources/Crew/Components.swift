@@ -511,9 +511,13 @@ struct ListRow: ViewModifier {
     func body(content: Content) -> some View {
         content.padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
             .background {
-                // Past the row's edges, so selecting a row does not move its contents off the card's lines.
+                // Past the row's edges, so selecting a row does not move its contents off the card's lines, and tall
+                // enough to reach the hairlines above and below. The card's color under the tint hides the lower one,
+                // which the next row draws.
                 if selected {
-                    RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius).fill(Palette.selection).padding(.horizontal, -WorkspaceStyle.rowBleed)
+                    let shape = RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius)
+                    ZStack { shape.fill(WorkspaceStyle.card); shape.fill(Palette.selection) }
+                        .padding(.horizontal, -WorkspaceStyle.rowBleed).padding(.vertical, -(WorkspaceStyle.rowGap / 2 + 1))
                 }
             }
             .overlay(alignment: .top) {
@@ -563,6 +567,8 @@ struct JobRow: View {
             // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
             .listRow(selected: selected, first: first)
         }.buttonStyle(WorkspacePressStyle())
+        // Over the rows around it, whose hairlines its fill covers.
+        .zIndex(selected ? 1 : 0)
         .accessibilityElement(children: .combine)
         // The mark is decorative to VoiceOver, so the agent it shows is read here.
         .accessibilityValue(agentName(job.agent))
@@ -605,6 +611,8 @@ struct SessionRow: View {
             // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
             .listRow(selected: selected, first: first)
         }.buttonStyle(WorkspacePressStyle())
+        // Over the rows around it, whose hairlines its fill covers.
+        .zIndex(selected ? 1 : 0)
         .accessibilityElement(children: .combine)
         .accessibilityValue(agentName(session.agent))
         .accessibilityAddTraits(selected ? .isSelected : [])

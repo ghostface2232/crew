@@ -109,7 +109,7 @@ Rules:
 - ${skill('run')} sets when to review; outside it, review only if the user asks (never hold a commit or push for one). After a review and its fix, record the result with \`note\`: facts only, no impressions.
 - Report multi-step user commands with \`mission\` (title and stages first; done once work finishes); skip for a single delegated job. Open a new mission before further work after done; a command while one is open gets its own beside it. \`tasks\` saves the split for resumed sessions; \`pr\` links a pull request.
 - Add worker-reported machine or project workarounds to .crew/instructions.md (given to every later job).
-- Write important decisions and changes of direction, with the reason, into the project's docs.
+- Record important decisions and changes of direction, with reasons, in the project's docs.
 - \`route\` says who should take a kind of work from remaining usage. ${skill('run')} calls it each stage; outside it, follow roles unless a job hits a limit.
 ${PRESET_LINE}
 

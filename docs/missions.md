@@ -36,9 +36,9 @@ A mission groups one user command and the jobs it took, so the board can answer 
 
 ## Decisions
 
-- A mission keeps no decisions of its own. A choice the user makes along the way goes into the briefs of the jobs it affects, or to a running job by `reply`, and one the next step depends on goes in that task's `result`, which resume context shows again. A choice about taste or scope never approves an action.
-- Decisions that outlast the mission go into the project's docs, with the reason, in the change that makes them; a standing preference goes into `.crew/instructions.md`, which the lead offers when the mission ends. Both rules are in `/crew:run` and the lead's MCP instructions.
-- Missions saved with decisions (`memory`) drop them when the daemon loads them.
+- A mission keeps no decisions of its own. A choice the user makes along the way goes into the briefs of affected jobs or to a running job via `reply`; one the next step depends on also goes in that task's `result`, which resume context shows again. A choice about taste or scope never approves an action.
+- Lasting decisions go into the project's docs, with the reason, in the change that makes them; standing preferences go into `.crew/instructions.md`, and the lead offers to add them when the mission ends. Both rules are in `/crew:run` and the lead's MCP instructions.
+- Missions saved with `memory` drop it when the daemon loads them.
 
 ## Notes and runbooks
 
@@ -74,7 +74,7 @@ A mission groups one user command and the jobs it took, so the board can answer 
 
 ## History
 
-- 2026-11-29: Removed remembered decisions (`remember` and `forget` on `mission`, the decisions added to each job's brief, and the *Decisions* row and panel). A mission ends within a day and the lead already writes the user's choices into each brief, so the list repeated them in every job; most entries mattered only to their own mission, and some were standing instructions. Any decision set on a mission made Codex run a standard review as adversarial, so the reviewer could read it. Lasting decisions now go into the project's docs.
+- 2026-11-29: Removed remembered decisions (`remember` and `forget` on `mission`, the decisions added to each job's brief, and the *Decisions* row and panel). Missions end within a day, and the lead already writes the user's choices into each brief, so the list repeated them in every job; most entries mattered only to their own mission, and some were standing instructions. Any decision on a mission also made Codex run a standard review as adversarial so the reviewer could read it. Lasting decisions now go into the project's docs.
 - 2026-11-27: A finished mission's card keeps its wrap-up folded until the user opens it; with several finished cards open, full wrap-ups buried the cards.
 - 2026-11-27: Decisions are now saved as the lead's summary, no longer in the user's words, and the card keeps them behind one row that lists them in the detail panel. On a long mission, each entry quoted the user's message and then restated it, and the list filled the card.
 - 2026-11-25: Added wrap-up summaries, remembered decisions, and per-project switches for autonomy and away-watching. Away watching reverses the 2026-11-20 rule against polling while a session is away, opted in per project so overnight failures are caught without adding a switch to every PR chip.

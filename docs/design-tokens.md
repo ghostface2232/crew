@@ -21,9 +21,9 @@ One scale for gaps (`spacing:`) and padding. Values between two steps are rounde
 | `xxs` | 2 | A name over its role |
 | `xs` | 4 | A title over its meta line; rows in a list (`rowGap`) |
 | `s` | 6 | Items in a chip line or meta line |
-| `m` | 8 | Items in a row; a row's mark beside its title; the window inset |
-| `ml` | 10 | A mark or icon beside its text; the attention banner's and a debate point's vertical padding |
-| `l` | 12 | Controls in a group; a list row's top and bottom padding; gray insets |
+| `m` | 8 | Items in a row; gap between a row's mark and title; the window inset |
+| `ml` | 10 | A mark or icon beside its text; vertical padding of the attention banner and a debate point |
+| `l` | 12 | Controls in a group; a list row's top and bottom padding; gray inset padding |
 | `xl` | 16 | Blocks inside a card; the gap between cards; banner padding |
 | `xxl` | 20 | Sheet and header spacing |
 | `x3l` | 24 | Detail panel and sheet padding |
@@ -43,18 +43,18 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `cardGap` | 16 | Between cards, across and down |
 | `blockGap` | 16 | Between blocks stacked inside a card or section |
 | `sectionGap` | 28 | Between detail panel sections |
-| `bannerPadding` | 16 | The connection banner. The attention banner is smaller: `Space.ml` × `Space.l` and `rowRadius` |
+| `bannerPadding` | 16 | The connection banner. The attention banner is smaller, with `Space.ml` × `Space.l` padding and `rowRadius` corners |
 | `panelPadding` | 24 | Detail panel and New Job sheet |
 | `panelWidth` | 420 | The detail panel's width until the user drags it; a drag keeps to `panelMinWidth` (360) to `panelMaxWidth` (760), and the page keeps `panelPageRoom` (240) visible beside it and its inset, so a narrow window lowers the limit. `panelWidth(_:page:)` applies all three |
 | `panelHandleWidth` | 12 | The strip on the panel's leading edge that takes a resize drag |
-| `rowInsets` | 12 top and bottom, 4 at the sides | Job and session rows and a question's choices. They have no fill, so their contents start and end on the card's lines (`rowTitleInset`) |
-| `rowGap` | 4 | Between rows of one kind: a mission's jobs and the list cards (Recently finished, Other jobs, Lead sessions). The hairline between two rows runs through its middle |
-| `rowMarkGap` | 8 | A row's mark to its title, so the title starts where a mission's does after its lead's mark |
-| `rowBleed` | 8 | A selected row's fill reaches this far past the row on each side, which leaves its corner concentric with the card's |
-| `insetPadding` | 12 | The gray inset (`inset()`) holding a detail section's contents |
+| `rowInsets` | 12 top and bottom, 4 at the sides | Job rows, session rows and a question's choices. Because they have no fill, their contents start and end on the card's leading and trailing lines (`rowTitleInset`) |
+| `rowGap` | 4 | Between rows in a list of one kind, such as a mission's jobs or the list cards (Recently finished, Other jobs, Lead sessions). The hairline between two rows runs through its middle |
+| `rowMarkGap` | 8 | Between a row's mark and its title, so the title starts where a mission's title does after its lead mark |
+| `rowBleed` | 8 | How far a selected row's fill extends past each side of the row, keeping its corners concentric with the card's |
+| `insetPadding` | 12 | Padding inside the gray inset (`inset()`) that holds a detail section's contents |
 | `iconColumn` | 20 | The column a row's icon or mark sits in, so titles line up |
 | `titleInset` | 6 | Titles outside a card (page heading, Agents) sit this far in from the cards' edge, since a rounded corner pulls the card's edge in visually |
-| `rowTitleInset` | 4 | The same correction inside a card, whose contents share one leading line: mission titles and their meta lines, mission stop names, notes and outcomes, list card titles, rows and the hairlines between them, detail section titles |
+| `rowTitleInset` | 4 | The same correction inside a card, aligning its contents on one leading line: mission titles and meta lines, mission stop names, notes and outcomes, list card titles, rows and the hairlines between them, and detail section titles |
 | `factLabelWidth` | 72 | A fact's label column in the detail panel; `factColumnGap` (16) and `factRowGap` (8) space its grid |
 | `elapsedColumn` | 28 | The elapsed time at a row's end, so short and long times line up |
 | `rowSpacer` | 8 | The least room between a row's text and what follows it |
@@ -86,34 +86,34 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `panelRadius` | 18 | The floating detail panel: concentric with the window corner across `windowInset`, and equal to the toolbar capsules |
 | `fieldRadius` | 14 | Text fields and editors (`fieldSurface()`) |
 | `focusOutline` | 2 | The accent outline a plain text field takes while focused, in place of the system's focus ring |
-| `rowRadius` | 12 | A selected row's fill, gray insets and thumbnails; the attention banner |
+| `rowRadius` | 12 | A selected row's fill, gray insets, thumbnails and the attention banner |
 | capsule | — | Chips and pill buttons |
 | circle | — | Icon buttons and step markers |
 
 ## Color — `WorkspaceStyle` surfaces and `Palette`
 
-Surfaces change between light and dark appearance. In light mode the page is white and cards are gray on it, as a System Settings pane's groups are; in dark mode cards are lighter than the page. Status colors are system colors, so they follow accessibility settings.
+Surfaces change between light and dark appearances. In light mode, the page is white with gray cards on it, like a System Settings pane's groups. In dark mode, cards are lighter than the page. Status colors are system colors, so they follow accessibility settings.
 
 | Token | Use |
 | --- | --- |
 | `canvas` | The page background: white in light mode, `#0B0B0C` in dark |
 | `card` | Cards: `#F6F6F7` in light mode, `#1C1C1E` in dark |
 | `surface` | The detail panel and fields: white in light mode, `#1C1C1E` in dark |
-| `rowFill` | Gray insets and evidence thumbnails on a surface. Its light-mode tint leans as blue as `card`, so an inset on the white panel is the card's gray |
-| `hairline` | Field and thumbnail outlines, and the line between two rows on a card; cards and the detail panel have none (`Palette.contrastStroke` outlines them under Increase Contrast) |
+| `rowFill` | Gray insets and evidence thumbnails on a surface. Its light-mode tint leans blue like `card`, so an inset on the white panel matches the card's gray |
+| `hairline` | Field and thumbnail outlines, and the line between two rows on a card. Cards and the detail panel have none (`Palette.contrastStroke` outlines them under Increase Contrast) |
 | `Palette.accent` | Running work and the current step |
 | `Palette.success` | Done |
 | `Palette.warning` | Waiting, stalled, unsaved, usage at 70% or more or a window reported tight |
 | `Palette.danger` | Failed, errors, refusals, usage at 90% or more or at its limit |
 | `Palette.merged` | A merged PR, in GitHub's own purple (`#8250df`, `#a371f7` in dark mode) |
-| `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color; a request in the detail panel stays untinted. Rows waiting on the user stay untinted too and show it by their status icon |
+| `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color. A request in the detail panel stays untinted; rows waiting on the user also stay untinted and show their state through their status icon |
 | `Palette.chip(color)` | A chip's background, 12% of its status color |
-| `Palette.selection` | The row whose details are open: 6% of the primary color over the card, neutral in both appearances |
+| `Palette.selection` | The row whose details are open: a neutral 6% fill of the primary color over the card in both appearances |
 | `Palette.hover` | A row under the pointer that a click would open: 3% of the primary color over the card |
 | `Palette.contrastStroke` | Outlines when Increase Contrast is on |
 | `Palette.panelShadow` | The detail panel's shadow: black at 14% in light mode, 40% in dark, where a lighter shadow vanishes into the canvas |
 
-Status text (chips, tinted pills, verdict words, red error text) goes through `Color.ink(_:)`: the status color mixed 22% toward black in light mode and 35% toward white in dark, so it reaches about 3:1 on its tint and red captions about 5:1 on a card (4.5:1 on a selected row).
+Status text (chips, tinted pills, verdict words, red error text) goes through `Color.ink(_:)`: the status color mixed 22% toward black in light mode and 35% toward white in dark mode. It reaches about 3:1 contrast on its tint, and red captions reach about 5:1 on a card (4.5:1 on a selected row).
 
 ## Type — `Typeface`
 
@@ -173,19 +173,19 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 These views keep their own geometry next to their code, built from the tokens above.
 
 **Mission track (`MissionTrack`).**
-- Step markers are `marker` (24-point) circles. The first and last marker centers sit at least `inset` (16 points: `rowTitleInset` plus half a marker) in from the edges, which puts an end marker's edge on the card's leading or trailing line. When the longer of the two end names does not fit under its marker, both end markers sit half that name's width in from the edges. A name wider than 24 points starts up to 4 points before the card's line. The other markers are spread evenly between them.
+- Step markers are `marker` (24-point) circles. The centers of the first and last markers sit at least `inset` (16 points: `rowTitleInset` plus half a marker) from the edges, placing each end marker's edge on the card's leading or trailing line. When the longer end name does not fit under its marker, both end markers sit half that name's width from the edges. A name wider than 24 points starts up to 4 points before the card's line. The remaining markers are spaced evenly between the first and last.
 - Each step name is centered under its marker and truncated to the space between markers.
-- Markers are joined by a `line` (2-point) track that runs under them. An outlined marker is filled with the card's color (`card`), so the track does not show through it.
+- Markers are joined by a `line` (2-point) track that runs under them. An outlined marker is filled with the card color (`card`) so the track does not show through.
 - Steps not reached yet share one color, `upcoming` (12% black in light mode, 22% white in dark), for both their outline and the track leading to them.
 - A passed step is a Liquid Glass bead, faintly tinted with the passed color, with a `Symbol.badge` checkmark in primary. A done mission uses secondary instead. An abandoned one outlines its passed and stopped steps in a lighter secondary (55%), with the glyph in the same color, so the glyph stays legible.
 - The space between markers never goes below zero, however narrow the card or long the plan.
 - The current step of an active mission is Liquid Glass tinted with `Palette.accent`, its number in white. The step a mission ended on without passing it is filled like a passed step, with its number in the surface color.
 
-**List rows (`ListRow`).** Job rows, session rows and a question's choices are drawn as a System Settings group draws its rows.
-- A row has no fill. A `hairline` separates it from the row above, running from the card's leading line to its trailing line through the middle of `rowGap`. The lower row draws it, so a row that comes or goes takes its line along, and the first row of a list has none.
-- A row's mark sits in `iconColumn` on the card's leading line, under a mission's lead mark, and its title starts `rowMarkGap` after it, under the mission's title.
-- The selected row is filled with `Palette.selection` at `rowRadius`, `rowBleed` past the row on each side and tall enough to reach the hairlines above and below, which it hides. Its contents do not move.
-- A row that a click would open takes the same fill in `Palette.hover` while the pointer is over it. A question's choices do so only while they can be answered; a lead session's choices, which are answered in its own app, never do.
+**List rows (`ListRow`).** Job rows, session rows and a question's choices are drawn like rows in a System Settings group.
+- A row has no fill. A `hairline` separates it from the row above, running from the card's leading line to its trailing line through the middle of `rowGap`. The lower row draws the hairline, so a row that comes or goes takes its line with it, and the first row of a list has none.
+- A row's mark sits in `iconColumn` on the card's leading line, aligned under a mission's lead mark. Its title starts `rowMarkGap` after the mark, aligned under the mission's title.
+- The selected row is filled with `Palette.selection` at `rowRadius`, extending `rowBleed` past each side and tall enough to reach and hide the hairlines above and below it. Its contents do not move.
+- A row that a click would open takes the same shape filled with `Palette.hover` while the pointer is over it. A question's choices do this only while they can be answered; a lead session's choices, which are answered in its own app, never do.
 - The headline of a request above its choices starts on the same leading line as their marks.
 
 **Summary bar (`WorkspaceSummary`).** The bar is `summaryBarHeight` (5 points) tall and made only of its colored parts, 4 points (`Space.xs`) apart. The bare `quaternary` track shows only when every count is zero.
@@ -276,4 +276,4 @@ A mission's header ellipsis menu offers Mark Done, Stop Tracking and the preset 
 
 ## History
 
-- 2026-11-29: Light mode's surfaces were turned over. The page had been a light gray (`#F4F4F6`) with white cards and gray rows (4% black) inside them, as an iOS grouped list is; beside System Settings, whose panes are white with gray groups, the window read as an iPad app's. The page is now white and cards are `#F6F6F7`, which needed `card` as a token apart from `surface` (the detail panel and fields stay white). Rows on a card lost their fill for hairlines: a darker fill (`#E4E4E4`, a System Settings button's gray) was too heavy across a whole list, and white rows were tried and passed over for lines. The selected row had been tinted with the accent at 9%, which on a gray card read as a pale chip; it is now a neutral 6%, and a row under the pointer takes half of that, since a row without a fill no longer looks like something to click. Issue suggestions had been set into the page in the row fill, which is now the cards' own gray, so they are plain cards. The welcome sheet's pictures keep their white cards. Dark mode keeps its colors and takes the same lined rows.
+- 2026-11-29: Light mode's surfaces were flipped. The page had been light gray (`#F4F4F6`) with white cards and gray rows (4% black) inside them, like an iOS grouped list; next to System Settings, whose panes are white with gray groups, the window read like an iPad app. The page is now white and cards are `#F6F6F7`, requiring `card` as a separate token from `surface` (the detail panel and fields stay white). Rows on a card dropped their fill in favor of hairlines: a darker fill (`#E4E4E4`, a System Settings button's gray) was too heavy across an entire list, and white rows were tried and passed over for lines. The selected row had been tinted with the accent at 9%, which looked like a pale chip on a gray card; it is now a neutral 6%. A row under the pointer takes half of that, since an unfilled row no longer looks clickable. Issue suggestions had been set into the page in the row fill, which is now the cards' own gray, so they are plain cards. The welcome sheet's pictures keep their white cards. Dark mode keeps its colors and uses the same lined rows.

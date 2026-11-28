@@ -70,9 +70,10 @@ export function Columns({ children, side }: { children: ReactNode; side?: (index
     const frame = requestAnimationFrame(() => { entered.current = true; });
     return () => cancelAnimationFrame(frame);
   }, []);
-  // A column's wrapper stays mounted in both layouts, so only the cards that change column mount again.
+  // Both columns' wrappers stay mounted in every layout, so only the cards that change column mount again. A lone card
+  // on a wide page stays in its own column, which takes the full width once the other is empty (`.column:empty`).
   const sideOf = side ?? ((index: number) => index % 2);
-  const columns = wide && cards.length > 1 ? [0, 1].map((column) => cards.filter((_, index) => sideOf(index) === column)) : [cards];
+  const columns = wide ? [0, 1].map((column) => cards.filter((_, index) => sideOf(index) === column)) : [cards, []];
   return (
     <div className="columns" ref={root}>
       {columns.map((column, index) => (

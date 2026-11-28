@@ -437,7 +437,7 @@ test('answering in the detail panel locks the same request on Needs You', async 
   expect(calls[0].body.request_id).toBe('request-1');
 });
 
-test('an answer being typed keeps its focus when a newer request takes the top', async ({ page, request }) => {
+test('an answer being typed keeps its focus when a request beside it comes or goes', async ({ page, request }) => {
   await needsYou(page);
   const field = page.getByRole('textbox', { name: 'Your answer' });
   await field.fill('Half');
@@ -450,6 +450,17 @@ test('an answer being typed keeps its focus when a newer request takes the top',
   await expect(page.locator('.column').nth(0).locator('article.need').first()).toHaveAttribute('data-job', 'cx-question');
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Half');
+
+  // Typing in the right column's card, which stays put when the left one is answered elsewhere and it is left alone.
+  data.jobs = data.jobs.map((item) => (item.id === 'cx-newer' ? { ...item, waiting: { id: 'request-9', type: 'question' as const, reason: 'Ship it?', since: NOW } } : item));
+  await request.post('/__push', { data: { type: 'state', data } });
+  const right = page.locator('article[data-job="cx-newer"]').getByRole('textbox', { name: 'Your answer' });
+  await right.fill('Soon');
+  data.jobs = data.jobs.filter((item) => item.id !== 'cx-question');
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(page.locator('article[data-job="cx-question"]')).toHaveCount(0);
+  await expect(right).toBeFocused();
+  await expect(right).toHaveValue('Soon');
 });
 
 test('a failed answer retains its text and unlocks retry', async ({ page }) => {
@@ -2171,7 +2182,8 @@ test('History and Activity pair their cards on a wide page, each column stacked 
   await request.post('/__push', { data: { type: 'state', data } });
   const pages = page.getByRole('navigation', { name: 'Pages' }).filter({ visible: true });
   await pages.getByRole('button', { name: 'History' }).click();
-  const columns = page.locator('.columns > .column');
+  // Both columns stay mounted; an empty one is hidden, so the columns shown are the ones with cards.
+  const columns = page.locator('.columns > .column:not(:empty)');
   const keys = (column: Locator) => column.locator('.mission').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.key));
   await expect(columns).toHaveCount(2);
   expect(await keys(columns.nth(0))).toEqual(['ended-a', 'ended-c']);

@@ -128,7 +128,8 @@
 "1 request needs you" = "확인이 필요한 요청 1개";
 "%lld requests need you" = "확인이 필요한 요청 %lld개";
 "Update to %@" = "%@ 버전으로 업데이트";
-"Quit Crew — jobs keep running" = "Crew 종료 — 작업은 계속 실행됨";
+"Quit Crew" = "Crew 종료";
+"Recent projects" = "최근 프로젝트";
 "Crew, %lld waiting" = "Crew, 내 응답 대기 %lld개";
 "Settings…" = "설정…";
 "1 job is still running." = "작업 1개가 아직 실행 중이에요.";

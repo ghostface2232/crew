@@ -823,6 +823,24 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(RoleInfo(role: "fix", kind: "delegate", label: "Fix", summary: "").group == "Review")
         #expect(RoleInfo(role: "release", kind: "delegate", label: "Release", summary: "").group == "Build")
     }
+    @Test func recentProjectsFollowTheLatestActivityOfJobsSessionsAndMissions() throws {
+        var state = try fixture()
+        guard !state.jobs.isEmpty, !state.missions.isEmpty else { Issue.record("fixture lacks jobs or missions"); return }
+        let latest = (state.jobs.map(\.activeAt) + state.claude.map(\.activeAt) + state.missions.map(\.updatedAt)).max() ?? 0
+        state.jobs[0].root = "/work/stale"
+        state.jobs[0].activeAt = -1
+        state.missions[0].root = "/work/fresh"
+        state.missions[0].updatedAt = latest + 1
+        #expect(state.recentProjectPaths.first == "/work/fresh")
+        #expect(state.recentProjectPaths.last == "/work/stale")
+        // A project counts its latest activity from any source: a fresh session lifts a stale job's project.
+        guard !state.claude.isEmpty else { Issue.record("fixture lacks sessions"); return }
+        state.claude[0].root = "/work/stale"
+        state.claude[0].activeAt = latest + 2
+        let recent = state.recentProjectPaths
+        #expect(Array(recent.prefix(2)) == ["/work/stale", "/work/fresh"])
+        #expect(Set(recent) == Set(state.projectPaths))
+    }
     @Test func projectSwitchesWrapUpAndDecisionsDecodeAndArriveByEvent() throws {
         let store = try store()
         try store.receive(event("state", fixture()))

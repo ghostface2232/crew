@@ -248,6 +248,9 @@ export function ActionStatus({ actionKey }: { actionKey: string }) {
   );
 }
 /** A text editor with a round send button at its corner. Return adds a newline; only the button sends. */
+/** The composer that had focus as it unmounted: its key and caret, for the same composer mounting again. */
+let leaving: { key: string; start: number; end: number; direction: 'forward' | 'backward' | 'none'; at: number } | null = null;
+
 export function Composer({
   label,
   placeholder,
@@ -270,10 +273,26 @@ export function Composer({
   const state = useAction(actionKey);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const field = useRef<HTMLTextAreaElement>(null);
+  // A card that moves to the other column mounts again, so a field that had focus as it left takes it back, with its
+  // caret, when it comes back with the same key; the draft already lives in the store.
+  useLayoutEffect(() => {
+    const element = field.current!;
+    if (leaving?.key === actionKey && performance.now() - leaving.at < 1000) {
+      element.focus({ preventScroll: true });
+      element.setSelectionRange(leaving.start, leaving.end, leaving.direction);
+      leaving = null;
+    }
+    return () => {
+      if (document.activeElement !== element) return;
+      leaving = { key: actionKey, start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection, at: performance.now() };
+    };
+  }, [actionKey]);
   const locked = state.pending || state.accepted || disabled;
   return (
     <div className="composer">
       <textarea
+        ref={field}
         aria-label={label}
         placeholder={placeholder}
         value={draft}

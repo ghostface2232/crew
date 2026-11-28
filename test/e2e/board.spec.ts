@@ -437,30 +437,28 @@ test('answering in the detail panel locks the same request on Needs You', async 
   expect(calls[0].body.request_id).toBe('request-1');
 });
 
-test('an answer being typed keeps its focus when a request beside it comes or goes', async ({ page, request }) => {
+test('an answer being typed keeps its focus and caret when its card changes column', async ({ page, request }) => {
   await needsYou(page);
   const field = page.getByRole('textbox', { name: 'Your answer' });
   await field.fill('Half');
+  await field.press('ArrowLeft');
+  await field.press('ArrowLeft');
   const data = fixture();
   data.jobs.push(job({ id: 'cx-newer', title: 'Newer request', state: 'waiting', waiting: { id: 'request-9', type: 'approval', reason: 'Run tests', since: NOW } }));
   await request.post('/__push', { data: { type: 'state', data } });
-  // The newer request heads the other column, and the card being answered stays where it was rather than mounting
-  // again in the other column.
-  await expect(page.locator('.column').nth(1).locator('article.need').first()).toHaveAttribute('data-job', 'cx-newer');
-  await expect(page.locator('.column').nth(0).locator('article.need').first()).toHaveAttribute('data-job', 'cx-question');
+  // The newer request leads, as on every page that pairs cards, so the card being answered moves to the other column.
+  await expect(page.locator('.column').nth(0).locator('article.need').first()).toHaveAttribute('data-job', 'cx-newer');
+  await expect(page.locator('.column').nth(1).locator('article.need').first()).toHaveAttribute('data-job', 'cx-question');
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Half');
-
-  // Typing in the right column's card, which stays put when the left one is answered elsewhere and it is left alone.
-  data.jobs = data.jobs.map((item) => (item.id === 'cx-newer' ? { ...item, waiting: { id: 'request-9', type: 'question' as const, reason: 'Ship it?', since: NOW } } : item));
+  expect(await field.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd])).toEqual([2, 2]);
+  // Left alone when the other request is answered elsewhere, it moves back and still keeps both, a selection included.
+  await field.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(1, 3));
+  data.jobs = data.jobs.filter((item) => item.id !== 'cx-newer');
   await request.post('/__push', { data: { type: 'state', data } });
-  const right = page.locator('article[data-job="cx-newer"]').getByRole('textbox', { name: 'Your answer' });
-  await right.fill('Soon');
-  data.jobs = data.jobs.filter((item) => item.id !== 'cx-question');
-  await request.post('/__push', { data: { type: 'state', data } });
-  await expect(page.locator('article[data-job="cx-question"]')).toHaveCount(0);
-  await expect(right).toBeFocused();
-  await expect(right).toHaveValue('Soon');
+  await expect(page.locator('article[data-job="cx-newer"]')).toHaveCount(0);
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd])).toEqual([1, 3]);
 });
 
 test('a failed answer retains its text and unlocks retry', async ({ page }) => {
@@ -2182,8 +2180,7 @@ test('History and Activity pair their cards on a wide page, each column stacked 
   await request.post('/__push', { data: { type: 'state', data } });
   const pages = page.getByRole('navigation', { name: 'Pages' }).filter({ visible: true });
   await pages.getByRole('button', { name: 'History' }).click();
-  // Both columns stay mounted; an empty one is hidden, so the columns shown are the ones with cards.
-  const columns = page.locator('.columns > .column:not(:empty)');
+  const columns = page.locator('.columns > .column');
   const keys = (column: Locator) => column.locator('.mission').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.key));
   await expect(columns).toHaveCount(2);
   expect(await keys(columns.nth(0))).toEqual(['ended-a', 'ended-c']);

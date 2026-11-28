@@ -49,9 +49,9 @@ const PAIR_WIDTH = 1040;
 /**
  * A page's cards in two columns on a wide page, each stacked on its own, so a card that grows moves only the cards
  * below it in its own column. Cards alternate left and right in order and keep their column, as in the app's
- * masonry. A lone card keeps the full width. `side` overrides which column the card at an index takes.
+ * masonry. A lone card keeps the full width.
  */
-export function Columns({ children, side }: { children: ReactNode; side?: (index: number) => number }) {
+export function Columns({ children }: { children: ReactNode }) {
   const cards = Children.toArray(children);
   const root = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
@@ -70,10 +70,8 @@ export function Columns({ children, side }: { children: ReactNode; side?: (index
     const frame = requestAnimationFrame(() => { entered.current = true; });
     return () => cancelAnimationFrame(frame);
   }, []);
-  // Both columns' wrappers stay mounted in every layout, so only the cards that change column mount again. A lone card
-  // on a wide page stays in its own column, which takes the full width once the other is empty (`.column:empty`).
-  const sideOf = side ?? ((index: number) => index % 2);
-  const columns = wide ? [0, 1].map((column) => cards.filter((_, index) => sideOf(index) === column)) : [cards, []];
+  // A column's wrapper stays mounted in both layouts, so only the cards that change column mount again.
+  const columns = wide && cards.length > 1 ? [0, 1].map((side) => cards.filter((_, index) => index % 2 === side)) : [cards];
   return (
     <div className="columns" ref={root}>
       {columns.map((column, index) => (

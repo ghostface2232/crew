@@ -1112,7 +1112,6 @@ dialog.icon-picker {
 /* Activity and History: one column of cards, or two side by side on a wide page (Columns in Overview.tsx). */
 .columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--card-gap); align-items: start; }
 .column { display: grid; gap: var(--card-gap); min-width: 0; align-content: start; }
-.column:empty { display: none; }
 .placed { display: contents; }
 .placed[data-still] > .card { animation: none; }
 /* Ghost overlay for exiting cards over the stage (flip.ts); suppresses CSS animations that would replay on reparenting. */

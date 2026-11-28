@@ -126,14 +126,6 @@ export function Answer({ job }: { job: BoardJob }) {
   );
 }
 
-/**
- * The column each request's card took when it arrived on a wide page: the one with fewer of the cards shown then.
- * Moving column would mount a card again, losing the focus and caret of an answer being typed when a request above it
- * comes or goes. Kept outside the component, so a render that is thrown away cannot lose it; an entry is only read
- * while its request is shown, so a stale one does no harm.
- */
-const columns = new Map<string, number>();
-
 /** A request card's head, laid out as a mission card's: the agent's mark, the title, and a meta line. */
 function NeedHead({ agent, title, meta, open, children }: { agent: string; title: string; meta: ReactNode[]; open: () => void; children?: ReactNode }) {
   return (
@@ -179,13 +171,6 @@ export function NeedsYou({
     ...jobs.map((job) => ({ job, since: job.waiting?.since ?? job.activeAt })),
     ...sessions.map((session) => ({ session, since: session.waitingSince ?? session.activeAt })),
   ].sort((a, b) => b.since - a.since);
-  const ids = requests.map((item) => ('job' in item ? `job:${item.job.id}` : `session:${item.session.id}`));
-  for (const id of ids) {
-    if (columns.has(id)) continue;
-    const left = ids.filter((other) => columns.get(other) === 0).length;
-    const right = ids.filter((other) => columns.get(other) === 1).length;
-    columns.set(id, left <= right ? 0 : 1);
-  }
   return (
     <>
       {pending === 0 ? (
@@ -195,7 +180,7 @@ export function NeedsYou({
       )}
       {requests.length > 0 && (
         // Laid out as the overview's missions, so each card keeps its own height.
-        <Columns side={(index) => columns.get(ids[index])!}>
+        <Columns>
           {requests.map((item, index) => {
             if ('job' in item) {
               const { job } = item;

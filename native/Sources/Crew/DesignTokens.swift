@@ -136,7 +136,10 @@ enum WorkspaceStyle {
     static let elapsedColumn: CGFloat = 28
     /// The least room between a row's text and what follows it.
     static let rowSpacer = Space.m
-    static let summaryBarHeight: CGFloat = 5
+    static let summaryBarHeight: CGFloat = 6
+    /// Between the glass segments of the summary bar and a mission's track. At 4 points a segment's tint still
+    /// showed on the tip of the next one.
+    static let barGap = Space.s
     static let usageBarHeight: CGFloat = 3
     /// Message editors grow with their text between these heights.
     static let editorHeight: ClosedRange<CGFloat> = 80...180

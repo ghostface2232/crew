@@ -20,7 +20,7 @@ One scale for gaps (`spacing:`) and padding. Values between two steps are rounde
 | --- | --- | --- |
 | `xxs` | 2 | A name over its role |
 | `xs` | 4 | A title over its meta line; rows in a list (`rowGap`) |
-| `s` | 6 | Items in a chip line or meta line |
+| `s` | 6 | Items in a chip line or meta line; a summary label's symbol beside its words; the segments of a glass bar (`barGap`) |
 | `m` | 8 | Items in a row; gap between a row's mark and title; the window inset |
 | `ml` | 10 | A mark or icon beside its text; vertical padding of the attention banner and a debate point |
 | `l` | 12 | Controls in a group; a list row's top and bottom padding; gray inset padding |
@@ -58,7 +58,8 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `factLabelWidth` | 72 | A fact's label column in the detail panel; `factColumnGap` (16) and `factRowGap` (8) space its grid |
 | `elapsedColumn` | 28 | The elapsed time at a row's end, so short and long times line up |
 | `rowSpacer` | 8 | The least room between a row's text and what follows it |
-| `summaryBarHeight` | 5 | The summary bar |
+| `summaryBarHeight` | 6 | The summary bar and a mission track's segments |
+| `barGap` | 6 | Between the glass segments of the summary bar and a mission's track. At 4 points a segment's tint still showed on the tip of the next |
 | `usageBarHeight` | 3 | An agent's usage bar |
 | `editorHeight` | 80–180 | A message editor grows within this range; a question's answer row (`otherAnswerLines`) expands up to 4 lines |
 | `liveDiffHeight` | 360 | A running turn's diff scrolls within this height in the job details |
@@ -122,7 +123,7 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | Token | Size / weight | Family | Use |
 | --- | --- | --- | --- |
 | `pageTitle` | 38 semibold | Rounded | The page heading |
-| `number` | 40 regular | Rounded | Summary counts |
+| `number` | 40 regular | Rounded | Summary counts, in proportional digits: a count changes too seldom to need a fixed width |
 | `section` | 21 semibold | Display | Page section titles, such as Agents |
 | `title` | 19 semibold | Rounded | Card, mission and detail titles |
 | `emptyTitle` | 18 regular | Rounded | Empty states |
@@ -173,7 +174,7 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 These views keep their own geometry next to their code, built from the tokens above.
 
 **Mission track (`MissionTrack`).** A mission's stops are drawn as a segmented bar, like the summary bar.
-- Each stop is a `bar` (6-point) Liquid Glass capsule. Segments share the card's width equally with `Space.xs` (4 points) between them, and the track runs from the card's leading line to its trailing line (`rowTitleInset`).
+- Each stop is a `bar` (6-point) Liquid Glass capsule. Segments share the card's width equally with `barGap` (6 points) between them, and the track runs from the card's leading line to its trailing line (`rowTitleInset`).
 - Each stop's name sits `Space.m` under its segment's leading edge on one line, truncated to the segment's width.
 - On an active mission, the stop in progress is tinted with `Palette.accent`, and its name is `captionStrong` in primary. Other names are `caption` in secondary, except the stop where a mission ended without passing it, which keeps `captionStrong`.
 - Passed stops, and the stop where a mission ended, take the passed color: 50% primary while the mission is active, 70% secondary once it is done, and 40% secondary once it is abandoned.
@@ -188,7 +189,7 @@ These views keep their own geometry next to their code, built from the tokens ab
 - A row that a click would open takes the same shape filled with `Palette.hover` while the pointer is over it. A question's choices do this only while they can be answered; a lead session's choices, which are answered in its own app, never do.
 - The headline of a request above its choices starts on the same leading line as their marks.
 
-**Summary bar (`WorkspaceSummary`).** The bar is `summaryBarHeight` (5 points) tall and made only of its colored parts, 4 points (`Space.xs`) apart. The bare `quaternary` track shows only when every count is zero.
+**Summary bar (`WorkspaceSummary`).** The bar is `summaryBarHeight` (6 points) tall and made only of its colored parts, `barGap` (6 points) apart. Each part is a Liquid Glass capsule of its own, tinted with its count's color, as a mission track's segments are. The bare track, glass tinted with `MissionTrack.upcoming`, shows only when every count is zero. Above the bar, each label's symbol sits `Space.s` before its words, and In progress takes the status symbol running work has everywhere else.
 
 **Detail sections (`detailSection`, `DetailItem`).** A section is a `subheadline` title over a gray inset.
 - The inset holds items `Space.l` apart.
@@ -277,4 +278,4 @@ A mission's header ellipsis menu offers Mark Done, Stop Tracking and the preset 
 ## History
 
 - 2026-11-29: Light mode's surfaces were flipped. The page had been light gray (`#F4F4F6`) with white cards and gray rows (4% black) inside them, like an iOS grouped list; next to System Settings, whose panes are white with gray groups, the window read like an iPad app. The page is now white and cards are `#F6F6F7`, requiring `card` as a separate token from `surface` (the detail panel and fields stay white). Rows on a card dropped their fill in favor of hairlines: a darker fill (`#E4E4E4`, a System Settings button's gray) was too heavy across an entire list, and white rows were tried and passed over for lines. The selected row had been tinted with the accent at 9%, which looked like a pale chip on a gray card; it is now a neutral 6%. A row under the pointer takes half of that, since an unfilled row no longer looks clickable. Issue suggestions had been set into the page in the row fill, which is now the cards' own gray, so they are plain cards. The welcome sheet's pictures keep their white cards. Dark mode keeps its colors and uses the same lined rows.
-- 2026-11-29: The mission track's numbered markers and connecting line were replaced with a bar of glass segments and stop names under them, matching the summary bar. The numbers and checkmarks were removed with them; a stop's place in the bar shows which step it is.
+- 2026-11-29: The mission track's numbered markers and connecting line were replaced with a bar of glass segments and stop names under them, matching the summary bar. The numbers and checkmarks were removed with them; a stop's place in the bar shows which step it is. The summary bar took the same glass, and both bars' segments moved from 4 to 6 points apart, where one segment's tint no longer shows on the next.

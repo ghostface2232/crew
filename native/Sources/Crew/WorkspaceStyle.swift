@@ -47,9 +47,11 @@ struct WorkspaceSummary: View {
                     let metric = metrics[index]
                     // A count above zero colors its label too; an empty one fades back.
                     VStack(alignment: .leading, spacing: Space.m) {
-                        Label(metric.0, systemImage: metric.2).font(Typeface.chip).lineLimit(1)
+                        // Closer than a label sets its symbol, which left the pair reading as two things.
+                        HStack(spacing: Space.s) { Image(systemName: metric.2); Text(metric.0) }.font(Typeface.chip).lineLimit(1)
                             .foregroundStyle(metric.1 == 0 ? AnyShapeStyle(.tertiary) : AnyShapeStyle(metric.3))
-                        Text(metric.1.formatted()).font(Typeface.number).monospacedDigit()
+                        // Proportional digits: a count changes now and then, not fast enough to need a fixed width.
+                        Text(metric.1.formatted()).font(Typeface.number)
                             .foregroundStyle(metric.1 == 0 ? Color.secondary.opacity(0.4) : metric.3)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
@@ -57,18 +59,23 @@ struct WorkspaceSummary: View {
             }
             GeometryReader { geometry in
                 let total = max(1, metrics.reduce(0) { $0 + $1.1 })
-                let gaps = CGFloat(max(0, metrics.filter { $0.1 > 0 }.count - 1)) * Space.xs
-                HStack(spacing: Space.xs) {
-                    ForEach(metrics.indices, id: \.self) { index in
-                        if metrics[index].1 > 0 {
-                            Capsule().fill(metrics[index].3.opacity(index == 0 ? 1 : 0.65))
-                                .frame(width: max(0, (geometry.size.width - gaps) * Double(metrics[index].1) / Double(total)))
+                let gaps = CGFloat(max(0, metrics.filter { $0.1 > 0 }.count - 1)) * WorkspaceStyle.barGap
+                // Made of its colored parts alone, each glass of its own as a mission track's segments are; only an
+                // empty summary shows the bare track.
+                if metrics.allSatisfy({ $0.1 == 0 }) {
+                    Color.clear.glassEffect(.regular.tint(MissionTrack.upcoming), in: .capsule)
+                } else {
+                    HStack(spacing: WorkspaceStyle.barGap) {
+                        ForEach(metrics.indices, id: \.self) { index in
+                            if metrics[index].1 > 0 {
+                                Color.clear.frame(width: max(0, (geometry.size.width - gaps) * Double(metrics[index].1) / Double(total)))
+                                    .glassEffect(.regular.tint(metrics[index].3.opacity(index == 0 ? 1 : 0.65)), in: .capsule)
+                            }
                         }
                     }
                 }
             }
-            // Made of its colored parts alone; only an empty summary shows the bare track.
-            .frame(height: WorkspaceStyle.summaryBarHeight).background(metrics.allSatisfy { $0.1 == 0 } ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: Capsule())
+            .frame(height: WorkspaceStyle.summaryBarHeight)
             .accessibilityHidden(true)
         }.card()
     }
@@ -76,8 +83,8 @@ struct WorkspaceSummary: View {
 
 /// A mission's stops as a segmented bar, drawn like the summary bar: one glass segment a stop, its name under it.
 struct MissionTrack: View {
-    /// A little taller than the summary bar, so the glass has room to show its edge.
-    static let bar: CGFloat = 6
+    /// The summary bar's height, tall enough for the glass to show its edge.
+    static let bar = WorkspaceStyle.summaryBarHeight
     /// Stops not reached yet. Stronger in dark mode, where 0.12 measured about 1.4:1 against the card.
     static let upcoming = WorkspaceStyle.dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.12), dark: NSColor(calibratedWhite: 1, alpha: 0.22))
     let mission: Mission
@@ -93,7 +100,7 @@ struct MissionTrack: View {
         // Each segment is glass of its own. Inside one `GlassEffectContainer` a segment's tint ran into the end of
         // the next one, even with the container's spacing at zero.
         Group {
-            HStack(alignment: .top, spacing: Space.xs) {
+            HStack(alignment: .top, spacing: WorkspaceStyle.barGap) {
                 ForEach(Array(mission.stops.enumerated()), id: \.offset) { index, title in
                     let current = index == mission.step && mission.state == "active"
                     // The stop in progress, or the one an ended mission stopped on unpassed. A mission marked done

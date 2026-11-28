@@ -461,6 +461,45 @@ test('an answer being typed keeps its focus and caret when its card changes colu
   expect(await field.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd])).toEqual([1, 3]);
 });
 
+test('a question card answers from its rows and opens its details from anywhere else', async ({ page, request }) => {
+  await needsYou(page);
+  const card = page.locator('article[data-job="cx-question"]');
+  // A press on a control does not open the details; one on the card's text does, and its title button too.
+  await card.getByRole('textbox', { name: 'Your answer' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await card.locator('.headline').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Close details' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await card.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const calls = await (await request.get('/__requests')).json();
+  expect(calls.find((call: { route: string }) => call.route.endsWith('/reply')).body).toMatchObject({ decision: 'deny', request_id: 'request-1' });
+});
+
+test('cards hold their columns while a word is being composed, and a focused button keeps its focus when they move', async ({ page, request }) => {
+  await needsYou(page);
+  const yes = page.locator('article[data-job="cx-question"]').getByRole('button', { name: 'Yes', exact: true });
+  await yes.focus();
+  const data = fixture();
+  data.jobs.push(job({ id: 'cx-newer', title: 'Newer request', state: 'waiting', waiting: { id: 'request-9', type: 'approval', reason: 'Run tests', since: NOW } }));
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(page.locator('.column').nth(1).locator('article[data-job="cx-question"]')).toHaveCount(1);
+  await expect(yes).toBeFocused();
+
+  // A composition under way in the moved card's field keeps the cards where they are until it ends.
+  const field = page.locator('article[data-job="cx-question"]').getByRole('textbox', { name: 'Your answer' });
+  await field.focus();
+  await field.dispatchEvent('compositionstart');
+  data.jobs = data.jobs.filter((item) => item.id !== 'cx-newer');
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(page.locator('article[data-job="cx-newer"]')).toHaveCount(0);
+  await expect(page.locator('.column').nth(1).locator('article[data-job="cx-question"]')).toHaveCount(1);
+  await field.dispatchEvent('compositionend');
+  await expect(page.locator('.columns > .column')).toHaveCount(1);
+  await expect(field).toBeFocused();
+});
+
 test('a failed answer retains its text and unlocks retry', async ({ page }) => {
   await needsYou(page);
   await page.route('**/api/jobs/cx-question/reply', (route) =>

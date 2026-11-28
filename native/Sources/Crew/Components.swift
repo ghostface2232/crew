@@ -409,9 +409,22 @@ struct AnswerView: View {
         // The send button sits `Space.xs` in on every side, and the corner is its radius plus that, so the curves agree.
         let shape = RoundedRectangle(cornerRadius: IconButton.diameter / 2 + Space.xs)
         return HStack(alignment: .bottom, spacing: Space.s) {
-            TextField("", text: draft, prompt: Text("Something else"), axis: .vertical)
-                .textFieldStyle(.plain).font(Typeface.callout).lineLimit(1...WorkspaceStyle.otherAnswerLines)
-                .focused($answering).accessibilityLabel("Your answer")
+            // A text editor, so Return adds a line as in the app's other editors; a hidden copy of the text sets its
+            // height, one line at rest and up to `otherAnswerLines`.
+            Text(verbatim: draft.wrappedValue.isEmpty || draft.wrappedValue.hasSuffix("\n") ? draft.wrappedValue + " " : draft.wrappedValue)
+                .font(Typeface.callout).lineLimit(1...WorkspaceStyle.otherAnswerLines)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 5)
+                .hidden().accessibilityHidden(true)
+                .overlay(alignment: .topLeading) {
+                    TextEditor(text: draft).font(Typeface.callout).scrollContentBackground(.hidden)
+                        .focused($answering).accessibilityLabel("Your answer")
+                }
+                .overlay(alignment: .topLeading) {
+                    if draft.wrappedValue.isEmpty {
+                        Text("Something else").font(Typeface.callout).foregroundStyle(.tertiary)
+                            .padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 .padding(.vertical, Space.s)
             Button("Send Answer", systemImage: "arrow.up") {
                 Task { await store.answer(job, message: draft.wrappedValue) }
@@ -478,6 +491,8 @@ struct ChoiceList: View {
         }
         .padding(WorkspaceStyle.rowInsets).contentShape(.rect)
         .background(WorkspaceStyle.rowFill, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+        // Locked rows dim, as the app's other buttons do while disabled.
+        .opacity(choose != nil && disabled ? 0.45 : 1)
     }
 }
 
@@ -765,7 +780,7 @@ struct ClaudeAskView: View {
                         VStack(alignment: .leading, spacing: Space.m) {
                             // The first question is the headline above, so the others take its style.
                             if index > 0 {
-                                Text(question.question).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
+                                Text(withCode(question.question)).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             // Read here and answered in the agent's app, so the rows are not buttons.

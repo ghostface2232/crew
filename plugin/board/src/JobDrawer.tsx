@@ -959,7 +959,7 @@ export const SessionDrawer = memo(function SessionDrawer({ id, state, close }: {
       ) : (
         <>
           {session.state === 'waiting' && (
-            // Untinted, unlike a job's waiting card: the session is answered in its own app, not from this panel.
+            // The session is answered in its own app, not from this panel.
             <div className="answer">
               <p className="headline selectable">{session.waitingFor ? withCode(session.waitingFor) : t('{agent} needs your input.', { agent: NAMES[sessionAgent(session)] })}</p>
               <ClaudeAsk session={session} />

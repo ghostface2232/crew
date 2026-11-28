@@ -373,7 +373,7 @@ struct SessionDetailView: View {
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil { Text("Answer in \(agentName(session.agent)).").font(Typeface.callout).foregroundStyle(.secondary) }
             }
-            // Untinted, unlike a job's waiting card: the session is answered in its own app, not from this panel.
+            // The session is answered in its own app, not from this panel.
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         Grid(alignment: .leading, horizontalSpacing: WorkspaceStyle.factColumnGap, verticalSpacing: WorkspaceStyle.factRowGap) {

@@ -735,7 +735,7 @@ struct NeedsYouView: View {
     private func jobTile(_ job: Job) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // The head and the card's empty space open the details; the answer's controls keep their clicks.
-            requestHeader(agent: job.agent, title: job.title, project: job.projectPath, since: job.waiting?.since) { EmptyView() }
+            requestHeader(agent: job.agent, title: job.title, project: job.projectPath, since: job.waiting?.since, open: { store.toggleJob(job.id) }) { EmptyView() }
                 .contentShape(.rect).onTapGesture { store.toggleJob(job.id) }
             requestBody { AnswerView(store: store, job: job) }
         }
@@ -747,7 +747,7 @@ struct NeedsYouView: View {
     /// As on the web board: a lead session is answered in its own app, so its tile says so instead of offering a composer.
     private func sessionTile(_ session: ClaudeSession) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            requestHeader(agent: session.agent, title: session.title, project: session.projectPath, since: session.waitingSince) { OpenInAgentButton(session: session) }
+            requestHeader(agent: session.agent, title: session.title, project: session.projectPath, since: session.waitingSince, open: { store.toggleSession(session.id) }) { OpenInAgentButton(session: session) }
             requestBody {
                 Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
@@ -764,11 +764,13 @@ struct NeedsYouView: View {
     }
     /// A request tile's head, laid out as a mission card's: the agent's mark before the title and a meta line of who
     /// asks, from which project when every project is in view, and how long it has waited.
-    private func requestHeader(agent: String, title: String, project: String, since: Double? = nil, @ViewBuilder trailing: () -> some View) -> some View {
+    private func requestHeader(agent: String, title: String, project: String, since: Double? = nil, open: @escaping () -> Void, @ViewBuilder trailing: () -> some View) -> some View {
         HStack(alignment: .center, spacing: Space.m) {
             AgentMark(agent: agent, size: MarkSize.list).padding(.leading, WorkspaceStyle.rowTitleInset)
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(Typeface.title).fadeTruncated().help(title)
+                // A button, so the details open from the keyboard too, as the board's title does; it reads as the title.
+                Button(action: open) { Text(title).font(Typeface.title).foregroundStyle(.primary).fadeTruncated() }
+                    .buttonStyle(.plain).help(title).accessibilityHint("Show Details")
                 HStack(spacing: 0) {
                     Text(agentName(agent))
                     if store.project.isEmpty { Text(" · " + projectName(project, among: store.projects)) }

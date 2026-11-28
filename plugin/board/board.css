@@ -1428,22 +1428,24 @@ button.need-title, button.need-title:not(:disabled):hover { display: block; min-
 /* A question's choices, numbered, as rows drawn like a mission's session rows (`.job-row`): a job's rows are buttons that
    answer it; a session's only show what it asks, since it is answered in the agent's own app. As in the app. */
 .choices { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; counter-reset: choice; }
-.choices > li:not(.choice-other) { counter-increment: choice; }
-li.choice { display: flex; align-items: center; animation: none; }
+.choices > li { counter-increment: choice; }
+li.choice { display: flex; align-items: center; }
+/* No rise of their own: a card that changes column shows in place, rows included. */
+.choice { font-size: 13px; overflow-wrap: anywhere; animation: none; }
 /* A session's rows are read, not clicked, so they do not lift. */
-@media (hover: hover) { li.choice:hover { background: var(--row); box-shadow: none; } }
-.choice { font-size: 13px; overflow-wrap: anywhere; }
-/* The number in the rows' icon column, where a session row has its agent's mark. */
-.choice::before { content: counter(choice); flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; corner-shape: round; background: var(--tertiary); color: var(--surface); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The last row takes an answer of one's own: the board's own composer as a pill, one line at rest and growing with the
-   answer to four before it scrolls. Its send button sits 4px in on every side, and the corner is the button's radius
-   plus that, so the two curves agree. */
-.choice-other { display: flex; padding-top: 4px; cursor: text; }
+@media (hover: hover) { li.job-row.choice:hover { background: var(--row); box-shadow: none; } }
+/* The number in the rows' icon column, where a session row has its agent's mark. The list already numbers its items
+   for assistive technology, so the drawn number has no text of its own. */
+.choice::before { content: counter(choice) / ""; flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; corner-shape: round; background: var(--tertiary); color: var(--surface); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A field for an answer of one's own: the board's own composer as a pill, one line at rest and growing with the answer
+   to four before it scrolls. Its send button sits 4px in on every side, and the corner is the button's radius plus
+   that, so the two curves agree. */
+.choice-other { display: flex; margin-top: -6px; cursor: text; }
 .choice-other .composer { flex: 1; min-width: 0; border-radius: 17px; corner-shape: round; }
 .choice-other .composer textarea { min-height: 34px; max-height: calc(4lh + 16px); padding: 8px 38px 8px 14px; resize: none; font-size: 13px; }
-.choice-other .composer > button { right: 4px; bottom: 4px; cursor: default; }
+.choice-other .composer > button { right: 4px; bottom: 4px; }
 /* Empty, the status adds no row, and so no gap; it stays in place to announce what comes. */
-.answer > .action-message:empty { display: contents; }
+.answer > .action-message:empty { margin-top: -14px; }
 .ask-input { margin: 0; max-height: 180px; overflow: auto; padding: 8px 10px; border-radius: var(--row-radius); background: var(--fill); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* AnswerView */

@@ -336,6 +336,7 @@ export class ClaudeSessions {
     }
     if (s.state !== 'waiting') {
       delete s.waitingId;
+      delete s.waitingSince;
       delete s.ask;
     }
     this.hooks.onSession(s);
@@ -345,7 +346,8 @@ export class ClaudeSessions {
   private wait(s: ClaudeSession, from: string, ask: ClaudeAsk | undefined, fallback: string): void {
     // A question reads better than the prompt's "needs your permission to use AskUserQuestion".
     const message = ask?.questions ? oneLine(ask.questions[0].question) : oneLine(fallback);
-    if (s.state !== 'waiting' || s.waitingFor !== message || !s.waitingId) {
+    // Another caller (a sub-agent, or the main loop) asking in the same words is a wait of its own.
+    if (s.state !== 'waiting' || s.waitingFor !== message || !s.waitingId || this.waitingFrom.get(s.id) !== from) {
       s.waitingId = randomUUID();
       s.waitingSince = Date.now();
     }
@@ -473,6 +475,7 @@ export class ClaudeSessions {
     s.state = 'working';
     s.waitingFor = null;
     delete s.waitingId;
+    delete s.waitingSince;
     delete s.ask;
   }
 

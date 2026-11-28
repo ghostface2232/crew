@@ -49,7 +49,7 @@ export function ClaudeAsk({ session }: { session: ClaudeSession }) {
         {ask.questions.map((question, index) => (
           <div className="ask" key={index}>
             {/* The first question is the card's headline. */}
-            {index > 0 && <p className="headline selectable">{question.question}</p>}
+            {index > 0 && <p className="headline selectable">{withCode(question.question)}</p>}
             {question.options.length > 0 && (
               <ol className="choices" aria-label={question.multiSelect ? t('Choices, any number') : t('Choices')}>
                 {question.options.map((option, n) => <li className="job-row choice selectable" key={n}>{option}</li>)}
@@ -94,24 +94,27 @@ export function Answer({ job }: { job: BoardJob }) {
       <p className="headline selectable">{waiting.type === 'question' ? withCode(waiting.reason) : waiting.reason}</p>
       {waiting.type === 'question' ? (
         <>
-          {/* Numbered choices, then a row for an answer of one's own, as Claude's question card. */}
-          <ol className="choices">
+          {/* Numbered choices, then a field for an answer of one's own, as Claude's question card. */}
+          <ol className="choices" aria-label={t('Choices')}>
             <li><button className="job-row choice" aria-label={t('Yes')} disabled={locked} onClick={() => decide('approve')}>{t('Yes')}</button></li>
             <li><button className="job-row choice" aria-label={t('No')} disabled={locked} onClick={() => decide('deny')}>{t('No')}</button></li>
-            {/* The last row takes an answer of one's own in a one-line composer. */}
-            <li className="choice-other" onClick={(event) => (event.currentTarget.querySelector('textarea') as HTMLTextAreaElement | null)?.focus()}>
-              <Composer
-                label={t('Your answer')}
-                placeholder={t('Something else')}
-                actionKey={key}
-                once
-                disabled={!live}
-                draft={draft}
-                setDraft={setDraft}
-                onSend={(message) => reply({ message })}
-              />
-            </li>
           </ol>
+          {/* The whole row is the field: a press around it puts the caret in, and the send button keeps its own. */}
+          <div className="choice-other" onClick={(event) => {
+            if ((event.target as Element).closest('button, textarea')) return;
+            event.currentTarget.querySelector('textarea')?.focus();
+          }}>
+            <Composer
+              label={t('Your answer')}
+              placeholder={t('Something else')}
+              actionKey={key}
+              once
+              disabled={!live}
+              draft={draft}
+              setDraft={setDraft}
+              onSend={(message) => reply({ message })}
+            />
+          </div>
           <ActionStatus actionKey={key} />
         </>
       ) : (
@@ -127,7 +130,7 @@ export function Answer({ job }: { job: BoardJob }) {
 }
 
 /** A request card's head, laid out as a mission card's: the agent's mark, the title, and a meta line. */
-function NeedHead({ agent, title, meta, open, children }: { agent: string; title: string; meta: ReactNode[]; open: () => void; children?: ReactNode }) {
+function NeedHead({ agent, title, project, meta, open, children }: { agent: string; title: string; project: string; meta: ReactNode[]; open: () => void; children?: ReactNode }) {
   return (
     <div className="need-head">
       <span className="mission-lead"><AgentMark agent={agent} size={20} /></span>
@@ -136,7 +139,7 @@ function NeedHead({ agent, title, meta, open, children }: { agent: string; title
         <button className="title need-title" data-opens-panel="" title={title} onClick={(event) => { event.stopPropagation(); open(); }}>
           {title}
         </button>
-        <p className="mission-meta">{meta.filter(Boolean).flatMap((part, index) => (index ? [' · ', part] : [part]))}</p>
+        <p className="mission-meta" title={project}>{meta.filter(Boolean).flatMap((part, index) => (index ? [' · ', part] : [part]))}</p>
       </div>
       {children}
     </div>
@@ -197,6 +200,7 @@ export function NeedsYou({
                   <NeedHead
                     agent={job.agent}
                     title={job.title}
+                    project={projectOf(job)}
                     meta={[NAMES[job.agent], projectName(projectOf(job)), job.waiting && <Elapsed key="age" start={job.waiting.since} />]}
                     open={() => openJob(job.id)}
                   />
@@ -219,6 +223,7 @@ export function NeedsYou({
                 <NeedHead
                   agent={agent}
                   title={session.title}
+                  project={projectOf(session)}
                   meta={[NAMES[agent], projectName(projectOf(session)), session.waitingSince && <Elapsed key="age" start={session.waitingSince} />]}
                   open={() => openSession(session.id)}
                 >

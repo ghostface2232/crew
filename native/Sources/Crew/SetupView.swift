@@ -76,15 +76,20 @@ struct SetupCard: View {
     }
 }
 
-/// Shows the `backticked` names in a setup item as code. Only backticks count: details carry paths and command output,
-/// which Markdown would reshape.
+/// Shows `backticked` spans as code. Only a matched, non-empty pair on one line counts, so a lone backtick, or one whose
+/// pair a truncated prompt cut off, stays as text. Only backticks count: details carry paths and command output, which
+/// Markdown would reshape.
 func withCode(_ text: String) -> AttributedString {
     var result = AttributedString()
-    for (index, part) in text.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
-        var run = AttributedString(String(part))
-        if index % 2 == 1 { run.inlinePresentationIntent = .code }
-        result += run
+    var rest = text[...]
+    while let match = rest.firstMatch(of: /`([^`\n]+)`/) {
+        result += AttributedString(String(rest[..<match.range.lowerBound]))
+        var code = AttributedString(String(match.1))
+        code.inlinePresentationIntent = .code
+        result += code
+        rest = rest[match.range.upperBound...]
     }
+    result += AttributedString(String(rest))
     return result
 }
 

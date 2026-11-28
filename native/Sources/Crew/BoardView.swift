@@ -858,7 +858,7 @@ struct ProjectSidebar: View {
             get: { store.project },
             set: { path in store.project = path ?? "" }
         )) {
-            Label("All projects", systemImage: "square.stack").tag("")
+            Label("All Projects", systemImage: "square.stack").tag("")
             ForEach(projects, id: \.self) { path in
                 let name = projectName(path, among: projects)
                 let menu = RowMenu(items: [

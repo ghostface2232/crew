@@ -133,10 +133,10 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | `subheadline` | 14 semibold | Text | Detail section titles |
 | `bodyStrong` | 14 medium | Text | Row titles, report headings, a detail item's title, a model's name in Model Scores |
 | `body` | 14 regular | Text | What the user types: message editors, the New Job sheet's fields; a question's answer row and its choices take `callout` |
-| `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, the attention banner, a mission stop's name above its jobs and the Wrap-up label, a size under the row titles they head |
+| `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, the attention banner |
 | `callout` | 13 regular | Text | Text in the detail panel: facts, reports, debate messages and points, notes |
 | `captionStrong` | 12 semibold | Text | The current mission step's name on the track; other step names use `caption` |
-| `chip` | 12 medium | Text | Status chips, the summary's labels |
+| `chip` | 12 medium | Text | Status chips, the summary's labels, a mission stop's name above its jobs and the Wrap-up label |
 | `caption` | 12 regular | Text | Meta lines, usage, times, a model's counts and summary; `captionSize` exposes its size for layout |
 | `micro` | 11 semibold | Text | Chevrons that go somewhere: rows and the attention banner |
 | `code` | 13 regular | Mono | Diff stats, file paths, code blocks |

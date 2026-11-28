@@ -74,97 +74,53 @@ struct WorkspaceSummary: View {
     }
 }
 
+/// A mission's stops as a segmented bar, drawn like the summary bar: one glass segment a stop, its name under it.
 struct MissionTrack: View {
-    static let marker: CGFloat = 24
-    /// Thick enough to read as a track rather than a hairline.
-    static let line: CGFloat = 2
-    /// Steps not reached yet: their outline and the track leading to them share one weight and color.
-    /// Stronger in dark mode, where 0.12 measured about 1.4:1 against the card.
+    /// A little taller than the summary bar, so the glass has room to show its edge.
+    static let bar: CGFloat = 6
+    /// Stops not reached yet. Stronger in dark mode, where 0.12 measured about 1.4:1 against the card.
     static let upcoming = WorkspaceStyle.dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.12), dark: NSColor(calibratedWhite: 1, alpha: 0.22))
-    /// The least room from the edge to the first and last markers' centers, which puts an end marker's edge on the
-    /// card's leading or trailing line when its name is short enough to fit under it.
-    static let inset = WorkspaceStyle.rowTitleInset + marker / 2
-    /// A step name's width in `Typeface.captionStrong`, the wider of the two fonts it takes.
-    private static func labelWidth(_ title: String) -> CGFloat {
-        ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: Typeface.captionSize, weight: .semibold)]).width)
-    }
-    /// One line of a step name in `Typeface.captionStrong`.
-    private static let labelHeight: CGFloat = {
-        let font = NSFont.systemFont(ofSize: Typeface.captionSize, weight: .semibold)
-        return ceil(font.ascender - font.descender + font.leading)
-    }()
     let mission: Mission
-    /// Passed steps: strongest while the mission runs, quieter once it is done, and quieter still once abandoned.
+    /// Passed stops: strongest while the mission runs, quieter once it is done, and quieter still once abandoned.
     private var passedColor: Color {
         switch mission.state {
-        case "active": .primary
-        case "abandoned": Color.secondary.opacity(0.55)
-        default: .secondary
+        case "active": Color.primary.opacity(0.5)
+        case "abandoned": Color.secondary.opacity(0.4)
+        default: Color.secondary.opacity(0.7)
         }
     }
     var body: some View {
-        let count = mission.stops.count
-        // Markers spread evenly between the insets; each name sits centered under its marker.
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            // Wide enough for the longer end name centered under its marker, so it stays inside the card. At most half
-            // an equal column, where an end name has as much room as any other and truncates like them.
-            let ends = [mission.stops.first, mission.stops.last].compactMap { $0 }.map(Self.labelWidth).max() ?? 0
-            let inset = count > 1 ? min(max(Self.inset, ceil(ends / 2)), width / CGFloat(count * 2)) : width / 2
-            // Never negative, however narrow the card or long the plan.
-            let span = count > 1 ? max(0, (width - inset * 2) / CGFloat(count - 1)) : 0
-            let center = { (index: Int) in inset + span * CGFloat(index) }
-            ZStack(alignment: .topLeading) {
-                ForEach(0..<max(0, count - 1), id: \.self) { index in
-                    Rectangle().fill(mission.passed(index) ? passedColor.opacity(0.6) : Self.upcoming)
-                        .frame(width: span, height: Self.line)
-                        .position(x: center(index) + span / 2, y: Self.marker / 2)
-                }
+        // One container for the row of segments, which keeps them apart: glass shapes closer than its spacing merge.
+        GlassEffectContainer(spacing: 0) {
+            HStack(alignment: .top, spacing: Space.xs) {
                 ForEach(Array(mission.stops.enumerated()), id: \.offset) { index, title in
-                    // The step in progress, or the one an ended mission stopped on unpassed. A mission marked done
+                    let current = index == mission.step && mission.state == "active"
+                    // The stop in progress, or the one an ended mission stopped on unpassed. A mission marked done
                     // can keep its step on an earlier stop, and that stop is passed like the rest.
                     let emphasized = index == mission.step && (mission.state == "active" || !mission.passed(index))
-                    marker(index).position(x: center(index), y: Self.marker / 2)
-                    Text(title).font(emphasized ? Typeface.captionStrong : Typeface.caption)
-                        .foregroundStyle(index == mission.step && mission.state == "active" ? .primary : .secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: max(0, min(count > 1 ? span - Space.m : width, index == 0 || index == count - 1 ? inset * 2 : width)))
-                        // A name the lead gave can be longer than its column.
-                        .help(title)
-                        .position(x: center(index), y: Self.marker + Space.m + Self.labelHeight / 2)
+                    VStack(alignment: .leading, spacing: Space.m) {
+                        Color.clear.frame(height: Self.bar).glassEffect(.regular.tint(tint(index)), in: .capsule)
+                        Text(title).font(emphasized ? Typeface.captionStrong : Typeface.caption)
+                            .foregroundStyle(current ? .primary : .secondary)
+                            .lineLimit(1)
+                            // A name the lead gave can be longer than its segment.
+                            .help(title)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
-        .frame(height: Self.marker + Space.m + Self.labelHeight)
+        // On the card's leading and trailing lines, as its titles and rows are.
+        .padding(.horizontal, WorkspaceStyle.rowTitleInset)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(mission.state == "done" ? String(localized: "Done, all \(mission.stops.count) steps passed") : String(localized: "Step \(mission.step + 1) of \(mission.stops.count), \(mission.stops[mission.step])"))
     }
-    private func marker(_ index: Int) -> some View {
-        let current = index == mission.step
-        // The step a mission ended on without passing it is filled like the passed ones, not left blank.
-        let stopped = current && mission.state != "active" && !mission.passed(index)
-        // An abandoned mission outlines its passed and stopped steps instead of filling its stopped one: its lighter
-        // color would leave the surface-colored number on it nearly unreadable.
-        let outlined = mission.state == "abandoned"
-        let glyph = outlined ? passedColor : WorkspaceStyle.surface
-        return ZStack {
-            // The step in progress is accent-tinted glass, the passed ones clear glass: one material along the track.
-            if current && mission.state == "active" { Color.clear.glassEffect(.regular.tint(Palette.accent), in: .circle) }
-            Circle().fill(stopped && !outlined ? passedColor : .clear)
-            if mission.passed(index) {
-                // A passed step is a glass bead with the check in the passed color, rather than a solid disc that
-                // glares in dark mode and outweighs the step in progress.
-                if outlined { Circle().strokeBorder(passedColor, lineWidth: Self.line) } else { Color.clear.glassEffect(.regular.tint(passedColor.opacity(0.12)), in: .circle) }
-                Image(systemName: "checkmark").font(Symbol.badge).foregroundStyle(passedColor)
-            } else {
-                Circle().strokeBorder(stopped && outlined ? passedColor : current ? .clear : Self.upcoming, lineWidth: Self.line)
-                Text(String(index + 1)).font(Typeface.chip)
-                    .foregroundStyle(current && mission.state == "active" ? Color.white : stopped ? glyph : .secondary)
-            }
-        }
-        .frame(width: Self.marker, height: Self.marker)
-        // The track runs under the markers; an outlined one hides it behind the card's own color.
-        .background(WorkspaceStyle.card, in: Circle())
+    /// The stop in progress takes the accent. A passed stop, and the one an ended mission stopped on, take the passed
+    /// color; the rest wait in the track's own.
+    private func tint(_ index: Int) -> Color {
+        if index == mission.step && mission.state == "active" { return Palette.accent }
+        if mission.passed(index) || (index == mission.step && mission.state != "active") { return passedColor }
+        return Self.upcoming
     }
 }
 

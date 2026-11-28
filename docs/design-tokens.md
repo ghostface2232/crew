@@ -188,6 +188,7 @@ These views keep their own geometry next to their code, built from the tokens ab
 - The selected row is filled with `Palette.selection` at `rowRadius`, extending `rowBleed` past each side and tall enough to reach and hide the hairlines above and below it. Its contents do not move.
 - A row that a click would open takes the same shape filled with `Palette.hover` while the pointer is over it. A question's choices do this only while they can be answered; a lead session's choices, which are answered in its own app, never do.
 - The headline of a request above its choices starts on the same leading line as their marks.
+- Under a mission stop's name, the first row starts `Space.xs` lower than `rowGap` alone would put it, so the fill of a hovered or selected row stays clear of the name.
 
 **Summary bar (`WorkspaceSummary`).** The bar is `summaryBarHeight` (6 points) tall and made only of its colored parts, `barGap` (6 points) apart. Each part is a Liquid Glass capsule of its own, tinted with its count's color, as a mission track's segments are. The bare track, glass tinted with `MissionTrack.upcoming`, shows only when every count is zero. Above the bar, each label's symbol sits `Space.s` before its words, and In progress takes the status symbol running work has everywhere else.
 

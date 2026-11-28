@@ -487,8 +487,10 @@ struct MissionPanel: View {
                                 let lead = index == mission.step ? leadRow : nil
                                 let open = !foldsStages || store.isStageOpen(mission, index, jobs: mine, hasLead: lead != nil)
                                 // The first stage sits as far under the track as the track sits under the title.
+                                // Room under the name for the fill a hovered or selected first row draws past its edge.
                                 stageLabel(index, count: mine.count, open: open)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.top, index == shown.first ? 0 : Space.m)
+                                    .padding(.bottom, open ? Space.xs : 0)
                                 if open {
                                     if let lead {
                                         SessionRow(session: lead, selected: store.selectedSession == lead.id, first: true, store: store) { store.toggleSession(lead.id) }.transition(.card)

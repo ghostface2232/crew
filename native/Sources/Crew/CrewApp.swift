@@ -65,7 +65,7 @@ struct CrewApp: App {
         }
         // The menu bar reads live state in its own views so the App body is not re-evaluated on every update.
         MenuBarExtra {
-            MenuBarMenu(store: delegate.store, show: { delegate.show(job: $0) }, showSession: { delegate.show(session: $0) }, openSettings: delegate.openSettings)
+            MenuBarMenu(store: delegate.store, show: { delegate.show(job: $0) }, openSettings: delegate.openSettings)
                 .environment(delegate.updater)
         } label: {
             MenuBarLabel(store: delegate.store) { delegate.openMainWindow = $0 }
@@ -76,12 +76,12 @@ struct CrewApp: App {
 private struct MenuBarMenu: View {
     let store: CrewStore
     let show: (String?) -> Void
-    let showSession: (String) -> Void
     let openSettings: () -> Void
     @Environment(AppUpdater.self) private var updater
     var body: some View {
-        let waiting = Array(store.state.waitingJobs.prefix(5))
-        let sessions = Array(store.state.waitingSessions.prefix(5 - waiting.count))
+        let recent = Array(store.state.recentProjectPaths.prefix(5))
+        let paths = store.projects
+        let waiting = Dictionary(grouping: store.state.waitingJobs.map(\.projectPath) + store.state.waitingSessions.map(\.projectPath), by: { $0 }).mapValues(\.count)
         let pending = store.state.pendingCount
         Text(store.connected ? String(localized: "Crew is connected") : String(localized: "Crew is reconnecting"))
         Button("Open Crew") { show(nil) }
@@ -92,13 +92,16 @@ private struct MenuBarMenu: View {
                 store.selection = "needs"
             }
         }
-        if !waiting.isEmpty || !sessions.isEmpty {
+        if !recent.isEmpty {
             Divider()
-            ForEach(waiting) { job in
-                Button("\(agentName(job.agent)): \(job.title)") { show(job.id) }
-            }
-            ForEach(sessions) { session in
-                Button("\(agentName(session.agent)): \(session.title)") { showSession(session.id) }
+            // Choosing one scopes the window to it and keeps the page, as the sidebar does.
+            Section("Recent Projects") {
+                ForEach(recent, id: \.self) { path in
+                    Button { show(nil); store.project = path } label: {
+                        Label(projectName(path, among: paths), systemImage: ProjectIcons.symbol(store.state.projects?[path]?.icon))
+                    }
+                    .badge(waiting[path] ?? 0)
+                }
             }
         }
         Divider()
@@ -108,7 +111,7 @@ private struct MenuBarMenu: View {
             Button("Update to \(updater.latest ?? "")") { updater.onInstall() }
         }
         Divider()
-        Button("Quit Crew — jobs keep running") { NSApp.terminate(nil) }
+        Button("Quit Crew") { NSApp.terminate(nil) }
     }
 }
 

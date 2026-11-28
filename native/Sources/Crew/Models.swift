@@ -776,6 +776,14 @@ struct BoardState: Codable, Sendable, Equatable {
     var projectPaths: [String] {
         Array(Set(jobs.map(\.projectPath) + missions.map(\.root) + claude.map(\.projectPath))).filter { !$0.isEmpty }.sorted()
     }
+    /// Projects by their latest job, session, or mission activity, most recent first.
+    var recentProjectPaths: [String] {
+        var latest: [String: Double] = [:]
+        let seen = jobs.map { ($0.projectPath, $0.activeAt) } + claude.map { ($0.projectPath, $0.activeAt) }
+            + missions.map { ($0.root, $0.updatedAt) }
+        for (path, at) in seen where !path.isEmpty { latest[path] = latest[path].map { max($0, at) } ?? at }
+        return latest.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+    }
     var waitingJobs: [Job] { jobs.filter { $0.state == "waiting" }.sorted { ($0.waiting?.since ?? 0) < ($1.waiting?.since ?? 0) } }
     var waitingSessions: [ClaudeSession] { claude.filter { $0.state == "waiting" } }
     var pendingCount: Int { waitingJobs.count + waitingSessions.count }

@@ -357,7 +357,7 @@ export const ko: Record<string, string> = {
   'Question': '질문',
   'Quiet for {duration}': '{duration} 동안 활동 없음',
   'Quit': '종료',
-  'Quit Crew — jobs keep running': 'Crew 종료 — 작업은 계속 실행됨',
+  'Quit Crew': 'Crew 종료',
   'Rank {rank}': '{rank}위',
   'Read-only review': '읽기 전용 리뷰',
   'Ready': '준비됨',

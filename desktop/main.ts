@@ -349,7 +349,7 @@ function trayMenu(waiting = pending) {
         ? [{ label: t('Cancel the waiting update'), click: () => updater.failed() }]
         : []),
       { type: 'separator' },
-      { label: t('Quit Crew — jobs keep running'), click: () => app.quit() },
+      { label: t('Quit Crew'), click: () => app.quit() },
     ]),
   );
   window?.setOverlayIcon(pending ? badgeIcon() : null, pending ? `${pending} waiting` : '');

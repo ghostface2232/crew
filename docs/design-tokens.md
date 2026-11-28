@@ -83,6 +83,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `cardRadius` | 20 | Cards and the connection banner |
 | `panelRadius` | 18 | The floating detail panel: concentric with the window corner across `windowInset`, and equal to the toolbar capsules |
 | `fieldRadius` | 14 | Text fields and editors (`fieldSurface()`) |
+| `focusOutline` | 2 | The accent outline a plain text field takes while focused, in place of the system's focus ring |
 | `rowRadius` | 12 | Rows, gray insets and thumbnails inside a card; the attention banner |
 | capsule | — | Chips and pill buttons |
 | circle | — | Icon buttons and step markers |

@@ -208,7 +208,7 @@ private struct SurfaceTextField: ViewModifier {
         content.textFieldStyle(.plain).font(Typeface.body).focused($focused)
             .padding(.horizontal, Space.ml).padding(.vertical, Pill.insets.top)
             .fieldSurface()
-            .overlay { if focused { RoundedRectangle(cornerRadius: WorkspaceStyle.fieldRadius).strokeBorder(Palette.accent, lineWidth: 2) } }
+            .overlay { if focused { RoundedRectangle(cornerRadius: WorkspaceStyle.fieldRadius).strokeBorder(Palette.accent, lineWidth: WorkspaceStyle.focusOutline) } }
     }
 }
 
@@ -422,7 +422,7 @@ struct AnswerView: View {
         .background(WorkspaceStyle.surface, in: shape)
         .overlay(shape.strokeBorder(WorkspaceStyle.hairline))
         // A plain field draws no focus ring, so it takes the accent outline the app's other fields do.
-        .overlay { if answering { shape.strokeBorder(Palette.accent, lineWidth: 2) } }
+        .overlay { if answering { shape.strokeBorder(Palette.accent, lineWidth: WorkspaceStyle.focusOutline) } }
         .padding(.top, Space.xs)
         // The whole row is the field, rather than a place that opens the details.
         .contentShape(.rect).onTapGesture { answering = true }

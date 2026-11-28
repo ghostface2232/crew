@@ -151,6 +151,8 @@ enum WorkspaceStyle {
     /// Concentric with the window's corner across `windowInset`, and the same as the toolbar items' capsules.
     static let panelRadius: CGFloat = 18
     static let fieldRadius: CGFloat = 14
+    /// A plain field's focus outline in the accent, in place of the system's focus ring.
+    static let focusOutline: CGFloat = 2
     /// Rows, insets and thumbnails inside a card.
     static let rowRadius: CGFloat = 12
 }

@@ -485,12 +485,11 @@ struct ChoiceList: View {
         }
     }
     private func row(_ index: Int, _ option: String) -> some View {
-        HStack(spacing: Space.l) {
+        HStack(spacing: WorkspaceStyle.rowMarkGap) {
             ChoiceMark(number: index + 1)
             Text(option).font(Typeface.callout).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(WorkspaceStyle.rowInsets).contentShape(.rect)
-        .modifier(RowSeparator(shown: index > 0))
+        .listRow(first: index == 0)
         // Locked rows dim, as the app's other buttons do while disabled.
         .opacity(choose != nil && disabled ? 0.45 : 1)
     }
@@ -504,21 +503,34 @@ struct ElapsedText: View {
     var body: some View { Text(elapsed((end ?? store.now) - start)) }
 }
 
-/// A job as a row: the mark of the agent that ran it, its title and what it is doing. Under a mission stop the stop
-/// names the kind of work; elsewhere `showsKind` puts it in the detail line instead.
-/// TRIAL: the hairline between two rows on a card, drawn by the lower row in the gap above it.
-struct RowSeparator: ViewModifier {
-    var shown: Bool
+/// A row in a list, as a System Settings group draws one: no fill of its own, and a hairline between it and the row
+/// above, which the lower row draws in the gap so a row that comes or goes takes its line along.
+struct ListRow: ViewModifier {
+    var selected = false
+    var first: Bool
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
-            if shown {
-                Rectangle().fill(WorkspaceStyle.hairline).frame(height: 1).padding(.horizontal, Space.l)
-                    .offset(y: -(WorkspaceStyle.rowGap + 1) / 2).allowsHitTesting(false)
+        content.padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
+            .background {
+                // Past the row's edges, so selecting a row does not move its contents off the card's lines.
+                if selected {
+                    RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius).fill(Palette.selection).padding(.horizontal, -WorkspaceStyle.rowBleed)
+                }
             }
-        }
+            .overlay(alignment: .top) {
+                if !first && !selected {
+                    Rectangle().fill(WorkspaceStyle.hairline).frame(height: 1).padding(.horizontal, WorkspaceStyle.rowTitleInset)
+                        .offset(y: -(WorkspaceStyle.rowGap + 1) / 2).allowsHitTesting(false)
+                }
+            }
     }
 }
+extension View {
+    /// `first` leaves out the hairline above the row that starts a list.
+    func listRow(selected: Bool = false, first: Bool) -> some View { modifier(ListRow(selected: selected, first: first)) }
+}
 
+/// A job as a row: the mark of the agent that ran it, its title and what it is doing. Under a mission stop the stop
+/// names the kind of work; elsewhere `showsKind` puts it in the detail line instead.
 struct JobRow: View {
     let job: Job
     var selected = false
@@ -533,11 +545,13 @@ struct JobRow: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         Button(action: open) {
             HStack(spacing: Space.l) {
-                AgentMark(agent: job.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn).help(agentName(job.agent))
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(job.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
-                    if !detail.isEmpty {
-                        Text(detail).font(Typeface.caption).foregroundStyle(job.error == nil ? Color.secondary : Palette.danger.ink(scheme)).lineLimit(1)
+                HStack(spacing: WorkspaceStyle.rowMarkGap) {
+                    AgentMark(agent: job.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn).help(agentName(job.agent))
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(job.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
+                        if !detail.isEmpty {
+                            Text(detail).font(Typeface.caption).foregroundStyle(job.error == nil ? Color.secondary : Palette.danger.ink(scheme)).lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength: WorkspaceStyle.rowSpacer)
@@ -546,10 +560,8 @@ struct JobRow: View {
                 StatusIcon(state: job.stalled ? "stalled" : job.state, title: job.status)
                 Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
             }
-            .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
             // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
-            .background(selected ? Palette.selection : .clear, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
-            .modifier(RowSeparator(shown: !first))
+            .listRow(selected: selected, first: first)
         }.buttonStyle(WorkspacePressStyle())
         .accessibilityElement(children: .combine)
         // The mark is decorative to VoiceOver, so the agent it shows is read here.
@@ -571,13 +583,15 @@ struct SessionRow: View {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         Button(action: open) {
             HStack(spacing: Space.l) {
-                AgentMark(agent: session.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn)
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(session.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
-                    // A new status line swaps in over the old one rather than cutting to it.
-                    ZStack(alignment: .leading) {
-                        if !detail.isEmpty {
-                            Text(detail).font(Typeface.caption).foregroundStyle(.secondary).lineLimit(1).id(detail).transition(.wordSwap(anchor: .leading))
+                HStack(spacing: WorkspaceStyle.rowMarkGap) {
+                    AgentMark(agent: session.agent, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn)
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(session.title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(2)
+                        // A new status line swaps in over the old one rather than cutting to it.
+                        ZStack(alignment: .leading) {
+                            if !detail.isEmpty {
+                                Text(detail).font(Typeface.caption).foregroundStyle(.secondary).lineLimit(1).id(detail).transition(.wordSwap(anchor: .leading))
+                            }
                         }
                     }
                 }
@@ -588,10 +602,8 @@ struct SessionRow: View {
                 StatusIcon(state: session.stalled ? "stalled" : session.state, title: session.stalled ? String(localized: "May be stuck") : localizedCrewLabel(session.state.capitalized))
                 Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
             }
-            .padding(WorkspaceStyle.rowInsets).contentShape(Rectangle())
             // A request is marked by its status icon alone, as a failure is: a tinted row read as louder than either.
-            .background(selected ? Palette.selection : .clear, in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
-            .modifier(RowSeparator(shown: !first))
+            .listRow(selected: selected, first: first)
         }.buttonStyle(WorkspacePressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(agentName(session.agent))

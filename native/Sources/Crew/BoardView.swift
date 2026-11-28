@@ -401,9 +401,9 @@ private struct AgentCard: View {
                 Spacer(minLength: Space.m)
                 StatusLabel(state: activity.mark, title: activity.title, spins: activity.mark == "working")
             }
-            // The agent's work in a gray inset, apart from its name above and its account usage below; with
-            // nothing open, the inset is left out rather than saying so.
-            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).padding(.leading, WorkspaceStyle.rowTitleInset).frame(maxWidth: .infinity, alignment: .leading) }
+            // The agent's work on a line of its own, between its name above and its account usage below, whose
+            // leading edge it shares; with nothing open, the line is left out rather than saying so.
+            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
             if store.usage == nil || store.usage?.source == "none" { AgentUsageView(store: store, agent: agent) }
             // Cards in a row share a height; usage sits at the bottom, so one bar lines up with the last of two.
             if let usage = store.usage, usage.source != "none" {

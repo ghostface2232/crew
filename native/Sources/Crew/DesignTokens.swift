@@ -54,16 +54,18 @@ enum Space {
 
 enum WorkspaceStyle {
     // MARK: Surfaces
-    // Dark mode follows Apple's own apps (Fitness, Health): a near-black canvas and #1C1C1E cards, set in sRGB so
+    // Light mode follows macOS's own windows (System Settings): a white page with gray cards on it. Dark mode
+    // follows Apple's own apps (Fitness, Health): a near-black canvas and #1C1C1E cards. Both are set in sRGB so
     // they render as written; calibrated grays came out lighter on screen (0.16 drew as #363636).
     static let canvas = dynamic(light: .white,
                                 dark: NSColor(srgbRed: 11 / 255, green: 11 / 255, blue: 12 / 255, alpha: 1))
-    /// TRIAL: cards as gray wells on a white page in light mode; the same as `surface` in dark.
+    /// A card on the page: #F6F6F7 in light mode, `surface` in dark.
     static let card = dynamic(light: NSColor(srgbRed: 246 / 255, green: 246 / 255, blue: 247 / 255, alpha: 1),
                               dark: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1))
     static let inverse = Color(nsColor: .windowBackgroundColor)
+    /// What floats over the page or takes typing: the detail panel and fields.
     static let surface = dynamic(light: .white, dark: NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1))
-    /// Rows and insets inside a card.
+    /// Insets on a surface. The light tint leans as blue as `card`, so an inset on white lands on the card's gray.
     static let rowFill = dynamic(light: NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 55 / 255, alpha: 0.04), dark: NSColor(calibratedWhite: 1, alpha: 0.06))
     static let hairline = dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.08), dark: NSColor(calibratedWhite: 1, alpha: 0.08))
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
@@ -101,10 +103,16 @@ enum WorkspaceStyle {
         let upper = max(panelMinWidth, min(panelMaxWidth, page - panelPageRoom - windowInset))
         return max(0, min(fits, min(upper, max(panelMinWidth, wanted))))
     }
-    /// A row in a list: an icon, two lines and trailing status.
-    static let rowInsets = EdgeInsets(top: Space.l, leading: Space.l, bottom: Space.l, trailing: Space.l)
-    /// Between rows in a list.
+    /// A row in a list: an icon, two lines and trailing status. It has no fill, so its contents start and end on
+    /// the card's own lines (`rowTitleInset`).
+    static let rowInsets = EdgeInsets(top: Space.l, leading: rowTitleInset, bottom: Space.l, trailing: rowTitleInset)
+    /// Between rows in a list; the hairline that separates two rows runs through its middle.
     static let rowGap = Space.xs
+    /// A row's mark to its title, so the title starts where a mission's does after its lead's mark.
+    static let rowMarkGap = Space.m
+    /// A selected row's fill reaches this far past the row on each side, which leaves it `rowRadius` corners
+    /// concentric with the card's.
+    static let rowBleed = Space.m
     /// The gray inset that holds a section's contents.
     static let insetPadding = Space.l
     /// The column a row's leading icon or mark sits in, so titles line up.
@@ -112,7 +120,7 @@ enum WorkspaceStyle {
     /// Titles outside a card sit this far in from the cards' edge: a card's rounded corner pulls its edge in,
     /// so text flush with it looks outdented.
     static let titleInset = Space.s
-    /// The same correction inside a card, for text beside its gray rows and insets, whose smaller corners need less.
+    /// The same correction inside a card, whose contents share one leading line: titles, marks, rows and separators.
     static let rowTitleInset = Space.xs
     /// The toolbar's glass items sit this far in from the window's edges; floating panels keep the same margin.
     static let windowInset = Space.m

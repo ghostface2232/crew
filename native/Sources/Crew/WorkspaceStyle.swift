@@ -81,8 +81,9 @@ struct MissionTrack: View {
     /// Steps not reached yet: their outline and the track leading to them share one weight and color.
     /// Stronger in dark mode, where 0.12 measured about 1.4:1 against the card.
     static let upcoming = WorkspaceStyle.dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.12), dark: NSColor(calibratedWhite: 1, alpha: 0.22))
-    /// The least room from the edge to the first and last markers' centers.
-    static let inset = Space.x3l
+    /// The least room from the edge to the first and last markers' centers, which puts an end marker's edge on the
+    /// card's leading or trailing line when its name is short enough to fit under it.
+    static let inset = WorkspaceStyle.rowTitleInset + marker / 2
     /// A step name's width in `Typeface.captionStrong`, the wider of the two fonts it takes.
     private static func labelWidth(_ title: String) -> CGFloat {
         ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: Typeface.captionSize, weight: .semibold)]).width)

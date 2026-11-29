@@ -1343,9 +1343,9 @@ test('a project row\'s context menu changes its icon, and an unknown icon shows 
   await page.keyboard.press('Escape');
   await expect(picker).toHaveCount(0);
   await expect(crew).toBeFocused();
-  // The menu key on the focused row opens the same menu.
+  // The menu key on the focused row opens the same menu, at its first item.
   await page.keyboard.press('Shift+F10');
-  await expect(page.getByRole('menuitem', { name: 'Change Icon…' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Pin Project' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
 
@@ -1357,6 +1357,64 @@ test('a project row\'s context menu changes its icon, and an unknown icon shows 
   data.projects = { '/workspace/Crew': { icon: 'not.an.icon' } };
   await request.post('/__push', { data: { type: 'state', data } });
   await expect.poll(() => glyph(crew)).toBe(folder);
+});
+
+test('a project row\'s context menu pins it under a Pinned heading, in the order projects were pinned', async ({ page, request }) => {
+  const projects = page.getByRole('navigation', { name: 'Projects' });
+  const pinned = projects.getByRole('group', { name: 'Pinned' });
+  const rest = projects.getByRole('group', { name: 'Projects' });
+  const row = (name: string) => projects.getByRole('button', { name, exact: true });
+  // With nothing pinned the list has no headings.
+  await expect(projects.getByRole('group')).toHaveCount(0);
+  await expect(projects.getByRole('button')).toHaveText(['All projects', 'Crew', 'Other']);
+
+  await row('Other').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pin Project' }).click();
+  await lastBody(request, '/api/project-settings').toEqual({ project: '/workspace/Other', changes: { pinned: true } });
+  // A pinned project leaves the list below, so it is in one place.
+  await expect(pinned.getByRole('button')).toHaveText(['Other']);
+  await expect(rest.getByRole('button')).toHaveText(['Crew']);
+  await expect(projects.getByRole('button')).toHaveText(['All projects', 'Other', 'Crew']);
+  // The row keeps focus where it went, and Tab passes the headings to the next group's row.
+  await expect(row('Other')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(row('Crew')).toBeFocused();
+
+  // From the keyboard: the arrows move through the menu, and the row keeps focus as it changes group.
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Pin Project' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Change Icon…' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Pin Project' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await lastBody(request, '/api/project-settings').toEqual({ project: '/workspace/Crew', changes: { pinned: true } });
+  await expect(pinned.getByRole('button')).toHaveText(['Other', 'Crew']);
+  await expect(row('Crew')).toBeFocused();
+  // With every project pinned, the Projects heading goes.
+  await expect(rest).toHaveCount(0);
+
+  // Pinned projects follow the times the daemon reports, earliest first, whatever their names.
+  const data = fixture();
+  data.projects = { '/workspace/Crew': { pinned: 1000 }, '/workspace/Other': { pinned: 2000 } };
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(pinned.getByRole('button')).toHaveText(['Crew', 'Other']);
+  data.projects = { '/workspace/Crew': { pinned: 2000 }, '/workspace/Other': { pinned: 1000 } };
+  await request.post('/__push', { data: { type: 'state', data } });
+  await expect(pinned.getByRole('button')).toHaveText(['Other', 'Crew']);
+
+  // Unpinning returns a project to the list, and the last one takes both headings with it.
+  await row('Other').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Unpin Project' }).click();
+  await lastBody(request, '/api/project-settings').toEqual({ project: '/workspace/Other', changes: { pinned: false } });
+  await expect(pinned.getByRole('button')).toHaveText(['Crew']);
+  await expect(rest.getByRole('button')).toHaveText(['Other']);
+  await row('Crew').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Unpin Project' }).click();
+  await lastBody(request, '/api/project-settings').toEqual({ project: '/workspace/Crew', changes: { pinned: false } });
+  await expect(projects.getByRole('group')).toHaveCount(0);
+  await expect(projects.getByText('Pinned')).toHaveCount(0);
+  await expect(projects.getByRole('button')).toHaveText(['All projects', 'Crew', 'Other']);
 });
 
 test('a project keeps the page, and its pages show only its own work', async ({ page }) => {

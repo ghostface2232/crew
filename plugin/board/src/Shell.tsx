@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertBadgeRegular, FlagRegular, SpinnerIosRegular } from '@fluentui/react-icons';
@@ -21,10 +21,13 @@ export interface NavItem {
   dot?: string;
   /** Whether a right-click or the menu key opens the list's `onMenu` for this item. */
   menu?: boolean;
+  /** The heading the item is listed under, with the items next to it that name the same one; none leaves it on its own. */
+  group?: string;
 }
 /**
  * A list of sidebar items. A soft highlight glides to the item under the pointer while the others dim, and comes
- * to rest on nothing when the pointer leaves, as the reference menus behave.
+ * to rest on nothing when the pointer leaves, as the reference menus behave. Items that name a group sit under its
+ * heading, as the app's sidebar sections do; a list without groups is flat.
  */
 export const NavList = memo(function NavList({ label, items, current, onSelect, onHover, onMenu }: {
   label: string;
@@ -44,7 +47,62 @@ export const NavList = memo(function NavList({ label, items, current, onSelect, 
     if (!element) return;
     // The first item hovered fades in where it is; later ones are reached by sliding.
     setGlide((previous) => ({ top: element.offsetTop, height: element.offsetHeight, moving: previous !== null }));
-  }, [hovered, items.length]);
+    // Measured again whenever the items change: one that changes group moves the others without changing their number.
+  }, [hovered, items]);
+  // An item that changes group mounts again there; the one that had focus takes it back.
+  const moved = useRef<string | null>(null);
+  const keepFocus = useCallback((element: HTMLButtonElement | null) => {
+    if (!element) return;
+    const id = element.dataset.nav!;
+    if (moved.current === id) {
+      moved.current = null;
+      element.focus({ preventScroll: true });
+    }
+    return () => {
+      if (document.activeElement !== element) return;
+      moved.current = id;
+      // The item mounts again in the same commit; one that left for good leaves nothing behind.
+      queueMicrotask(() => { if (moved.current === id) moved.current = null; });
+    };
+  }, []);
+  const headingId = useId();
+  const groups: { heading?: string; items: NavItem[] }[] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last && last.heading === item.group) last.items.push(item);
+    else groups.push({ heading: item.group, items: [item] });
+  }
+  const row = (item: NavItem) => (
+    <button
+      key={item.id}
+      ref={keepFocus}
+      className="nav-item"
+      data-nav={item.id}
+      title={item.title}
+      // The dot's state is said apart from the name, so the item is still found by its name.
+      aria-description={item.dot === 'waiting' ? t('Needs you') : item.dot === 'working' ? t('Working') : undefined}
+      aria-current={current === item.id || undefined}
+      onPointerEnter={(event) => {
+        setHovered(item.id);
+        onHover?.(item.id, event.currentTarget);
+      }}
+      onClick={() => onSelect(item.id)}
+      onContextMenu={onMenu && item.menu ? (event) => {
+        event.preventDefault();
+        onMenu(item.id, event.currentTarget, { x: event.clientX, y: event.clientY });
+      } : undefined}
+      onKeyDown={onMenu && item.menu ? (event) => {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        onMenu(item.id, event.currentTarget);
+      } : undefined}
+    >
+      <Icon icon={item.icon} filled={current === item.id} />
+      <NavLabel label={item.label} current={current === item.id} />
+      {item.dot && <i className="nav-dot" data-state={item.dot} aria-hidden="true" />}
+      {item.count ? <span className="nav-count" aria-label={t('{count} waiting', { count: item.count })}>{item.count}</span> : null}
+    </button>
+  );
   return (
     <nav className="nav" aria-label={label}>
       <div
@@ -62,35 +120,11 @@ export const NavList = memo(function NavList({ label, items, current, onSelect, 
           data-moving={glide?.moving || undefined}
           style={glide ? ({ '--top': `${glide.top}px`, '--height': `${glide.height}px`, opacity: 1 } as CSSProperties) : undefined}
         />
-        {items.map((item) => (
-          <button
-            key={item.id}
-            className="nav-item"
-            data-nav={item.id}
-            title={item.title}
-            // The dot's state is said apart from the name, so the item is still found by its name.
-            aria-description={item.dot === 'waiting' ? t('Needs you') : item.dot === 'working' ? t('Working') : undefined}
-            aria-current={current === item.id || undefined}
-            onPointerEnter={(event) => {
-              setHovered(item.id);
-              onHover?.(item.id, event.currentTarget);
-            }}
-            onClick={() => onSelect(item.id)}
-            onContextMenu={onMenu && item.menu ? (event) => {
-              event.preventDefault();
-              onMenu(item.id, event.currentTarget, { x: event.clientX, y: event.clientY });
-            } : undefined}
-            onKeyDown={onMenu && item.menu ? (event) => {
-              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-              event.preventDefault();
-              onMenu(item.id, event.currentTarget);
-            } : undefined}
-          >
-            <Icon icon={item.icon} filled={current === item.id} />
-            <NavLabel label={item.label} current={current === item.id} />
-            {item.dot && <i className="nav-dot" data-state={item.dot} aria-hidden="true" />}
-            {item.count ? <span className="nav-count" aria-label={t('{count} waiting', { count: item.count })}>{item.count}</span> : null}
-          </button>
+        {groups.map((group, index) => group.heading === undefined ? group.items.map(row) : (
+          <div key={group.heading} className="nav-group" role="group" aria-labelledby={`${headingId}-${index}`}>
+            <span className="nav-heading" id={`${headingId}-${index}`}>{group.heading}</span>
+            {group.items.map(row)}
+          </div>
         ))}
       </div>
     </nav>

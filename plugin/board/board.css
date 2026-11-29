@@ -787,6 +787,11 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; }
 .brand-name { font: 600 17px/1 var(--text-face); letter-spacing: -0.01em; }
 .nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .nav-list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+/* Items under a heading, spaced as the list's own are. The group is not positioned, so the highlight still measures
+   its items from the list. */
+.nav-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+/* Starts at the items' icons. */
+.nav-heading { padding: 10px 10px 2px; color: var(--secondary); font-size: 11px; font-weight: 600; -webkit-user-select: none; user-select: none; }
 /* A soft highlight that glides to the item under the pointer. */
 .nav-glide {
   position: absolute;
@@ -838,6 +843,7 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; }
 @media (hover: hover) { .nav-item:hover { color: var(--label); } }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--tone); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 18%, transparent); }
 .nav-count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; corner-shape: round; background: var(--orange); color: var(--on-orange); font-size: 10.5px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-bead); animation: swap 360ms var(--ease-out); }
+.sidebar > .action-message { padding-inline: 10px; }
 .sidebar-foot { display: grid; gap: 6px; margin-top: auto; padding-top: 13px; border-top: 1px solid var(--hairline); }
 .sidebar-foot-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sidebar-foot-row > .sidebar-item { flex: 1; min-width: 0; }

@@ -66,6 +66,36 @@ try {
   await page.reload();
   await expect(page.getByText('Live', { exact: true })).toBeVisible({ timeout: 20_000 });
   daemonPid = (await getHealth()).pid;
+
+  // TEMP DIAGNOSTIC: what changes the top bar near the window-button check.
+  await page.evaluate(() => {
+    const t0 = performance.now();
+    const log = (window.__diag = []);
+    const at = () => Math.round(performance.now() - t0);
+    const push = (entry) => log.push({ t: at(), ...entry });
+    window.__mark = (mark) => push({ mark });
+    const bar = document.querySelector('.topbar-bar');
+    const wco = navigator.windowControlsOverlay;
+    const geo = () => { const r = wco.getTitlebarAreaRect(); return `${r.x},${r.width}x${r.height} visible=${wco.visible}`; };
+    push({ start: geo(), fold: bar.dataset.fold ?? '', barW: bar.clientWidth, vw: innerWidth });
+    new MutationObserver(() => push({ fold: bar.dataset.fold ?? '', barW: bar.clientWidth })).observe(bar, { attributes: true, attributeFilter: ['data-fold'] });
+    new ResizeObserver(() => push({ barResize: bar.clientWidth, vw: innerWidth, html: document.documentElement.clientWidth })).observe(bar);
+    wco.addEventListener('geometrychange', () => push({ geometry: geo() }));
+    document.addEventListener('visibilitychange', () => push({ visibility: document.visibilityState }));
+    addEventListener('resize', () => push({ resize: `${innerWidth}x${innerHeight}` }));
+    let was = false;
+    const tick = () => {
+      const job = document.querySelector('.topbar .new-job').getBoundingClientRect();
+      const r = wco.getTitlebarAreaRect();
+      const over = job.right > r.x + r.width;
+      if (over !== was) push({ covered: over, right: Math.round(job.right), barEnd: r.x + r.width, w: Math.round(job.width), fold: bar.dataset.fold ?? '', anims: document.querySelector('.topbar .new-job').getAnimations().length });
+      was = over;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const mark = (name) => page.evaluate((name) => window.__mark(name), name).catch(() => {});
+  const dump = async (why) => console.log(`DIAG ${why}\n` + (await page.evaluate(() => window.__diag.map((e) => JSON.stringify(e)).join('\n'))));
   expect(await page.evaluate(() => ({ require: typeof window.require, process: typeof window.process }))).toEqual({
     require: 'undefined',
     process: 'undefined',
@@ -77,7 +107,9 @@ try {
   const area = await application.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
   const placed = { x: area.x + 50, y: area.y + 60, width: Math.min(1100, area.width - 100), height: Math.min(760, area.height - 120) };
   console.log(`work area ${JSON.stringify(area)}, window ${JSON.stringify(placed)}`);
+  await mark('setBounds placed');
   await application.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), placed);
+  await mark('setBounds done');
   fs.mkdirSync('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/desktop-smoke.png' });
 
@@ -95,6 +127,7 @@ try {
   await expect.poll(() => page.evaluate(() => document.querySelector('main.page').scrollTop)).toBe(0);
 
   // Closing hides to the tray; a second launch exits and shows the first window.
+  await mark('hide');
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   expect(await visible(application)).toBe(false);
   expect((await getHealth()).pid).toBe(daemonPid);
@@ -102,17 +135,20 @@ try {
   const [exitCode] = await once(second, 'exit');
   expect(exitCode).toBe(0);
   await expect.poll(() => visible(application)).toBe(true);
+  await mark('shown');
   expect(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 
   // A cancelled quit keeps unsaved settings.
   const toggle = page.getByRole('button', { name: 'Show sidebar' });
   if (await toggle.isVisible()) await toggle.click();
+  await mark('open settings');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Instructions', exact: true }).click();
   const instructions = page.getByRole('textbox', { name: 'Shared instructions' });
   await expect(instructions).toBeEnabled();
   await instructions.fill('Keep this unsaved draft');
   await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await mark('quit attempt');
   await application.evaluate(({ app, dialog }) => {
     dialog.showMessageBoxSync = () => 1;
     app.quit();
@@ -120,6 +156,7 @@ try {
   await expect(instructions).toHaveValue('Keep this unsaved draft');
   expect(await visible(application)).toBe(true);
   // Settings have no close button beside their sidebar; Escape closes them.
+  await mark('escape');
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Close without saving your changes?' }).getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -132,7 +169,11 @@ try {
         .filter(({ rect }) => rect.width && rect.height && rect.right > bar.right && rect.top < bar.height)
         .map(({ element }) => element.getAttribute('aria-label') || element.textContent.trim());
     });
-  expect(await covered()).toEqual([]);
+  await mark('check');
+  const first = await covered();
+  await page.waitForTimeout(1000);
+  await dump(`first check ${JSON.stringify(first)}`);
+  expect(first).toEqual([]);
   await application.evaluate(({ BrowserWindow }, height) => BrowserWindow.getAllWindows()[0].setBounds({ width: 700, height }), placed.height);
   await page.waitForTimeout(300);
   expect(await covered()).toEqual([]);

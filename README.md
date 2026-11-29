@@ -1,15 +1,26 @@
-<img width="256" alt="crew-icon" src="https://github.com/user-attachments/assets/c3725ff6-85d9-49e6-ba61-08fda7cbcc5a" />
+<p align="center">
+  <img width="256" alt="crew-icon" src="https://github.com/user-attachments/assets/c3725ff6-85d9-49e6-ba61-08fda7cbcc5a" />
+<br></p>
 
+<h1 align="center"> Crew </h1>
 
-# Crew
-
+<p align="center">
+  <strong>Run Claude Code, Codex, and Antigravity as one team—from the session you're already in.</strong><br><br>
 A plugin for Claude Code and Codex that runs several coding agents together: Claude, Codex, and Antigravity. The session you start in leads, whether it is Claude Code or Codex: it plans the work and hands pieces of it to the other agents in parallel, reviewing what comes back and deciding what is merged. You can change which agent takes each kind of work at any time. A native SwiftUI macOS app, a Windows Electron app, and a React web board show all three agents in real time.
+</p>
+
+<p align="center">
+  <a href="https://github.com/ghostface2232/crew/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ghostface2232/crew?label=release"></a>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-26.0%2B-111111">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-10%2B-111111">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
+</p>
 
 <img width="1440" alt="crew-screenshot" src="https://github.com/user-attachments/assets/eec6a201-8395-4dc9-a77c-2e5872aa96d0" />
 
 ## Getting started
 
-Install and open the desktop app from [Releases](https://github.com/ghostface2232/crew/releases/latest) (macOS 26 or later on Apple silicon, or Windows 10 or later on x64).
+Install and open the desktop app from [Releases](https://github.com/ghostface2232/crew/releases/latest)
 
 You need Claude Code or Codex to lead from, plus signed-in CLIs for the workers: Codex (`codex login`) and Antigravity (run `agy` once) under a Claude Code lead, or the Claude Code CLI (`claude`) and Antigravity under a Codex lead. Every job spends the usage of the plan its agent is signed in to.
 

@@ -858,7 +858,7 @@ struct ProjectSidebar: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.xs) {
                 // A pin that was not saved, until the next one is tried: the row itself has nowhere to say so.
-                if let error = store.actions[CrewStore.projectPinKey]?.error {
+                if let error = store.pinError {
                     ErrorLabel(message: error).font(Typeface.caption).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.ml).padding(.bottom, Space.xs)
                 }

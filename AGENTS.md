@@ -51,6 +51,7 @@ npm run test:e2e                     # board build and Playwright regressions
 npm run test:native                  # macOS app tests (macOS only)
 npm run test:desktop                 # this platform's desktop app smoke test
 npm run desktop                      # build and open this platform's desktop app
+node scripts/demo-app.mjs            # open the macOS app on made-up projects, missions, and jobs, for screenshots
 node plugin/bridge/cli.ts install    # register this checkout as the Crew plugin
 ```
 

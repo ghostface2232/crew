@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertBadgeRegular, FlagRegular, SpinnerIosRegular } from '@fluentui/react-icons';
+import { AlertBadgeRegular, FlagRegular, SearchRegular, SpinnerIosRegular } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import type { ProjectSettings, Snapshot } from './types.ts';
 import { projectOf, relativeDuration } from './model.ts';
@@ -314,7 +314,7 @@ export function ProjectPeek({ dir, name, top, state }: { dir: string; name: stri
   );
 }
 
-/** The grid's row length: each group is one row. */
+/** The grid's row length: a group wraps onto further rows of this many. */
 const ICON_COLUMNS = 10;
 /**
  * A project's icon choices beside the sidebar, as the app's popover offers them. A pick is saved at once and the sidebar
@@ -329,15 +329,31 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
   close: (refocus: boolean) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const shown = shownIconKey(stored);
-  const groups = ICON_GROUPS();
-  const keys = groups.flatMap((group) => group.icons.map((icon) => icon.key));
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLocaleLowerCase();
+  // A name in the board's language, or the key, as the app matches.
+  const groups = ICON_GROUPS()
+    .map((group) => ({ ...group, icons: needle ? group.icons.filter((icon) => `${icon.name} ${icon.key}`.toLocaleLowerCase().includes(needle)) : group.icons }))
+    .filter((group) => group.icons.length > 0);
+  // Rows as drawn, so the arrows move by what is above and below rather than by ten in the list.
+  const rows = groups.flatMap((group) =>
+    Array.from({ length: Math.ceil(group.icons.length / ICON_COLUMNS) }, (_, row) =>
+      group.icons.slice(row * ICON_COLUMNS, (row + 1) * ICON_COLUMNS).map((icon) => icon.key)));
+  const keys = rows.flat();
   const [focused, setFocused] = useState(shown);
+  // The one icon Tab reaches: the last focused while search leaves it, otherwise the first match.
+  const tabStop = keys.includes(focused) ? focused : keys[0];
+  // The group at the top of the list, whose category button shows as current.
+  const [current, setCurrent] = useState('');
   const [error, setError] = useState('');
   // Saves run one after another, so quick picks land in the order they were made.
   const saving = useRef(Promise.resolve());
   const closeRef = useRef(close);
   closeRef.current = close;
+  const searchRef = useRef<(value: string) => void>(() => {});
   const save = (icon: string | null) => {
     setError('');
     saving.current = saving.current.then(async () => {
@@ -353,13 +369,34 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
   };
   // The folder is the default, so picking it clears the setting as Reset does.
   const pick = (key: string) => save(key === DEFAULT_PROJECT_ICON ? null : key);
+  // A new search starts at the top of what it found.
+  const searchFor = (value: string) => {
+    flushSync(() => setQuery(value));
+    list.current!.scrollTop = 0;
+    track();
+  };
+  // A category jumped to stays current while the list rests where the jump left it, as the list cannot bring the last
+  // groups all the way up.
+  const jumped = useRef<{ label: string; top: number } | null>(null);
+  const track = () => {
+    // Offsets within the list, which its opening scale does not change.
+    const top = list.current!.scrollTop;
+    if (jumped.current && Math.abs(top - jumped.current.top) < 1) return setCurrent(jumped.current.label);
+    jumped.current = null;
+    const sections = [...list.current!.querySelectorAll<HTMLElement>('[data-group]')];
+    setCurrent(sections.findLast((section) => section.offsetTop <= top + 1)?.dataset.group ?? sections[0]?.dataset.group ?? '');
+  };
   useLayoutEffect(() => {
     const element = ref.current!;
     const row = anchor.getBoundingClientRect();
     const edge = anchor.closest('.sidebar')?.getBoundingClientRect().right ?? row.right;
     element.style.left = `${Math.max(8, Math.min(edge + 10, innerWidth - element.offsetWidth - 8))}px`;
     element.style.top = `${Math.max(12, Math.min(row.top - 12, innerHeight - element.offsetHeight - 12))}px`;
-    element.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+    // The current icon opens in the middle of the list, focused, as the arrows start from it.
+    const selected = element.querySelector<HTMLElement>('[tabindex="0"]');
+    if (selected) list.current!.scrollTop = selected.offsetTop - (list.current!.clientHeight - selected.offsetHeight) / 2;
+    selected?.focus({ preventScroll: true });
+    track();
   }, [anchor]);
   useEffect(() => {
     const away = (event: PointerEvent) => {
@@ -370,6 +407,11 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
       // A modal sheet opened over the picker takes Escape first.
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return;
       event.preventDefault();
+      // A search in progress clears first, as a search field does.
+      if (event.target === search.current && search.current?.value) {
+        searchRef.current('');
+        return;
+      }
       closeRef.current(true);
     };
     document.addEventListener('pointerdown', away);
@@ -379,18 +421,36 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
       document.removeEventListener('keydown', escape, true);
     };
   }, []);
+  searchRef.current = searchFor;
   const focusIcon = (key: string) => {
     setFocused(key);
     ref.current?.querySelector<HTMLElement>(`[data-icon="${CSS.escape(key)}"]`)?.focus();
   };
-  // Arrows move through the grid as it is drawn, a row per group; Enter and Space pick, as on any button.
+  // Arrows move through the grid as it is drawn; Enter and Space pick, as on any button.
   const move = (event: ReactKeyboardEvent) => {
-    const at = keys.indexOf(focused);
-    const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -ICON_COLUMNS, ArrowDown: ICON_COLUMNS, Home: -at, End: keys.length - 1 - at };
-    if (!(event.key in steps)) return;
+    const row = rows.findIndex((cells) => cells.includes(tabStop));
+    const column = rows[row]?.indexOf(tabStop) ?? 0;
+    const vertical = (step: number) => {
+      const cells = rows[row + step];
+      return cells?.[Math.min(column, cells.length - 1)];
+    };
+    const at = keys.indexOf(tabStop);
+    const next: Record<string, string | undefined> = {
+      ArrowLeft: keys[at - 1], ArrowRight: keys[at + 1], ArrowUp: vertical(-1), ArrowDown: vertical(1), Home: keys[0], End: keys.at(-1),
+    };
+    if (!(event.key in next)) return;
     event.preventDefault();
-    const next = keys[at + steps[event.key]];
-    if (next) focusIcon(next);
+    if (next[event.key]) focusIcon(next[event.key]!);
+  };
+  const jump = (label: string) => {
+    // Out of a search first, so the whole group is there to land on.
+    flushSync(() => setQuery(''));
+    const section = list.current!.querySelector(`[data-group="${CSS.escape(label)}"]`);
+    if (section instanceof HTMLElement) {
+      list.current!.scrollTop = section.offsetTop;
+      jumped.current = { label, top: list.current!.scrollTop };
+    }
+    track();
   };
   return (
     <dialog className="icon-picker" open ref={ref} aria-label={t('Change Icon')}>
@@ -401,9 +461,44 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
           <span className="peek-path">{dir}</span>
         </span>
       </header>
-      <div className="icon-picker-groups" onKeyDown={move}>
+      <label className="filter icon-picker-search">
+        <Icon icon={SearchRegular} />
+        <input
+          ref={search}
+          type="search"
+          aria-label={t('Search Icons')}
+          placeholder={t('Search Icons')}
+          value={query}
+          onChange={(event) => searchFor(event.target.value)}
+          onKeyDown={(event) => {
+            // Down goes from the field into what it found.
+            if (event.key !== 'ArrowDown' || !tabStop) return;
+            event.preventDefault();
+            focusIcon(tabStop);
+          }}
+        />
+      </label>
+      <nav className="icon-picker-categories" aria-label={t('Categories')}>
+        {ICON_GROUPS().map((group) => (
+          <button
+            key={group.label}
+            aria-label={group.label}
+            title={group.label}
+            aria-current={!needle && group.label === current ? 'true' : undefined}
+            onClick={() => jump(group.label)}
+          >
+            <Icon icon={group.mark} size={16} />
+          </button>
+        ))}
+      </nav>
+      <div
+        className="icon-picker-groups"
+        ref={list}
+        onScroll={track}
+        onKeyDown={move}
+      >
         {groups.map((group, index) => (
-          <div key={group.label} className="icon-picker-group" role="radiogroup" aria-labelledby={`icon-group-${index}`}>
+          <div key={group.label} className="icon-picker-group" data-group={group.label} role="radiogroup" aria-labelledby={`icon-group-${index}`}>
             <span className="icon-picker-label" id={`icon-group-${index}`}>{group.label}</span>
             <div className="icon-picker-grid">
               {group.icons.map(({ key, icon, name }) => (
@@ -414,7 +509,7 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
                   aria-label={name}
                   title={name}
                   data-icon={key}
-                  tabIndex={key === focused ? 0 : -1}
+                  tabIndex={key === tabStop ? 0 : -1}
                   onFocus={() => setFocused(key)}
                   onClick={() => pick(key)}
                 >
@@ -424,6 +519,7 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
             </div>
           </div>
         ))}
+        {groups.length === 0 && <p className="icon-picker-empty">{t('No Matching Icons')}</p>}
       </div>
       {error && <p className="action-message" data-tone="failed" role="alert">{error}</p>}
       <footer className="icon-picker-foot">
@@ -433,6 +529,7 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
           onClick={() => {
             save(null);
             // The button is disabled once the folder shows, so focus moves to the folder rather than fall to the page.
+            flushSync(() => setQuery(''));
             focusIcon(DEFAULT_PROJECT_ICON);
           }}
         >

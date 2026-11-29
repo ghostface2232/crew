@@ -898,7 +898,8 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; }
 .peek-stats > span[data-state] svg { color: var(--tone); }
 .peek-line { color: var(--secondary); font-size: 12px; }
 .peek-mission { padding: 7px 10px; border-radius: var(--inset-radius); background: var(--surface-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A project's icon choices, beside the sidebar where the preview opens: a row of ten per group. */
+/* A project's icon choices, beside the sidebar where the preview opens: groups of ten a row, in a list that scrolls under a
+   search field and a row of category buttons. */
 dialog.icon-picker {
   position: fixed;
   inset: auto;
@@ -922,16 +923,24 @@ dialog.icon-picker {
 .icon-picker-tile { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--inset-radius); background: var(--surface-2); color: var(--accent); }
 .icon-picker-tile svg { width: 20px; height: 20px; }
 .icon-picker-title { display: grid; gap: 2px; min-width: 0; }
-.icon-picker-groups { display: grid; gap: 12px; }
-.icon-picker-group { display: grid; gap: 6px; }
-.icon-picker-label { padding-inline: 10px; color: var(--secondary); font-size: 11px; font-weight: 600; }
+.icon-picker-search { flex: none; min-width: 0; }
+.icon-picker-categories { display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
+.icon-picker-categories > button { width: 30px; min-height: 28px; padding: 0; border-radius: var(--inset-radius); corner-shape: var(--smooth); background: none; color: var(--secondary); }
+.icon-picker-categories > button svg { width: 16px; height: 16px; }
+@media (hover: hover) { .icon-picker-categories > button:hover { background: var(--fill); color: var(--label); } }
+.icon-picker-categories > button[aria-current="true"] { background: var(--fill-strong); color: var(--label); }
+/* About six rows show; the next is cut so the list reads as one that scrolls. Labels stay on top while their group passes. */
+.icon-picker-groups { position: relative; display: grid; align-content: start; gap: 12px; height: 300px; margin-top: -4px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 28px; }
+.icon-picker-group { display: grid; }
+.icon-picker-label { position: sticky; top: 0; z-index: 1; padding: 4px 10px 6px; background: var(--surface); color: var(--secondary); font-size: 11px; font-weight: 600; }
 .icon-picker-grid { display: grid; grid-template-columns: repeat(10, 40px); }
 .icon-picker-grid > button { width: 40px; min-height: 40px; padding: 0; border-radius: var(--inset-radius); corner-shape: var(--smooth); background: none; color: var(--secondary); }
 .icon-picker-grid > button svg { width: 20px; height: 20px; }
 @media (hover: hover) { .icon-picker-grid > button:not([aria-checked="true"]):hover { background: var(--fill-strong); color: var(--label); } }
 .icon-picker-grid > button[aria-checked="true"] { background: var(--accent); color: var(--on-ink); }
-.icon-picker-grid > button:focus-visible { outline-offset: 0; }
-.icon-picker-foot { display: flex; justify-content: flex-end; }
+.icon-picker-grid > button:focus-visible { outline-offset: -2px; }
+.icon-picker-empty { padding: 24px 10px; color: var(--secondary); font-size: 12px; }
+.icon-picker-foot { display: flex; justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--hairline); }
 
 .workspace { min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
 .topbar {

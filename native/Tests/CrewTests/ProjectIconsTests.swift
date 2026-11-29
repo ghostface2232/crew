@@ -4,12 +4,16 @@ import Testing
 @testable import Crew
 
 struct ProjectIconsTests {
-    @Test func theTableHasSixGroupsOfTenDrawableIcons() {
-        #expect(ProjectIcons.groups.count == 6)
-        #expect(ProjectIcons.groups.allSatisfy { $0.icons.count == 10 })
+    @Test func theTableHasTwelveGroupsOfDrawableIcons() {
+        #expect(ProjectIcons.groups.count == 12)
+        #expect(Set(ProjectIcons.groups.map(\.id)).count == 12)
         let keys = ProjectIcons.groups.flatMap(\.icons).map(\.key)
-        #expect(Set(keys).count == 60)
+        #expect(Set(keys).count == 139)
+        #expect(keys.count == 139)
         #expect(keys.first == ProjectIcons.folder)
+        for symbol in ProjectIcons.groups.map(\.symbol) {
+            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "No symbol named \(symbol)")
+        }
         for key in keys {
             #expect(NSImage(systemSymbolName: key, accessibilityDescription: nil) != nil, "No symbol named \(key)")
             #expect(ProjectIcons.key(key) == key)
@@ -20,9 +24,18 @@ struct ProjectIconsTests {
         #expect(ProjectIcons.symbol(nil) == "folder")
         #expect(ProjectIcons.symbol("rocket.ship.unknown") == "folder")
         // A real symbol the table does not offer is another app's choice, so it also reads as the folder.
-        #expect(ProjectIcons.symbol("trash") == "folder")
+        #expect(ProjectIcons.symbol("paperclip") == "folder")
         #expect(ProjectIcons.filledSymbol(nil) == "folder.fill")
         #expect(ProjectIcons.filledSymbol("function") == "function")
+    }
+    @Test func searchKeepsTheGroupsWithAMatchingName() {
+        #expect(ProjectIcons.matching("").count == 12)
+        #expect(ProjectIcons.matching("  ").count == 12)
+        let quotes = ProjectIcons.matching("QUOTE")
+        #expect(quotes.flatMap(\.icons).map(\.key) == ["quote.opening", "quote.bubble"])
+        #expect(quotes.map(\.id) == ["Writing & Design", "Communication"])
+        #expect(ProjectIcons.matching("jogging").flatMap(\.icons).map(\.key) == ["figure.run"])
+        #expect(ProjectIcons.matching("zzz").isEmpty)
     }
     @Test func aProjectsIconDecodesAndIsOptional() throws {
         let decoded = try JSONDecoder().decode([String: ProjectSettings].self, from: Data(#"{"/work/app":{"icon":"star","autonomy":true},"/work/other":{}}"#.utf8))

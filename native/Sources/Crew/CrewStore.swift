@@ -164,6 +164,12 @@ final class CrewStore {
     }
     var now: Double { displayTime + clockSkew }
     var projects: [String] { Array(Set(state.projectPaths + (project.isEmpty ? [] : [project]))).sorted() }
+    /// The projects the user pinned, in the order they were pinned; the sidebar lists them apart from the rest.
+    var pinnedProjects: [String] { Self.pinned(projects, settings: state.projects) }
+    nonisolated static func pinned(_ projects: [String], settings: [String: ProjectSettings]?) -> [String] {
+        // `projects` is sorted, and the sort is stable, so two pinned in the same millisecond keep their name order.
+        projects.filter { settings?[$0]?.pinned != nil }.sorted { (settings?[$0]?.pinned ?? 0) < (settings?[$1]?.pinned ?? 0) }
+    }
     var scopedWaitingJobs: [Job] { state.waitingJobs.filter { project.isEmpty || $0.projectPath == project } }
     var scopedWaitingSessions: [ClaudeSession] { state.waitingSessions.filter { project.isEmpty || $0.projectPath == project } }
     var scopedPendingCount: Int { project.isEmpty ? pendingCount : scopedWaitingJobs.count + scopedWaitingSessions.count }
@@ -409,9 +415,17 @@ final class CrewStore {
     private var projectsRevision = 0
     /// One of a project's switches, saved as it is flipped, as in the board.
     func setProjectSwitch(_ project: String, _ key: String, on: Bool) async {
+        await saveProjectFlag(project, key, on, action: Self.projectSwitchKey(project))
+    }
+    static func projectPinKey(_ project: String) -> String { "project-pin:\(project)" }
+    /// Pins a project to the sidebar or takes the pin off. The daemon records when, which orders the pinned ones.
+    func setProjectPinned(_ project: String, _ pinned: Bool) async {
+        await saveProjectFlag(project, "pinned", pinned, action: Self.projectPinKey(project))
+    }
+    private func saveProjectFlag(_ project: String, _ key: String, _ on: Bool, action: String) async {
         struct Change: Encodable, Sendable { var project: String; var changes: [String: Bool] }
         struct Saved: Decodable, Sendable { var projects: [String: ProjectSettings] }
-        await run(Self.projectSwitchKey(project)) {
+        await run(action) {
             let revision = projectsRevision
             let saved: Saved = try await api.post("/api/project-settings", Change(project: project, changes: [key: on]))
             if projectsRevision == revision { state.projects = saved.projects }

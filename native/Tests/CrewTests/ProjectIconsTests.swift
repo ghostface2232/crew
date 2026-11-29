@@ -29,4 +29,10 @@ struct ProjectIconsTests {
         #expect(decoded["/work/app"] == ProjectSettings(autonomy: true, icon: "star"))
         #expect(decoded["/work/other"]?.icon == nil)
     }
+    @Test func pinnedProjectsComeInTheOrderTheyWerePinned() throws {
+        let settings = try JSONDecoder().decode([String: ProjectSettings].self, from: Data(#"{"/work/b":{"pinned":1700000000200},"/work/a":{"pinned":1700000000300},"/work/c":{"icon":"star"},"/work/gone":{"pinned":1}}"#.utf8))
+        // Later pins come after earlier ones whatever their names, and a pinned project the app does not list is left out.
+        #expect(CrewStore.pinned(["/work/a", "/work/b", "/work/c", "/work/d"], settings: settings) == ["/work/b", "/work/a"])
+        #expect(CrewStore.pinned(["/work/a"], settings: nil).isEmpty)
+    }
 }

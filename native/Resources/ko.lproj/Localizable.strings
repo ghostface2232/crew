@@ -472,7 +472,7 @@
 "Pinned" = "고정됨";
 "Reset to Folder" = "폴더로 되돌리기";
 "Search Icons" = "아이콘 검색";
-"No Matching Icons" = "맞는 아이콘 없음";
+"No Matching Icons" = "일치하는 아이콘 없음";
 "General" = "일반";
 "Development" = "개발";
 "Platforms" = "플랫폼";
@@ -510,7 +510,7 @@
 "Terminal" = "터미널";
 "Code" = "코드";
 "Tools" = "도구";
-"Controls" = "조절";
+"Controls" = "컨트롤";
 "Chip" = "칩";
 "Server" = "서버";
 "Bug" = "버그";
@@ -544,7 +544,7 @@
 "News" = "뉴스";
 "Writing" = "글쓰기";
 "Quote" = "인용";
-"Ruler" = "자";
+"Ruler" = "눈금자";
 "Design" = "디자인";
 "Palette" = "팔레트";
 "Photo" = "사진";
@@ -564,7 +564,7 @@
 "Message" = "메시지";
 "Quote Bubble" = "인용 말풍선";
 "Announcement" = "공지";
-"Person" = "사람";
+"Person" = "사용자";
 "Team" = "팀";
 "Group" = "그룹";
 "Profile" = "프로필";

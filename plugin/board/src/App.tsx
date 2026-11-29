@@ -470,8 +470,8 @@ function ProjectNav({ projects, names, project, state, go }: {
   const items = useStableItems<NavItem>([
     { id: '', label: t('All projects'), icon: StackNavIcon, dot: undefined },
     ...pinned.map((dir) => row(dir, t('Pinned'))),
-    // Pinned projects leave the list below, so each project is in one place; with none pinned the list has no headings.
-    ...projects.filter((dir) => !pinned.includes(dir)).map((dir) => row(dir, pinned.length ? t('Projects') : undefined)),
+    // Pinned projects leave the list below, so each project is in one place.
+    ...projects.filter((dir) => !pinned.includes(dir)).map((dir) => row(dir, t('Projects'))),
   ], (a, b) => a.id === b.id && a.label === b.label && a.dot === b.dot && a.icon === b.icon && a.group === b.group);
   // A project's context menu, and the icon picker it opens, each beside the project's row.
   const [menu, setMenu] = useState<{ dir: string; row: HTMLElement; at: { x: number; y: number } } | null>(null);

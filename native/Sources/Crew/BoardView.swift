@@ -842,15 +842,13 @@ struct ProjectSidebar: View {
         )) {
             Label("All Projects", systemImage: "square.stack").tag("")
             let pinned = store.pinnedProjects
-            if pinned.isEmpty {
-                ForEach(projects, id: \.self) { row($0, among: projects, waiting: waiting, pinned: false) }
-            } else {
-                // Pinned projects leave the list below, so each project is in one place and one row is selected.
-                let rest = projects.filter { !pinned.contains($0) }
+            // Pinned projects leave the list below, so each project is in one place and one row is selected.
+            let rest = projects.filter { !pinned.contains($0) }
+            if !pinned.isEmpty {
                 Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, pinned: true) } }
-                if !rest.isEmpty {
-                    Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, pinned: false) } }
-                }
+            }
+            if !rest.isEmpty {
+                Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, pinned: false) } }
             }
         }
         .listStyle(.sidebar)

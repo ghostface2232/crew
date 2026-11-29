@@ -1413,7 +1413,7 @@ test('a pin that cannot be saved says why under the project list', async ({ page
   await projects.getByRole('button', { name: 'Other', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pin Project' }).click();
   await expect(page.getByRole('alert')).toHaveText('Not saved: Cannot save settings');
-  await expect(projects.getByRole('group')).toHaveCount(0);
+  await expect(projects.getByRole('group', { name: 'Pinned' })).toHaveCount(0);
   // The next pin that goes through clears it.
   await page.unroute('**/api/project-settings');
   await projects.getByRole('button', { name: 'Other', exact: true }).click({ button: 'right' });
@@ -1427,8 +1427,9 @@ test('a project row\'s context menu pins it under a Pinned heading, in the order
   const pinned = projects.getByRole('group', { name: 'Pinned' });
   const rest = projects.getByRole('group', { name: 'Projects' });
   const row = (name: string) => projects.getByRole('button', { name, exact: true });
-  // With nothing pinned the list has no headings.
-  await expect(projects.getByRole('group')).toHaveCount(0);
+  // With nothing pinned every project is under the Projects heading.
+  await expect(pinned).toHaveCount(0);
+  await expect(rest.getByRole('button')).toHaveText(['Crew', 'Other']);
   await expect(projects.getByRole('button')).toHaveText(['All projects', 'Crew', 'Other']);
 
   await row('Other').click({ button: 'right' });
@@ -1466,7 +1467,7 @@ test('a project row\'s context menu pins it under a Pinned heading, in the order
   await request.post('/__push', { data: { type: 'state', data } });
   await expect(pinned.getByRole('button')).toHaveText(['Other', 'Crew']);
 
-  // Unpinning returns a project to the list, and the last one takes both headings with it.
+  // Unpinning returns a project to the list, and the last one takes the Pinned heading with it.
   await row('Other').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Unpin Project' }).click();
   await lastBody(request, '/api/project-settings').toEqual({ project: '/workspace/Other', changes: { pinned: false } });
@@ -1475,8 +1476,8 @@ test('a project row\'s context menu pins it under a Pinned heading, in the order
   await row('Crew').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Unpin Project' }).click();
   await lastBody(request, '/api/project-settings').toEqual({ project: '/workspace/Crew', changes: { pinned: false } });
-  await expect(projects.getByRole('group')).toHaveCount(0);
   await expect(projects.getByText('Pinned')).toHaveCount(0);
+  await expect(rest.getByRole('button')).toHaveText(['Crew', 'Other']);
   await expect(projects.getByRole('button')).toHaveText(['All projects', 'Crew', 'Other']);
 });
 

@@ -261,10 +261,20 @@ export function useFold(names: unknown): [Fold, (element: HTMLElement | null) =>
     const from = widths.current;
     widths.current = null;
     if (!from || !bar || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    for (const control of controls(bar)) {
-      for (const animation of control.getAnimations()) if (animation.id === 'fold') animation.cancel();
-      const [was, now] = [from.get(control), control.offsetWidth];
-      if (was === undefined || was === now) continue;
+    const all = controls(bar);
+    for (const control of all) for (const animation of control.getAnimations()) if (animation.id === 'fold') animation.cancel();
+    // A width that jumps past the fold threshold in one step (a restore, a snap, a set size) leaves less room than the
+    // old widths need. Shrinking controls start only as wide as the room allows, so they never run past the bar's end,
+    // which in the Windows app lies under the window buttons.
+    const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
+    const room = bar.clientWidth - [...bar.children].reduce((sum, child) => sum + (child as HTMLElement).offsetWidth + gap, -gap);
+    const shrink = all.reduce((sum, control) => sum + Math.max(0, (from.get(control) ?? 0) - control.offsetWidth), 0);
+    const scale = shrink > room ? Math.max(0, room) / shrink : 1;
+    for (const control of all) {
+      const [old, now] = [from.get(control), control.offsetWidth];
+      if (old === undefined) continue;
+      const was = old > now ? now + (old - now) * scale : old;
+      if (was === now) continue;
       // Clip during resize so expanding labels do not overlap neighboring controls.
       control.animate([{ width: `${was}px`, overflow: 'clip' }, { width: `${now}px`, overflow: 'clip' }], { id: 'fold', duration: FOLD_MS, easing: EASE_OUT });
     }

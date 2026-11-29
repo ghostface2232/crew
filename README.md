@@ -1,5 +1,5 @@
 <p align="center">
-  <img width="256" alt="crew-icon" src="https://github.com/user-attachments/assets/c3725ff6-85d9-49e6-ba61-08fda7cbcc5a" />
+  <img width="256" alt="crew-icon" src="https://github.com/user-attachments/assets/39f2d3c9-8c17-4351-982a-8b69b462d78b" />
 <br></p>
 
 <h1 align="center"> Crew </h1>
@@ -16,7 +16,9 @@ A plugin for Claude Code and Codex that runs several coding agents together: Cla
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
-<img width="1440" alt="crew-screenshot" src="https://github.com/user-attachments/assets/eec6a201-8395-4dc9-a77c-2e5872aa96d0" />
+<p align="center">
+<img width="1440" alt="crew-screenshot" src="https://github.com/user-attachments/assets/a261b62b-d60c-43d3-9932-5b89e98546d5" />
+</p>
 
 ## Getting started
 

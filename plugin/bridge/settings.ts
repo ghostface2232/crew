@@ -139,18 +139,18 @@ export function saveLanguage(home: string, language: unknown): Pick<Config, 'lan
 }
 
 /**
- * Turns one project's switches on or off, or sets its icon, in config.json, keeping every other setting. Only the
- * keys named in `changes` move. Off and the folder icon are the defaults, so a switch turned off or an icon set to
- * null is dropped, and a project left with nothing is removed.
+ * Updates one project's switches, icon, or pin in config.json. Only the keys named in `changes` move. Pinning
+ * stores the time of the first pin until the project is unpinned. A switch turned off, an icon set to null, or a
+ * pin set to false is dropped, and a project left with nothing is removed.
  */
-export function saveProjectSettings(home: string, project: string, changes: unknown): Pick<Config, 'projects'> {
+export function saveProjectSettings(home: string, project: string, changes: unknown, now = Date.now()): Pick<Config, 'projects'> {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('changes must be an object such as {"autonomy": true}.');
   for (const [key, value] of Object.entries(changes)) {
     if (key === 'icon') {
       if (value !== null && !isProjectIcon(value)) throw new Error('icon must be an icon name such as "star", or null for the folder.');
       continue;
     }
-    if (!(PROJECT_SWITCHES as readonly string[]).includes(key)) throw new Error(`${key} is not a project setting; use icon, ${PROJECT_SWITCHES.join(', ')}.`);
+    if (key !== 'pinned' && !(PROJECT_SWITCHES as readonly string[]).includes(key)) throw new Error(`${key} is not a project setting; use icon, pinned, ${PROJECT_SWITCHES.join(', ')}.`);
     if (typeof value !== 'boolean') throw new Error(`${key} must be true or false.`);
   }
   const file = path.join(home, 'config.json');
@@ -169,6 +169,9 @@ export function saveProjectSettings(home: string, project: string, changes: unkn
     if (name === 'icon') {
       if (typeof value === 'string') settings.icon = value;
       else delete settings.icon;
+    } else if (name === 'pinned') {
+      if (value) settings.pinned ??= now;
+      else delete settings.pinned;
     } else if (value) settings[name] = true;
     else delete settings[name];
   }

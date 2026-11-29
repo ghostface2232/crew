@@ -4,10 +4,12 @@ import {
   bundleIcon, AddRegular, AlertFilled, AlertRegular, ArrowCircleDownRegular, ArrowClockwiseRegular,
   ArrowRight16Filled, ClockFilled, ClockRegular, ErrorCircleRegular, FlashFilled, FlashRegular,
   FolderRegular, GridFilled, GridRegular, IconsRegular, LockClosedKeyRegular, PanelLeftRegular, SearchRegular, SettingsRegular,
-  StackFilled, StackRegular, WifiOffRegular,
+  PinOffRegular, PinRegular, StackFilled, StackRegular, WifiOffRegular,
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import { board } from './store.ts';
+import { request } from './api.ts';
+import type { ProjectSettings } from './types.ts';
 import { formatDate, longDay } from './dates.ts';
 import { detailFromFragment, eventsIn, isNewJobKey, knownProjects, projectNames, projectOf, searchShortcut } from './model.ts';
 import { AskHost, ClockProvider, ContextMenu, CopyMenu, Icon, tNodes, LeavingContext, PANEL_EXIT_MS, RollingNumber, SHEET_EXIT_MS, useClock, useLanguage, useLinger, useStableItems } from './ui.tsx';
@@ -21,6 +23,7 @@ import { captureLayout, dropLayout, playLayout } from './flip.ts';
 import { Palette } from './Palette.tsx';
 import { Onboarding } from './Onboarding.tsx';
 import { NavList, PageTabs, ProjectIconPicker, ProjectPeek, useFold } from './Shell.tsx';
+import type { NavItem } from './Shell.tsx';
 import { projectIcon } from './projectIcons.ts';
 import { Notifier } from './notify.ts';
 import { desktop, useAppUpdate } from './desktop.ts';
@@ -457,22 +460,45 @@ function ProjectNav({ projects, names, project, state, go }: {
     }
     return dots;
   }, [jobs, claude]);
-  const items = useStableItems([
+  // Pinned projects in the order they were pinned, as in the app. The sort is stable, so two pinned in the same
+  // millisecond keep the list's order.
+  const pinTime = (dir: string) => state.projects?.[dir]?.pinned;
+  const pinned = projects.filter((dir) => pinTime(dir) !== undefined).sort((a, b) => pinTime(a)! - pinTime(b)!);
+  // No tooltip: the preview beside the list shows the path, and a tooltip would cover it.
+  const row = (dir: string, group?: string): NavItem =>
+    ({ id: dir, label: names.get(dir) ?? dir, icon: projectIcon(state.projects?.[dir]?.icon), dot: dots.get(dir), menu: true, group });
+  const items = useStableItems<NavItem>([
     { id: '', label: t('All projects'), icon: StackNavIcon, dot: undefined },
-    // No tooltip: the preview beside the list shows the path, and a tooltip would cover it.
-    ...projects.map((dir) => ({ id: dir, label: names.get(dir) ?? dir, icon: projectIcon(state.projects?.[dir]?.icon), dot: dots.get(dir), menu: true })),
-  ], (a, b) => a.id === b.id && a.label === b.label && a.dot === b.dot && a.icon === b.icon);
+    ...pinned.map((dir) => row(dir, t('Pinned'))),
+    // Pinned projects leave the list below, so each project is in one place; with none pinned the list has no headings.
+    ...projects.filter((dir) => !pinned.includes(dir)).map((dir) => row(dir, pinned.length ? t('Projects') : undefined)),
+  ], (a, b) => a.id === b.id && a.label === b.label && a.dot === b.dot && a.icon === b.icon && a.group === b.group);
   // A project's context menu, and the icon picker it opens, each beside the project's row.
   const [menu, setMenu] = useState<{ dir: string; row: HTMLElement; at: { x: number; y: number } } | null>(null);
   const [picker, setPicker] = useState<{ dir: string; row: HTMLElement } | null>(null);
+  const [pinError, setPinError] = useState('');
+  // Settings that arrive after a failed save, from this board or another client, are news enough to drop its error.
+  useEffect(() => setPinError(''), [state.projects]);
   const openMenu = useCallback((dir: string, row: HTMLElement, at?: { x: number; y: number }) => {
     clearTimeout(timer.current);
     setPeek(null);
     setPicker(null);
+    setPinError('');
     const box = row.getBoundingClientRect();
     const point = at ?? { x: box.left + 24, y: box.bottom + 4 };
-    setMenu({ dir, row, at: { x: Math.min(point.x, innerWidth - 200), y: Math.min(point.y, innerHeight - 48) } });
+    // Room below for the menu's two items.
+    setMenu({ dir, row, at: { x: Math.min(point.x, innerWidth - 200), y: Math.min(point.y, innerHeight - 78) } });
   }, []);
+  const pin = async (dir: string, on: boolean) => {
+    try {
+      // A newer state from the stream, such as the app's pin, wins over this save's older answer.
+      const revision = board.getProjectsRevision();
+      const saved = await request<{ projects: Record<string, ProjectSettings> }>('/api/project-settings', { project: dir, changes: { pinned: on } });
+      if (board.getProjectsRevision() === revision) board.receive('projects', saved.projects);
+    } catch (error) {
+      setPinError(t('Not saved: {error}', { error: (error as Error).message }));
+    }
+  };
   const closePicker = useCallback((refocus: boolean) => {
     if (refocus) picker?.row.focus({ preventScroll: true });
     setPicker(null);
@@ -496,6 +522,7 @@ function ProjectNav({ projects, names, project, state, go }: {
   // A project that leaves the list takes its menu and picker with it.
   if (menu && !projects.includes(menu.dir)) setMenu(null);
   if (picker && !projects.includes(picker.dir)) setPicker(null);
+  const unpins = menu !== null && pinned.includes(menu.dir);
   return (
     <>
       <NavList
@@ -506,10 +533,23 @@ function ProjectNav({ projects, names, project, state, go }: {
         onHover={hoverProject}
         onMenu={openMenu}
       />
+      {pinError && <p className="action-message" data-tone="failed" role="alert">{pinError}</p>}
       {peek && <ProjectPeek dir={peek.dir} name={names.get(peek.dir) ?? peek.dir} top={peek.top} state={state} />}
       {/* Outside the sidebar: as a drawer on narrow windows it is transformed and clips, so fixed children would sit in it. */}
       {menu && createPortal(
         <ContextMenu at={menu.at} label={names.get(menu.dir) ?? menu.dir} onClose={() => setMenu(null)}>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setMenu(null);
+              // Back to the row, as Escape leaves it; the list keeps it there when the row changes group.
+              menu.row.focus({ preventScroll: true });
+              void pin(menu.dir, !unpins);
+            }}
+          >
+            <Icon icon={unpins ? PinOffRegular : PinRegular} />
+            {unpins ? t('Unpin Project') : t('Pin Project')}
+          </button>
           <button
             role="menuitem"
             onClick={() => {

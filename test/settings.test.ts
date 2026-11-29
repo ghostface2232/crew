@@ -418,4 +418,44 @@ test('a project icon is saved by name, checked only for its shape, and null retu
   assert.deepEqual(saveProjectSettings(home, project, { autonomy: false }), { projects: {} });
 });
 
+test('pinning a project keeps its first pin time until it is unpinned', (t) => {
+  const home = tempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, 'config.json');
+  const project = path.resolve(home, 'repo');
+  const key = canonicalPath(project);
+  const pinned = 1700000000000;
+  const expected = { projects: { [key]: { pinned } } };
+
+  assert.throws(() => saveProjectSettings(home, project, { pinned: 'yes' }), /pinned must be true or false\./);
+  assert.throws(() => saveProjectSettings(home, project, { pinned: 1 }), /pinned must be true or false\./);
+  assert.deepEqual(saveProjectSettings(home, project, { pinned: true }, pinned), expected);
+  assert.deepEqual(saveProjectSettings(home, project, { pinned: true }, pinned + 1), expected);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), expected);
+
+  assert.deepEqual(saveProjectSettings(home, project, { pinned: false }), { projects: {} });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {});
+
+  const settings = { icon: 'star', autonomy: true };
+  assert.deepEqual(saveProjectSettings(home, project, { ...settings, pinned: true }, pinned + 2), {
+    projects: { [key]: { ...settings, pinned: pinned + 2 } },
+  });
+  assert.deepEqual(projectSettings(loadConfigFrom(file), project), { ...settings, pinned: pinned + 2 });
+  assert.deepEqual(saveProjectSettings(home, project, { pinned: false }), { projects: { [key]: settings } });
+});
+
+test('config.json accepts only positive finite pin timestamps', (t) => {
+  const home = tempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, 'config.json');
+  const project = path.resolve(home, 'repo');
+
+  fs.writeFileSync(file, JSON.stringify({ projects: { [project]: { pinned: 1700000000000 } } }));
+  assert.equal(projectSettings(loadConfigFrom(file), project).pinned, 1700000000000);
+  for (const value of ['true', '0', '-1', '"x"', '1e309']) {
+    fs.writeFileSync(file, `{"projects":{${JSON.stringify(project)}:{"pinned":${value}}}}`);
+    assert.throws(() => loadConfigFrom(file), /pinned must be the time it was pinned, in milliseconds\./);
+  }
+});
+
 const loadConfigFrom = (file: string) => resolveConfig(JSON.parse(fs.readFileSync(file, 'utf8')));

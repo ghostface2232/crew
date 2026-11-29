@@ -467,6 +467,9 @@
 
 /* ProjectIcons.swift */
 "Change Icon…" = "아이콘 변경…";
+"Pin Project" = "프로젝트 고정";
+"Unpin Project" = "프로젝트 고정 해제";
+"Pinned" = "고정됨";
 "Reset to Folder" = "폴더로 되돌리기";
 "General" = "일반";
 "Development" = "개발";

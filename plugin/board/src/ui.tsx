@@ -818,8 +818,8 @@ export function useDraft(key: string): [string, (text: string) => void] {
   return [text, (value: string) => drafts.set(key, value)];
 }
 /**
- * A menu opened at a point, as a right-click opens one: focus moves to its first item, and Escape (which returns focus
- * to where it was), a press elsewhere or leaving the window closes it.
+ * A menu opened at a point, as a right-click opens one: focus moves to its first item, the arrow keys move between
+ * its items, and Escape (which returns focus to where it was), a press elsewhere or leaving the window closes it.
  */
 export function ContextMenu({ at, label, onClose, children }: { at: { x: number; y: number }; label: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -847,7 +847,22 @@ export function ContextMenu({ at, label, onClose, children }: { at: { x: number;
     };
   }, []);
   return (
-    <div className="menu-list context" role="menu" aria-label={label} ref={ref} style={{ left: at.x, top: at.y }}>
+    <div
+      className="menu-list context"
+      role="menu"
+      aria-label={label}
+      ref={ref}
+      style={{ left: at.x, top: at.y }}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        const list = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        const index = list.indexOf(document.activeElement as HTMLElement);
+        // With focus on none of them, Down takes the first and Up the last.
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        list[index < 0 ? (step > 0 ? 0 : list.length - 1) : (index + step + list.length) % list.length]?.focus();
+      }}
+    >
       {children}
     </div>
   );

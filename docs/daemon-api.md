@@ -20,7 +20,7 @@ The Crew daemon provides HTTP routes and server-sent events for the React board,
 | `progressCards` | `boolean` | Whether a lead's chat shows [progress cards](jobs.md#progress-card) |
 | `turnTokenBudget` | `number \| "unlimited" \| null` | The user's token cap for every worker turn; null follows job difficulty ([token use](jobs.md#token-use)) |
 | `language` | `"en" \| "ko" \| null` | Interface language of the board and the apps; `null` follows the system ([localization.md](localization.md#how-the-language-is-chosen)) |
-| `projects` | `Record<string, ProjectSettings>` (`config.ts`) | Per-project settings (switches and sidebar icon) |
+| `projects` | `Record<string, ProjectSettings>` (`config.ts`) | Per-project settings (switches, sidebar icon, and optional `pinned` timestamp in epoch milliseconds); apps sort pinned projects by this timestamp ascending |
 | `modelScores` | `ModelScore[]` (`notes.ts`) | Per-model scores and item breakdowns |
 | `pulls` | `PullWatch[]` (`pulls.ts`) | Watched pull requests linked to missions (without internal delivery fields) |
 | `leadHooks` | `{ compactedAt?: number } \| undefined` | Only with `?lead_session=<id>`: whether the daemon has heard that lead session's hooks, and when it last compacted (the lead's status footer uses it) |
@@ -61,7 +61,7 @@ Each status event has the shape `{seq, ts, agent, session_id, job_id, project, k
 | `POST /api/progress-cards` | `{ "enabled": true \| false }` | `{ progressCards }`; writes `progressCards: false` or removes the key to turn on |
 | `POST /api/turn-token-budget` | `{ "budget": tokens \| "unlimited" \| null }` | `{ turnTokenBudget }`; tokens are one of `TURN_TOKEN_CHOICES` (1M to 100M), and null removes the key to follow job difficulty |
 | `POST /api/language` | `{ "language": "en" \| "ko" \| null }` | `{ language }`; writes `language` in `~/.crew/config.json`, or removes it (`null`) to follow the system |
-| `POST /api/project-settings` | `{ "project": path, "changes": <fields> }` | `{ projects }`; updates a known project's settings in `~/.crew/config.json` |
+| `POST /api/project-settings` | `{ "project": path, "changes": <fields> }` (`changes.pinned` accepts `true` or `false`) | `{ projects }`; updates a known project's settings in `~/.crew/config.json`. `pinned: true` stores the current time in epoch milliseconds on the first pin and keeps that timestamp on repeat pins; `pinned: false` removes it |
 | `POST /api/notes` | Evidence line or `{ "model", "summary" }` | `ModelScore`; user secret required ([model notes](roles.md#model-notes-and-scores) and [peer ratings](roles.md#peer-ratings)). A build line may add `"difficulty"`, `"reviewed_by": [review job ids or model ids]`, and, when omitting `job`, `"mission"`. A job's line takes the job's `difficulty`, and a line without a job takes its mission's; passing a different value is refused. Each `reviewed_by` job id resolves to that review job's model, and the ids are kept as `reviewJobs`, with each review's agent as `reviewAgents`; a job id that matches no job, or names a non-review job, is refused |
 | `POST /api/jobs/:id/rating` | `{ "correctness"?, "report"?, "findings"?, "fact", "token" }` | `{ kept }`. The worker MCP server must supply the job token, and only jobs asked to rate can use the route ([peer ratings](roles.md#peer-ratings)) |
 | `POST /api/missions` | `{ "title", "project", "lead"?: "claude" \| "codex", "stages"?, "preset"?, "tasks"?, "difficulty"?, ... }` | New (or matching open) mission. `difficulty` can be set only here; `POST /api/missions/:id` refuses it |

@@ -948,6 +948,30 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(sent.withLock { $0 } == ["star", "heart"])
         #expect(store.state.projects?["/work/app"]?.icon == "heart")
     }
+    @Test func aPinOnAnotherProjectIsSentWhileOneIsPendingAndAFailureIsKeptForTheSidebar() async throws {
+        let sent = Mutex<[String]>([])
+        let api = api { request in
+            let project = try #require(try requestBody(request)["project"] as? String)
+            sent.withLock { $0.append(project) }
+            if project == "/work/gone" { return (400, Data(#"{"error":"unknown project"}"#.utf8), 0) }
+            // The first project's save answers late, so the second project's pin is made while it is pending.
+            return (200, Data(#"{"projects":{"\#(project)":{"pinned":1700000000000}}}"#.utf8), project == "/work/app" ? 0.3 : 0)
+        }
+        let store = try store(api: api)
+        let slow = Task { await store.setProjectPinned("/work/app", true) }
+        while store.actions[CrewStore.projectPinKey("/work/app")]?.pending != true { await Task.yield() }
+        await store.setProjectPinned("/work/other", true)
+        // The second save came back while the first was still out, and both reached the daemon.
+        #expect(store.actions[CrewStore.projectPinKey("/work/app")]?.pending == true)
+        await slow.value
+        #expect(sent.withLock { $0.sorted() } == ["/work/app", "/work/other"])
+        #expect(store.pinError == nil)
+        await store.setProjectPinned("/work/gone", true)
+        #expect(store.pinError?.contains("unknown project") == true)
+        // The next pin tried clears it.
+        await store.setProjectPinned("/work/app", false)
+        #expect(store.pinError == nil)
+    }
     /// The checklist is loaded by the store, not by the card, which is empty until the checklist arrives.
     @Test func setupChecklistLoadsIntoTheStore() async throws {
         let api = api { request in

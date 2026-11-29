@@ -841,40 +841,27 @@ struct ProjectSidebar: View {
             set: { path in store.project = path ?? "" }
         )) {
             Label("All Projects", systemImage: "square.stack").tag("")
-            ForEach(projects, id: \.self) { path in
-                let name = projectName(path, among: projects)
-                let menu = RowMenu(items: [
-                    // A daemon that sends no project settings cannot store an icon either.
-                    store.state.projects != nil ? .init(title: String(localized: "Change Icon…")) { choosingIcon = path } : nil,
-                    store.state.projects != nil ? .separator : nil,
-                    .init(title: String(localized: "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) },
-                ].compactMap { $0 }, open: Binding(get: { menuTarget == path }, set: { menuTarget = $0 ? path : nil }))
-                ProjectRow(name: name, icon: ProjectIcons.symbol(store.state.projects?[path]?.icon), waiting: waiting.contains(path))
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    .overlay(menu)
-                    // The row's insets lie outside the content, so the background catches right-clicks there too.
-                    .listRowBackground(ZStack {
-                        if menuTarget == path && store.project != path {
-                            RoundedRectangle(cornerRadius: RowMenu.radius, style: .continuous).fill(Pill.fill).padding(.horizontal, RowMenu.inset)
-                        }
-                        menu
-                    })
-                    // VoiceOver's Show Menu does not reach the AppKit menu, so its items are offered as actions too.
-                    .accessibilityActions {
-                        if store.state.projects != nil { Button("Change Icon…") { choosingIcon = path } }
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-                    }
-                    .tag(path).help(path)
-                    .popover(isPresented: Binding(get: { choosingIcon == path }, set: { if !$0 { choosingIcon = nil } }),
-                             arrowEdge: .trailing) {
-                        ProjectIconPicker(store: store, path: path, name: name)
-                    }
+            let pinned = store.pinnedProjects
+            if pinned.isEmpty {
+                ForEach(projects, id: \.self) { row($0, among: projects, waiting: waiting, pinned: false) }
+            } else {
+                // Pinned projects leave the list below, so each project is in one place and one row is selected.
+                let rest = projects.filter { !pinned.contains($0) }
+                Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, pinned: true) } }
+                if !rest.isEmpty {
+                    Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, pinned: false) } }
+                }
             }
         }
         .listStyle(.sidebar)
         .background(OverlayScrollers())
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.xs) {
+                // A pin that was not saved, until the next one is tried: the row itself has nowhere to say so.
+                if let error = store.pinError {
+                    ErrorLabel(message: error).font(Typeface.caption).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.ml).padding(.bottom, Space.xs)
+                }
                 // A downloaded update, ready to install with one click.
                 if updater.phase == .ready || updater.phase == .installing {
                     Button(action: updater.onInstall) {
@@ -903,6 +890,40 @@ struct ProjectSidebar: View {
             .padding(.horizontal, Space.ml).padding(.bottom, Space.ml)
         }
         .navigationSplitViewColumnWidth(min: WorkspaceStyle.sidebarWidth.min, ideal: WorkspaceStyle.sidebarWidth.ideal, max: WorkspaceStyle.sidebarWidth.max)
+    }
+    @ViewBuilder private func row(_ path: String, among projects: [String], waiting: Set<String>, pinned: Bool) -> some View {
+        let name = projectName(path, among: projects)
+        let pin = pinned ? String(localized: "Unpin Project") : String(localized: "Pin Project")
+        let menu = RowMenu(items: [
+            // A daemon that sends no project settings cannot store a pin or an icon either.
+            store.state.projects != nil ? .init(title: pin) { Task { await store.setProjectPinned(path, !pinned) } } : nil,
+            store.state.projects != nil ? .init(title: String(localized: "Change Icon…")) { choosingIcon = path } : nil,
+            store.state.projects != nil ? .separator : nil,
+            .init(title: String(localized: "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) },
+        ].compactMap { $0 }, open: Binding(get: { menuTarget == path }, set: { menuTarget = $0 ? path : nil }))
+        ProjectRow(name: name, icon: ProjectIcons.symbol(store.state.projects?[path]?.icon), waiting: waiting.contains(path))
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .overlay(menu)
+            // The row's insets lie outside the content, so the background catches right-clicks there too.
+            .listRowBackground(ZStack {
+                if menuTarget == path && store.project != path {
+                    RoundedRectangle(cornerRadius: RowMenu.radius, style: .continuous).fill(Pill.fill).padding(.horizontal, RowMenu.inset)
+                }
+                menu
+            })
+            // VoiceOver's Show Menu does not reach the AppKit menu, so its items are offered as actions too.
+            .accessibilityActions {
+                if store.state.projects != nil {
+                    Button(pin) { Task { await store.setProjectPinned(path, !pinned) } }
+                    Button("Change Icon…") { choosingIcon = path }
+                }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            }
+            .tag(path).help(path)
+            .popover(isPresented: Binding(get: { choosingIcon == path }, set: { if !$0 { choosingIcon = nil } }),
+                     arrowEdge: .trailing) {
+                ProjectIconPicker(store: store, path: path, name: name)
+            }
     }
     private var updateTitle: String {
         // Kept short enough to fit on one line at the narrowest sidebar width; the tooltip says what happens.

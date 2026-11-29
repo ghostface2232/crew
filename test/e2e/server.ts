@@ -107,6 +107,8 @@ const server = http.createServer(async (req, res) => {
     const projects: Record<string, unknown> = { ...state.projects };
     for (const [key, value] of Object.entries(body.changes)) {
       if (value === null || value === false) delete settings[key];
+      // A pin is stored as the time of the first one, kept until the project is unpinned.
+      else if (key === 'pinned') settings[key] ??= Date.now();
       else settings[key] = value;
     }
     if (Object.keys(settings).length) projects[body.project] = settings;

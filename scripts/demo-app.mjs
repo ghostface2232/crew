@@ -323,7 +323,10 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/language') { state.language = body.language ?? null; send('language', { language: state.language }); return json({ language: state.language }); }
   if (url.pathname === '/api/preset') { state.preset = body.preset ?? null; return json({ preset: state.preset, presets: state.presets }); }
   if (url.pathname === '/api/project-settings') {
-    const settings = { ...state.projects[body.project], ...body.changes };
+    const before = state.projects[body.project];
+    const settings = { ...before, ...body.changes };
+    // As the daemon stores a pin: the time of the first one, kept until the project is unpinned.
+    if (settings.pinned === true) settings.pinned = before?.pinned ?? Date.now();
     for (const [key, value] of Object.entries(settings)) if (value === null || value === false) delete settings[key];
     state.projects = { ...state.projects, [body.project]: settings };
     send('projects', state.projects);

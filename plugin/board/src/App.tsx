@@ -477,6 +477,8 @@ function ProjectNav({ projects, names, project, state, go }: {
   const [menu, setMenu] = useState<{ dir: string; row: HTMLElement; at: { x: number; y: number } } | null>(null);
   const [picker, setPicker] = useState<{ dir: string; row: HTMLElement } | null>(null);
   const [pinError, setPinError] = useState('');
+  // Settings that arrive after a failed save, from this board or another client, are news enough to drop its error.
+  useEffect(() => setPinError(''), [state.projects]);
   const openMenu = useCallback((dir: string, row: HTMLElement, at?: { x: number; y: number }) => {
     clearTimeout(timer.current);
     setPeek(null);

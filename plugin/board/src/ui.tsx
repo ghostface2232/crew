@@ -858,7 +858,9 @@ export function ContextMenu({ at, label, onClose, children }: { at: { x: number;
         event.preventDefault();
         const list = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
         const index = list.indexOf(document.activeElement as HTMLElement);
-        list[(index + (event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus();
+        // With focus on none of them, Down takes the first and Up the last.
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        list[index < 0 ? (step > 0 ? 0 : list.length - 1) : (index + step + list.length) % list.length]?.focus();
       }}
     >
       {children}

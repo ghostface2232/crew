@@ -1359,6 +1359,21 @@ test('a project row\'s context menu changes its icon, and an unknown icon shows 
   await expect.poll(() => glyph(crew)).toBe(folder);
 });
 
+test('a pin that cannot be saved says why under the project list', async ({ page }) => {
+  const projects = page.getByRole('navigation', { name: 'Projects' });
+  await page.route('**/api/project-settings', (route) => route.fulfill({ status: 500, json: { error: 'Cannot save settings' } }));
+  await projects.getByRole('button', { name: 'Other', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pin Project' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Not saved: Cannot save settings');
+  await expect(projects.getByRole('group')).toHaveCount(0);
+  // The next pin that goes through clears it.
+  await page.unroute('**/api/project-settings');
+  await projects.getByRole('button', { name: 'Other', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pin Project' }).click();
+  await expect(projects.getByRole('group', { name: 'Pinned' }).getByRole('button')).toHaveText(['Other']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('a project row\'s context menu pins it under a Pinned heading, in the order projects were pinned', async ({ page, request }) => {
   const projects = page.getByRole('navigation', { name: 'Projects' });
   const pinned = projects.getByRole('group', { name: 'Pinned' });

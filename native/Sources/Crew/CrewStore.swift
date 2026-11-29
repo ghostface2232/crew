@@ -417,10 +417,11 @@ final class CrewStore {
     func setProjectSwitch(_ project: String, _ key: String, on: Bool) async {
         await saveProjectFlag(project, key, on, action: Self.projectSwitchKey(project))
     }
-    static func projectPinKey(_ project: String) -> String { "project-pin:\(project)" }
+    /// One key for every project, so the sidebar has one place to say that a pin was not saved.
+    static let projectPinKey = "project-pin"
     /// Pins a project to the sidebar or takes the pin off. The daemon records when, which orders the pinned ones.
     func setProjectPinned(_ project: String, _ pinned: Bool) async {
-        await saveProjectFlag(project, "pinned", pinned, action: Self.projectPinKey(project))
+        await saveProjectFlag(project, "pinned", pinned, action: Self.projectPinKey)
     }
     private func saveProjectFlag(_ project: String, _ key: String, _ on: Bool, action: String) async {
         struct Change: Encodable, Sendable { var project: String; var changes: [String: Bool] }

@@ -1640,6 +1640,29 @@ test('the top bar keeps its controls on one row at every width', async ({ page }
   expect(await named('.search-label')()).toBe(false);
 });
 
+test('a jump in width folds the top bar without its controls running past its end', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1380, height: 800 });
+  await expect.poll(() => page.locator('.search-label').evaluate((element) => element.getBoundingClientRect().width > 1)).toBe(true);
+  // Every frame of the fold, from the first one it is committed in; in the Windows app the bar's end is where the window buttons begin.
+  const past = page.evaluate(() => new Promise<number[]>((resolve) => {
+    const bar = document.querySelector<HTMLElement>('.topbar-bar')!;
+    const found: number[] = [];
+    const start = performance.now();
+    const tick = () => {
+      const end = bar.getBoundingClientRect().right;
+      const right = bar.querySelector('.new-job')!.getBoundingClientRect().right;
+      if (bar.dataset.fold && right > end + 0.5) found.push(Math.round(right - end));
+      if (performance.now() - start < 800) requestAnimationFrame(tick);
+      else resolve(found);
+    };
+    requestAnimationFrame(tick);
+  }));
+  await page.setViewportSize({ width: 800, height: 800 });
+  expect(await past).toEqual([]);
+  await expect(page.locator('.topbar-bar')).toHaveAttribute('data-fold', /.+/);
+});
+
 test('cards arrive, move, and leave with the daemon\'s updates, as in the app', async ({ page, request }) => {
   // Tall enough that every card is in view: one out of it neither arrives nor leaves in motion.
   await page.setViewportSize({ width: 1440, height: 2000 });

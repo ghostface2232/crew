@@ -122,6 +122,8 @@ try {
   // Settings have no close button beside their sidebar; Escape closes them.
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Close without saving your changes?' }).getByRole('button', { name: 'Close', exact: true }).click();
+  // Settings stay on screen while they leave, with their controls still measured below; checked once they are gone.
+  await expect(page.locator('dialog')).toHaveCount(0);
 
   // No control lies under the window buttons, including at a narrow width with Settings open.
   const covered = () =>

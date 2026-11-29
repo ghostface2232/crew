@@ -289,6 +289,11 @@ export interface ProjectSettings {
    * shows a folder for a key it does not know, so the daemon checks only its shape, not the apps' lists.
    */
   icon?: string;
+  /**
+   * The time the project was pinned, in milliseconds since the Unix epoch. Apps show pinned projects in
+   * ascending order by this time.
+   */
+  pinned?: number;
 }
 export const PROJECT_SWITCHES = ['autonomy', 'watchAway', 'autoResume'] as const satisfies readonly (keyof ProjectSettings)[];
 /** The shape of an icon key: lowercase SF Symbol-style words joined by dots. */
@@ -488,7 +493,12 @@ function resolveProjects(given: unknown): Record<string, ProjectSettings> {
         settings.icon = value;
         continue;
       }
-      if (!(PROJECT_SWITCHES as readonly string[]).includes(key)) throw new Error(`projects.${project}.${key} is not a setting; use icon, ${PROJECT_SWITCHES.join(', ')}.`);
+      if (key === 'pinned') {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error(`projects.${project}.pinned must be the time it was pinned, in milliseconds.`);
+        settings.pinned = value;
+        continue;
+      }
+      if (!(PROJECT_SWITCHES as readonly string[]).includes(key)) throw new Error(`projects.${project}.${key} is not a setting; use icon, pinned, ${PROJECT_SWITCHES.join(', ')}.`);
       if (typeof value !== 'boolean') throw new Error(`projects.${project}.${key} must be true or false.`);
       if (value) settings[key as typeof PROJECT_SWITCHES[number]] = true;
     }

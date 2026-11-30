@@ -6,15 +6,33 @@ struct JobDetailView: View {
     let id: String
     @State private var detail: Job?
     @State private var events: [CrewEvent] = []
-    @State private var error = ""
+    @State private var detailError = ""
+    @State private var eventsError = ""
     @State private var retry = 0
+    /// Active detail-read task and pending-change flag for coalescing rapid updates.
+    @State private var reader: Task<Void, Never>?
+    @State private var changed = false
+    /// When the last detail read started; kept across readers, so one that ends before the next update still spaces them.
+    @State private var readAt: ContinuousClock.Instant?
     @State private var scrolled = false
     /// Files of the evidence the sheet shows, starting with the one pressed; empty while it is closed.
     @State private var viewed: [String] = []
+    private var error: String { detailError.isEmpty ? eventsError : detailError }
+    /// Live list summary; the header reads it so title and status update immediately.
+    private var current: Job? { store.state.jobs.first { $0.id == id } }
+    /// Full job from `/api/jobs/:id`, overlaid with live summary fields from `current` unless `detail` has a newer `seq`.
+    /// Keeps status, open requests, and worktree removal up to date while detail reloads are throttled.
     private var job: Job? {
-        guard var current = store.state.jobs.first(where: { $0.id == id }) else { return detail }
-        current.prompt = detail?.prompt ?? current.prompt
-        return current
+        guard var job = detail else { return nil }
+        guard let current, current.seq >= job.seq else { return job }
+        if current.worktree == nil { job.worktree = nil }
+        if current.result == nil { job.result = nil }
+        // What the detail says of its own turn's end no longer holds, as on the board (`drawerJob`).
+        if current.turns != job.turns || current.state != job.state { job.outcome = nil; job.outcomeContradiction = nil; job.liveDiff = nil }
+        job.state = current.state; job.phase = current.phase; job.waiting = current.waiting; job.stalled = current.stalled
+        job.turns = current.turns; job.endedAt = current.endedAt; job.activeAt = current.activeAt; job.error = current.error
+        job.tokens = current.tokens; job.seq = current.seq; job.delivered = current.delivered
+        return job
     }
     var body: some View {
         ScrollView {
@@ -31,27 +49,82 @@ struct JobDetailView: View {
         // The header stays while the details scroll under it. As a scroll view's bar, it gets the system's
         // soft edge effect: the content fades and blurs progressively beneath it instead of being cut off.
         .safeAreaBar(edge: .top) {
-            DetailHeader(title: job?.title, subtitle: job?.isActive == true ? job?.phase : nil, scrolled: scrolled, close: store.closeDetail) {
-                if let job { StatusLabel(state: job.stalled ? "stalled" : job.state, title: job.status) }
+            let header = current ?? job
+            DetailHeader(title: header?.title, subtitle: header?.isActive == true ? header?.phase : nil, scrolled: scrolled, close: store.closeDetail) {
+                if let header { StatusLabel(state: header.stalled ? "stalled" : header.state, title: header.status) }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, now in scrolled = now }
         .onExitCommand { store.closeDetail() }
-        .task(id: "\(id):\(store.revision):\(retry)") { await load() }
+        .task(id: "\(id):\(store.revision):\(retry)") {
+            refresh()
+            await loadEvents()
+        }
+        // Re-read on any version bump: detail-only fields can change even when seq stays the same.
+        .onChange(of: store.jobVersion(id)) { refresh() }
+        .onDisappear { reader?.cancel() }
     }
-    private func load() async {
-        error = ""
-        let version = store.jobVersion(id)
+    /// Projection clearing values a running turn rewrites in place, like `Job.placed` for lists, so only layout changes animate.
+    private static func laidOut(_ job: Job) -> Job {
+        var job = job
+        job.phase = ""; job.activeAt = 0; job.seq = 0; job.delivered = 0
+        job.tokens = job.tokens.map { _ in 0 }
+        job.tokenUse = job.tokenUse.map { _ in TokenUse(input: 0, cachedInput: 0, output: 0, turn: 0) }
+        job.context = job.context.map { _ in ContextUse(used: 0, size: 0) }
+        job.liveDiff = job.liveDiff.map { LiveDiff(turn: $0.turn, at: 0, chars: 0) }
+        return job
+    }
+    /// Minimum interval between starting detail reads while a job only progresses; running turns emit
+    /// rapid updates, and detail-only fields (token breakdown, context) can lag.
+    private static let readGap: Duration = .seconds(2)
+    /// Whether the list summary's state, turn, or open request moved past the last detail read,
+    /// bypassing `readGap` so reports, answer controls, and outcomes appear at once.
+    private var transitioned: Bool {
+        guard let current, let detail else { return false }
+        return current.state != detail.state || current.turns != detail.turns || current.waiting?.id != detail.waiting?.id
+    }
+    /// Schedules a detail read, coalescing updates during an active read or `readGap` into one trailing read.
+    private func refresh() {
+        changed = true
+        guard reader == nil else { return }
+        reader = Task {
+            while changed && !Task.isCancelled {
+                if let readAt {
+                    while !transitioned && ContinuousClock.now < readAt + Self.readGap && !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                }
+                if Task.isCancelled { break }
+                changed = false
+                readAt = .now
+                do {
+                    let fetched: Job = try await store.api.request("/api/jobs/\(id)")
+                    // Match the store's arrival motion (native/AGENTS.md): skip animation for in-place
+                    // running-turn updates so only layout or error-state changes animate.
+                    if detailError.isEmpty, let previous = detail, Self.laidOut(previous) == Self.laidOut(fetched) {
+                        detail = fetched
+                    } else {
+                        Motion.arrive {
+                            detail = fetched
+                            detailError = ""
+                        }
+                    }
+                } catch {
+                    if !Task.isCancelled { detailError = error.localizedDescription }
+                }
+            }
+            reader = nil
+        }
+    }
+    private func loadEvents() async {
+        eventsError = ""
         do {
-            async let fetched: Job = store.api.request("/api/jobs/\(id)")
-            async let history: [CrewEvent] = store.api.request("/api/jobs/\(id)/events")
-            let result = try await (fetched, history)
+            let history: [CrewEvent] = try await store.api.request("/api/jobs/\(id)/events")
             try Task.checkCancellation()
-            detail = result.0; events = result.1
-            store.applyJob(result.0, since: version)
+            events = history
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { eventsError = error.localizedDescription }
         }
     }
     @ViewBuilder private func contents(_ job: Job) -> some View {
@@ -71,7 +144,7 @@ struct JobDetailView: View {
             if let preset = job.preset { fact(String(localized: "Preset"), localizedCrewLabel(preset.capitalized)) }
             fact(String(localized: "Project"), job.projectPath)
             fact(String(localized: "Duration"), elapsed((job.endedAt ?? store.now) - job.createdAt))
-            if let worktree = job.worktree { fact(String(localized: "Branch"), worktree.branch) }
+            if let branch = job.worktree?.branch { fact(String(localized: "Branch"), branch) }
             if let tokens = job.tokens { fact(String(localized: "Tokens"), tokens.formatted()) }
             if let use = job.tokenUse {
                 fact(String(localized: "Of which"), String(localized: "\(use.cachedInput.formatted()) cached input · \((use.input - use.cachedInput).formatted()) uncached input · \(use.output.formatted()) output") + (job.turns > 1 ? String(localized: " · \(use.turn.formatted()) in the latest turn") : ""))
@@ -88,17 +161,18 @@ struct JobDetailView: View {
             detailSection(String(localized: "Changes"), symbol: "arrow.triangle.branch") {
                 Text(result.stat.isEmpty ? String(localized: "No files changed") : result.stat).font(Typeface.code).textSelection(.enabled)
                 if let commit = result.commit { Text("Commit \(commit)").font(Typeface.caption).textSelection(.enabled) }
-                ForEach(Array(Set(result.files + result.outOfScope)).sorted(), id: \.self) { file in
+                let files = result.files ?? [], outOfScope = result.outOfScope ?? []
+                ForEach(Array(Set(files + outOfScope)).sorted(), id: \.self) { file in
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text(file).font(Typeface.code).textSelection(.enabled)
-                        if result.outOfScope.contains(file) {
-                            ErrorLabel(message: result.files.contains(file) ? String(localized: "Outside the allowed targets") : String(localized: "Outside the workspace")).font(Typeface.caption)
+                        if outOfScope.contains(file) {
+                            ErrorLabel(message: files.contains(file) ? String(localized: "Outside the allowed targets") : String(localized: "Outside the workspace")).font(Typeface.caption)
                         }
                     }
                 }
                 // A section's own action ends it at the trailing edge; an item's sits on the item's header row.
-                if let tree = job.worktree, !result.files.isEmpty {
-                    HStack { Spacer(minLength: 0); CopyButton(title: String(localized: "Diff Command"), text: "git diff \(tree.base.prefix(8))..\(tree.branch)", help: String(localized: "Copy the command that shows this job's changes")) }
+                if let base = job.worktree?.base, let branch = job.worktree?.branch, !files.isEmpty {
+                    HStack { Spacer(minLength: 0); CopyButton(title: String(localized: "Diff Command"), text: "git diff \(base.prefix(8))..\(branch)", help: String(localized: "Copy the command that shows this job's changes")) }
                 }
             }
         }
@@ -147,9 +221,9 @@ struct JobDetailView: View {
                 if job.retrying != nil { Text("Sent back once with your approval.").font(Typeface.callout).foregroundStyle(.secondary) }
             }
         }
-        if !job.notes.isEmpty {
+        if let notes = job.notes, !notes.isEmpty {
             detailSection(String(localized: "Notes"), symbol: "note.text") {
-                ForEach(Array(job.notes.enumerated()), id: \.offset) { _, note in Text(noteText(note)).font(Typeface.callout).textSelection(.enabled) }
+                ForEach(Array(notes.enumerated()), id: \.offset) { _, note in Text(noteText(note)).font(Typeface.callout).textSelection(.enabled) }
             }
         }
         let conversation = job.hasConversation ? job.exchange : nil
@@ -165,9 +239,9 @@ struct JobDetailView: View {
                 }
                 if job.debateConcluded { DebateConcludedNote() }
             }
-        } else if !job.report.isEmpty {
+        } else if let report = job.report, !report.isEmpty {
             detailSection(String(localized: "Report"), symbol: "doc.text") {
-                ReportText(report: job.report)
+                ReportText(report: report)
             }
         }
         if job.debateConcluded {
@@ -615,11 +689,11 @@ private struct VerificationView: View {
             if let check = receipt.check {
                 DetailItem(title: checkTitle(check), symbol: checkSymbol(check), tint: receipt.stale != nil ? .secondary : checkColor(check)) {
                     if let skipped = check.skipped { Text(skipped.prefix(1).uppercased() + skipped.dropFirst() + ".").font(Typeface.caption).foregroundStyle(.secondary) }
-                    Text(check.command).font(Typeface.code).textSelection(.enabled)
-                    Text(caption(receipt, extra: check.skipped == nil ? duration(check.ms) + (check.sandboxed ? "" : String(localized: " · not sandboxed")) : nil)).font(Typeface.caption).foregroundStyle(.secondary)
-                    if check.skipped == nil && check.exit != 0 && !check.output.isEmpty {
+                    if let command = check.command { Text(command).font(Typeface.code).textSelection(.enabled) }
+                    Text(caption(receipt, extra: check.skipped == nil ? check.ms.map(duration).map { $0 + (check.sandboxed == false ? String(localized: " · not sandboxed") : "") } : nil)).font(Typeface.caption).foregroundStyle(.secondary)
+                    if check.skipped == nil && check.exit != 0, let output = check.output, !output.isEmpty {
                         if outputShown {
-                            Text(check.output.split(separator: "\n", omittingEmptySubsequences: false).suffix(15).joined(separator: "\n"))
+                            Text(output.split(separator: "\n", omittingEmptySubsequences: false).suffix(15).joined(separator: "\n"))
                                 .font(Typeface.codeSmall).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -655,20 +729,20 @@ private struct VerificationView: View {
     // A stale result keeps its words but loses its color: it describes a tree that is gone.
     private func checkTitle(_ check: CheckResult) -> String {
         check.skipped != nil ? String(localized: "Check not run")
-            : check.timedOut ? String(localized: "Check timed out after \(duration(check.ms))")
+            : check.timedOut == true ? String(localized: "Check timed out after \(duration(check.ms ?? 0))")
             : check.exit == 0 ? String(localized: "Check passed")
             : check.exit == nil ? String(localized: "Check stopped before it finished")
             : String(localized: "Check failed with exit code \(check.exit!)")
     }
     private func checkSymbol(_ check: CheckResult) -> String {
-        check.skipped != nil ? "minus.circle" : check.timedOut ? "clock.badge.exclamationmark" : check.exit == 0 ? "checkmark.circle.fill" : "xmark.octagon.fill"
+        check.skipped != nil ? "minus.circle" : check.timedOut == true ? "clock.badge.exclamationmark" : check.exit == 0 ? "checkmark.circle.fill" : "xmark.octagon.fill"
     }
     private func checkColor(_ check: CheckResult) -> Color {
-        check.skipped != nil ? .secondary : check.timedOut ? Palette.warning : check.exit == 0 ? Palette.success : Palette.danger
+        check.skipped != nil ? .secondary : check.timedOut == true ? Palette.warning : check.exit == 0 ? Palette.success : Palette.danger
     }
 
     private func caption(_ receipt: TurnReceipt, extra: String?) -> String {
-        [String(localized: "Turn \(receipt.turn)"), extra].compactMap { $0 }.joined(separator: " · ")
+        [receipt.turn.map { String(localized: "Turn \($0)") }, extra].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func duration(_ ms: Double) -> String {

@@ -18,9 +18,59 @@ import { autoResumesLeft } from '../plugin/bridge/jobs.ts';
 import type { Job } from '../plugin/bridge/jobs.ts';
 import { saveProjectSettings } from '../plugin/bridge/settings.ts';
 import { parseCache } from '../plugin/bridge/usage.ts';
+import { job as fixtureJob, NOW } from './e2e/fixtures.ts';
+import { jobSummary } from '../plugin/bridge/job-summary.ts';
 import { clientJson } from '../plugin/bridge/text.ts';
 
 const source = fs.readFileSync(new URL('../plugin/bridge/daemon.ts', import.meta.url), 'utf8');
+
+test('state and phase broadcasts carry job summaries independent of history length', (t) => {
+  const jobs = Array.from({ length: 64 }, (_, index) => {
+    const job = fixtureJob({ id: `cx-${index}`, turns: 6, state: 'done', endedAt: NOW });
+    for (let turn = 1; turn <= job.turns; turn++) {
+      const files = Array.from({ length: 8 }, (_, n) => `src/board/feature-${index}/component-${n}.ts`);
+      job.report = ['## Outcome', 'done', '## Changes', ...files.map((file) => `- ${file} now reads the saved selection for this project.`),
+        '## Verification', 'Typecheck and the focused board tests passed.'].join('\n');
+      (job.exchange ??= []).push({ turn, from: 'lead', text: 'Keep the selected project when the board reconnects.', at: NOW },
+        { turn, from: 'worker', text: job.report, at: NOW });
+      (job.receipts ??= []).push({ turn, at: NOW, head: 'abc123', check: { command: 'npm test', exit: 0,
+        output: files.map((file) => `PASS ${file} restores project state`).join('\n'), timedOut: false, ms: 450, sandboxed: true } });
+      (job.news ??= []).push({ seq: turn, eventSeq: turn, kind: 'done', reason: 'The worker finished its turn.', acked: turn < 6, offers: 1 });
+      job.rounds!.push({ ...job.rounds![0], turn, files });
+    }
+    return job;
+  });
+  const config = resolveConfig({});
+  const events: [string, unknown][] = [];
+  const context = vm.createContext({
+    jobs: { list: () => jobs, recent: [] }, missions: { list: () => [] }, pulls: { list: () => [] }, pullView: () => {},
+    liveConfig: () => config, config, refreshAntigravityModels: () => {}, claude: { sessions: new Map() },
+    VERSION: '', ROLE_INFO: [], codex: {}, agents: () => ({}), usage: { current: () => ({}) }, modelScores: () => [],
+    jobSummary, broadcast: (kind: string, value: unknown) => events.push([kind, value]),
+    loadJobs: (hooks: object) => hooks,
+  });
+  const load = (start: string, end: string, expression: string) =>
+    vm.runInContext(stripTypeScriptTypes(source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))) + expression, context);
+  const state = load('function state()', '\n/**', '; state()');
+  const before = Buffer.byteLength(JSON.stringify(jobs));
+  const after = Buffer.byteLength(JSON.stringify(state.jobs));
+  t.diagnostic(`64 jobs: ${before} bytes before, ${after} bytes after`);
+  assert.ok(after * 10 <= before);
+  assert.deepEqual(state.jobs[0].receipts, [{ check: { exit: 0, skipped: undefined } }]);
+  assert.deepEqual(state.jobs[0].news, [{ acked: false }]);
+  assert.equal(state.jobs[0].exchange, undefined);
+  const previous = JSON.stringify(state.jobs[0]);
+  jobs[0].exchange!.push(...jobs[0].exchange!);
+  jobs[0].rounds!.push(...jobs[0].rounds!);
+  jobs[0].receipts!.push(...jobs[0].receipts!);
+  jobs[0].news!.push(...jobs[0].news!);
+  assert.equal(JSON.stringify(jobSummary(jobs[0])), previous);
+  load('function broadcastJob(', '\n/**', '');
+  const hooks = load('const jobs: Jobs = loadJobs(', 'usage.setModels', '; jobs');
+  jobs[0].phase = 'Checking the final diff';
+  hooks.onJob(jobs[0]);
+  assert.deepEqual(events, [['job', { ...state.jobs[0], phase: jobs[0].phase }]]);
+});
 
 function bindHarness(occupied: number[], record: () => { port: number; pid: number } | null) {
   const tried: number[] = [];

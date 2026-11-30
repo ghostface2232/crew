@@ -10,7 +10,7 @@ import {
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import type { ReactNode } from 'react';
-import type { BoardJob, CrewEvent, Snapshot } from './types.ts';
+import type { BoardJob, JobSummary, CrewEvent, Snapshot } from './types.ts';
 import { actions, drafts, request } from './api.ts';
 import { board, mergeEvents } from './store.ts';
 import { elapsed, evidenceTurn, jobLabel, jobRole, MAX_COMPARED, NAMES, orderEvidence, projectOf, roleLabel, sessionAgent } from './model.ts';
@@ -584,13 +584,27 @@ function FollowUp({ job }: { job: BoardJob }) {
   );
 }
 
-/**
- * The job the panel shows: the live one, with the prompt and instructions only the fetched detail carries. Nothing
- * else comes from the detail, which would bring back what the daemon has since removed, such as the last turn's outcome.
- */
-export function drawerJob(detail: BoardJob | null, current?: BoardJob): BoardJob | undefined {
-  if (!detail || !current) return current ?? detail ?? undefined;
-  return { ...current, prompt: detail.prompt, instructions: detail.instructions };
+// Older daemons send the whole job in each frame. Its missing optional fields supersede the fetched detail.
+export function drawerJob(detail: BoardJob | null, current?: JobSummary | BoardJob): BoardJob | undefined {
+  if (current && 'report' in current) return { ...current, prompt: detail?.prompt, instructions: detail?.instructions };
+  // A detail read after the summary was sent is the newer of the two, as the app takes it.
+  if (!current || !detail || detail.id !== current.id || detail.seq > current.seq) return detail ?? undefined;
+  // Until the detail is read again, the summary's newer live fields show over it, so the drawer keeps its open
+  // sections, focus and drafts through a change of state. The summary's worktree and result are partial: they only
+  // say whether there still is one.
+  const { worktree, result, receipts: _, news: __, ...live } = current;
+  const merged: BoardJob = { ...detail, ...live, worktree: worktree ? detail.worktree : null, result: result ? detail.result : null };
+  if (current.turns === detail.turns && current.state === detail.state) return merged;
+  // What the detail says of its own turn's end no longer holds.
+  return { ...merged, outcome: undefined, outcomeContradiction: undefined, liveDiff: undefined };
+}
+
+/** How long a drawer waits between reads of the whole job while the job only progresses, as JobDetailView does. */
+const DETAIL_GAP_MS = 2000;
+
+/** Whether the summary reports a change the loaded detail does not show yet: a new state, turn, or waiting request. */
+function transitioned(detail: BoardJob | null, current?: JobSummary) {
+  return Boolean(detail && current && (current.state !== detail.state || current.turns !== detail.turns || current.waiting?.id !== detail.waiting?.id));
 }
 
 /** JobDetailView in the app: status and close, then the job, its facts, results and controls. */
@@ -603,37 +617,69 @@ export function JobDrawer({ id, state, close }: { id: string; state: Snapshot; c
 
 const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, roleInfo, revision, connection, close }: {
   id: string;
-  current?: BoardJob;
+  current?: JobSummary;
   streamLog: CrewEvent[];
   close: () => void;
 } & Pick<Snapshot, 'agents' | 'roleInfo' | 'revision' | 'connection'>) {
   useLanguage();
   const [detail, setDetail] = useState<BoardJob | null>(null);
   const [log, setLog] = useState<CrewEvent[]>([]);
-  const [error, setError] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [logError, setLogError] = useState('');
+  const error = detailError || logError;
   const [retry, setRetry] = useState(0);
   const job = drawerJob(detail, current);
-  const cancelKey = `cancel:${id}:${job?.turns ?? 1}`;
+  const cancelKey = `cancel:${id}:${(current ?? job)?.turns ?? 1}`;
   const cancelling = useAction(cancelKey);
+  const refreshDetail = useRef<(now: boolean) => void>(undefined);
   useEffect(() => {
     const abort = new AbortController();
-    setError('');
-    void Promise.all([
-      request<BoardJob>(`/api/jobs/${id}`, undefined, abort.signal),
-      request<CrewEvent[]>(`/api/jobs/${id}/events`, undefined, abort.signal),
-    ]).then(
-      ([result, events]) => {
-        if (!abort.signal.aborted) {
-          setDetail(result);
-          setLog(events);
+    setLogError('');
+    setDetailError('');
+    void request<CrewEvent[]>(`/api/jobs/${id}/events`, undefined, abort.signal)
+      .then((events) => { if (!abort.signal.aborted) setLog(events); },
+        (cause: Error) => { if (!abort.signal.aborted) setLogError(cause.message); });
+
+    // A phase can change again before the detail arrives. Finish the read and fetch the latest once more.
+    let reading = false;
+    let pending = false;
+    let urgent = false;
+    let started = 0;
+    let wake: (() => void) | undefined;
+    abort.signal.addEventListener('abort', () => wake?.());
+    refreshDetail.current = async (now) => {
+      pending = true;
+      if (now) {
+        urgent = true;
+        wake?.();
+      }
+      if (reading) return;
+      reading = true;
+      while (pending && !abort.signal.aborted) {
+        // As in the app: while the job only progresses, the summary already shows its state, phase and tokens, so the
+        // whole job is read at most every DETAIL_GAP_MS; a new state, turn or request is read at once.
+        const wait = started + DETAIL_GAP_MS - Date.now();
+        if (wait > 0 && !urgent) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, wait); });
+        wake = undefined;
+        if (abort.signal.aborted) break;
+        pending = false;
+        urgent = false;
+        started = Date.now();
+        try {
+          const result = await request<BoardJob>(`/api/jobs/${id}`, undefined, abort.signal);
+          if (!abort.signal.aborted) {
+            setDetail(result);
+            setDetailError('');
+          }
+        } catch (cause) {
+          if (!abort.signal.aborted) setDetailError((cause as Error).message);
         }
-      },
-      (cause: Error) => {
-        if (!abort.signal.aborted) setError(cause.message);
-      },
-    );
-    return () => abort.abort();
+      }
+      reading = false;
+    };
+    return () => { abort.abort(); refreshDetail.current = undefined; };
   }, [id, retry, revision]);
+  useEffect(() => { refreshDetail.current?.(transitioned(detail, current)); }, [current, id, retry, revision]);
   const events = useMemo(() => mergeEvents(log, streamLog, 80), [log, streamLog]);
   const refusals = job?.refusals?.filter((refusal) => refusal.turn === job.turns) ?? [];
   const live = connection === 'live';
@@ -655,15 +701,16 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
         ...(job.shared?.length ? [[t('Instructions'), sharedLabel(job)] as [string, string]] : []),
       ]
     : [];
+  const header = current ?? job;
   const result = job?.result;
   const files = result ? [...new Set([...result.files, ...result.outOfScope])].sort() : [];
   return (
     <DetailPanel
-      label={job?.title ?? t('Job details')}
+      label={header?.title ?? t('Job details')}
       close={close}
-      chip={job && <Chip state={jobStatusState(job)}>{jobLabel(job)}</Chip>}
-      title={job?.title}
-      subtitle={job?.endedAt == null ? job?.phase : undefined}
+      chip={header && <Chip state={jobStatusState(header)}>{jobLabel(header)}</Chip>}
+      title={header?.title}
+      subtitle={header?.endedAt == null ? header?.phase : undefined}
     >
       {error && (
         <div role="alert" className="detail-title">

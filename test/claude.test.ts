@@ -454,3 +454,14 @@ test('only a Codex session leaves out a prompt that reads like the queued note C
   hook('UserPromptSubmit', { prompt: note });
   assert.deepEqual(sessions.recentPrompts('s1').map((p) => p.text), [note]);
 });
+
+test('a call whose PostToolUse never came is closed when the turn ends, so a later prompt names the right call', () => {
+  const { sessions, hook } = tracker();
+  hook('UserPromptSubmit', { prompt: 'Go' });
+  hook('PreToolUse', { tool_name: 'Read', tool_use_id: 't1', tool_input: { file_path: '/w/a.ts' } });
+  hook('Stop', {});
+  hook('UserPromptSubmit', { prompt: 'Push' });
+  hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 't2', tool_input: { command: 'git push' } });
+  hook('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' });
+  assert.deepEqual(sessions.sessions.get('s1')!.ask, { tool: 'Bash', input: 'git push' });
+});

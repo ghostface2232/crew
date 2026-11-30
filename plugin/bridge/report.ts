@@ -1,4 +1,4 @@
-import { api } from './client.ts';
+import { hookApi } from './hook-client.ts';
 
 /**
  * Reports a Claude Code or Codex hook event to the status board (`report.ts codex` for Codex, whose payloads carry the
@@ -16,7 +16,7 @@ try {
   // The desktop app's own id for the session (local_…), which its claude:// links open. A CLI session has none, and a
   // Codex started from a Claude Code terminal inherits the variable, so only Claude's hooks pass it.
   else if (process.env.CLAUDE_CODE_HOST_SESSION_ID) payload.desktop_session_id = process.env.CLAUDE_CODE_HOST_SESSION_ID;
-  await api('POST', '/api/hooks/claude', payload, AbortSignal.timeout(2000));
+  await hookApi('POST', '/api/hooks/claude', payload, AbortSignal.timeout(2000));
 } catch {
   // Reporting is best-effort.
 }

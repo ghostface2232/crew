@@ -10,6 +10,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { healthProof } from '../plugin/bridge/auth.ts';
 import { Jobs } from '../plugin/bridge/jobs.ts';
 import type { Adapter, Job, JobCtl } from '../plugin/bridge/jobs.ts';
 import { resolveConfig } from '../plugin/bridge/config.ts';
@@ -317,7 +318,7 @@ test('notification routes require authentication; boundaries acknowledge confirm
     WORKER_ROUTE: /^\/api\/jobs\/[\w-]+\/(?:questions|siblings|browser)$/,
     HttpError: class extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } },
     readJson: async (req: any) => { reads++; if (req.stopDuringBody) context.stopping = true; return req.body; },
-    jobs: h.jobs, view: (job: unknown) => job, broadcast: () => {},
+    jobs: h.jobs, view: (job: unknown) => job, broadcast: () => {}, broadcastJob: () => {},
     claude: { sessions: new Map(), ingest: () => { ingested++; } }, locate: () => {},
     missions: { list: () => [], followUpHint: (session: string) => `hint for ${session}`, resumeText: (session: string) => `plan of ${session}`, finish: (id: string, input: unknown) => ({ id, input }) },
     pulls: { list: () => [], tick: async (session: string) => { appeared.push(session); } },
@@ -448,11 +449,14 @@ test('the wake hook runs when its plugin folder is reached through a link', asyn
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const linked = path.join(dir, 'bridge');
   fs.symlinkSync(fileURLToPath(new URL('../plugin/bridge', import.meta.url)), linked, 'junction');
+  const token = 'test-token';
+  fs.writeFileSync(path.join(dir, 'token'), token);
   const requests: (string | undefined)[] = [];
   const daemon = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url?.startsWith('/api/health?')) {
-      res.end(JSON.stringify({ name: 'crew', pid: process.pid }));
+      const challenge = new URL(req.url, 'http://localhost').searchParams.get('challenge');
+      res.end(JSON.stringify({ name: 'crew', pid: process.pid, proof: healthProof(token, challenge) }));
       return;
     }
     requests.push(req.url);

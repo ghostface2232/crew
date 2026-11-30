@@ -247,6 +247,25 @@ func event<T: Encodable>(_ name: String, _ value: T) throws -> ServerEvent {
         try state.receive(ServerEvent(name: "preset", data: Data(#"{"preset":"turbo","presets":{}}"#.utf8)))
         #expect(state.preset == nil)
     }
+    @Test func jobSummariesFromTheStateAndTheStreamDecode() throws {
+        // As plugin/bridge/job-summary.ts sends a job in lists: no report, notes, or prompt, and trimmed nested values.
+        let summary = #"{"id":"cx-1","kind":"delegate","role":"delegate","agent":"codex","title":"Build","state":"done","phase":"finished","project":"/p","root":"/p","cwd":"/w","lead":"s","mission":"m-1","missionStep":1,"taskId":"t","exclusive":false,"runsApp":false,"createdAt":1,"activeAt":2,"endedAt":3,"turns":2,"stalled":false,"waiting":null,"error":null,"tokens":40,"seq":5,"delivered":4,"cleanupPending":false,"worktree":{"path":"/w"},"result":{"stat":"1 file changed"},"receipts":[{"check":{"exit":1}}],"news":[{"acked":false}]}"#
+        var state = BoardState()
+        try state.receive(ServerEvent(name: "state", data: Data(#"{"now":0,"jobs":[\#(summary)],"missions":[],"claude":[],"agents":{},"roles":{},"limits":{},"events":[]}"#.utf8)))
+        let job = try #require(state.jobs.first)
+        #expect(job.report == nil && job.notes == nil && job.worktree?.path == "/w" && job.worktree?.branch == nil)
+        #expect(job.result?.stat == "1 file changed" && job.result?.files == nil && job.receipts?.last?.check?.exit == 1)
+        #expect(job.isUnsettled && job.status == String(localized: "Done"))
+        let running = summary.replacingOccurrences(of: #""state":"done""#, with: #""state":"running""#)
+        #expect(try state.receive(ServerEvent(name: "job", data: Data(running.utf8))) == "cx-1")
+        #expect(state.jobs.count == 1 && state.jobs[0].state == "running")
+        // An action's response brings the full job into the list until the next summary replaces it; lists show the same.
+        var full = job
+        full.report = "Done."; full.notes = ["note"]; full.worktree = Worktree(path: "/w", branch: "crew-cx-1", base: "abc")
+        full.result = JobResult(files: ["a"], stat: "1 file changed", outOfScope: []); full.exchange = [ExchangeEntry(turn: 1, from: "lead", text: "Go", at: 1)]
+        full.receipts = [TurnReceipt(turn: 2, check: CheckResult(command: "true", exit: 1, timedOut: false, output: "", ms: 1, sandboxed: true), at: 3)]
+        #expect(full != job && full.placed == job.placed)
+    }
     @Test func languageSettingIsReadFromStateAndEventsAndAbsentFromAnOlderDaemon() throws {
         var state = try fixture()
         #expect(state.language == nil && state.hasLanguageSetting == nil)

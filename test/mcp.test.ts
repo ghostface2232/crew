@@ -813,3 +813,130 @@ test('a Codex session says hello once, retries a failed hello or one with no fol
   await codexSession({ sessionId: 'tui', 'x-codex-turn-metadata': '{not json' });
   assert.deepEqual(hellos.slice(-3), ['/api/lead/hello app codex desktop', '/api/lead/hello app-json codex desktop', '/api/lead/hello tui codex']);
 });
+
+test('a per-tool hook reports through the server, rebuilt as report.ts sends it, and is answered only once the daemon has it', async (t) => {
+  const { createServer } = await import('node:http');
+  const { healthProof } = await import('../plugin/bridge/auth.ts');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-hook-'));
+  const token = 'a'.repeat(64);
+  fs.writeFileSync(path.join(home, 'token'), `${token}\n`);
+  const posts: any[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const daemon = createServer((req, res) => {
+    const url = new URL(req.url!, 'http://x');
+    if (url.pathname === '/api/health') return res.end(JSON.stringify({ name: 'crew', pid: process.pid, version: '0', proof: healthProof(token, url.searchParams.get('challenge')) }));
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', async () => {
+      assert.equal(req.headers.authorization, `Bearer ${token}`);
+      posts.push({ route: url.pathname, body: JSON.parse(body) });
+      await held;
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve));
+  const port = (daemon.address() as any).port;
+  const child = spawn(process.execPath, [path.resolve('plugin/bridge/mcp.ts')], { env: { ...process.env, CREW_HOME: home, CREW_PORT: String(port), CLAUDE_CODE_HOST_SESSION_ID: 'local_abc' }, stdio: ['pipe', 'pipe', 'ignore'] });
+  t.after(() => { child.kill(); daemon.close(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
+  const replies = new Map<number, (msg: any) => void>();
+  readline.createInterface({ input: child.stdout! }).on('line', (line) => { const msg = JSON.parse(line); replies.get(msg.id)?.(msg); });
+  let id = 0;
+  // A server that dies fails the test instead of leaving it waiting.
+  const exited = new Promise<never>((_, reject) => child.once('exit', (code) => reject(new Error(`mcp.ts exited (${code})`))));
+  exited.catch(() => {});
+  const request = (method: string, params: object) => Promise.race([exited, new Promise<any>((resolve) => {
+    replies.set(++id, resolve);
+    child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  })]);
+  const posted = async (count: number) => {
+    for (const deadline = Date.now() + 5000; posts.length < count; await new Promise((resolve) => setTimeout(resolve, 10))) {
+      assert.ok(Date.now() < deadline, `the daemon got ${posts.length} of ${count} reports`);
+    }
+  };
+
+  // Listed for the host to call, kept from the model.
+  const listed = (await request('tools/list', {})).result.tools.find((tool: any) => tool.name === 'hook');
+  assert.deepEqual(listed._meta, { ui: { visibility: ['app'] } });
+
+  // As the mcp_tool hook interpolates them: absent fields empty, objects as JSON text.
+  const fields = { hook_event_name: 'PostToolUse', session_id: 's1', session_title: '', cwd: '/w/app', transcript_path: '/t.jsonl', agent_id: '', agent_type: '', agent_transcript_path: '', tool_name: 'Read', tool_use_id: 'toolu_1', tool_input: '{"file_path":"/w/app/a.ts"}', tool_response: '{"file":{"content":"secret"}}', error: '' };
+  let answered = false;
+  const reply = request('tools/call', { name: 'hook', arguments: fields }).then((msg) => { answered = true; return msg; });
+  await posted(1);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(answered, false, 'the hook waits for the daemon, so the next event cannot overtake this one');
+  release();
+  assert.deepEqual((await reply).result, { content: [] });
+  assert.deepEqual(posts[0], {
+    route: '/api/hooks/claude',
+    body: { hook_event_name: 'PostToolUse', session_id: 's1', cwd: '/w/app', transcript_path: '/t.jsonl', tool_name: 'Read', tool_use_id: 'toolu_1', tool_input: { file_path: '/w/app/a.ts' }, desktop_session_id: 'local_abc' },
+  });
+
+  // A Crew tool's result goes through as text, for the daemon's receipt check.
+  const digest = 'Receipt: 192a116a-acaf-4d01-ab09-d8fd1f5468c1\n"quoted"';
+  await request('tools/call', { name: 'hook', arguments: { ...fields, tool_name: 'mcp__plugin_crew_crew__status', tool_response: JSON.stringify([{ type: 'text', text: digest }]) } });
+  assert.equal(posts[1].body.tool_response, JSON.stringify([{ type: 'text', text: digest }]));
+
+  // Its general PostToolUse entry, which passes no tool_response, leaves the report to that one.
+  const { tool_response: _, ...general } = fields;
+  await request('tools/call', { name: 'hook', arguments: { ...general, tool_name: 'mcp__plugin_crew_crew__status' } });
+  // Anything but a per-tool event is the command hooks' to send: a direct call cannot end another session.
+  await request('tools/call', { name: 'hook', arguments: { ...fields, hook_event_name: 'SessionEnd', session_id: 'someone-else' } });
+  await request('tools/call', { name: 'hook', arguments: { ...general, tool_name: 'Grep', tool_use_id: 'toolu_3' } });
+  await posted(3);
+  assert.deepEqual(posts.slice(2).map((post) => post.body.tool_name), ['Grep']);
+});
+
+test('sub-agent hooks go through the server, which leaves the turn boundaries to the hook commands', async (t) => {
+  const { createServer } = await import('node:http');
+  const { healthProof } = await import('../plugin/bridge/auth.ts');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-agent-hook-'));
+  const token = 'b'.repeat(64);
+  fs.writeFileSync(path.join(home, 'token'), `${token}\n`);
+  fs.writeFileSync(path.join(home, 'instructions.md'), 'Build with pnpm.\n');
+  const posts: { route: string; body: any }[] = [];
+  let failing = false;
+  const daemon = createServer((req, res) => {
+    const url = new URL(req.url!, 'http://x');
+    if (url.pathname === '/api/health') return res.end(JSON.stringify({ name: 'crew', pid: process.pid, version: '0', proof: healthProof(token, url.searchParams.get('challenge')) }));
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      posts.push({ route: url.pathname, body: JSON.parse(body) });
+      res.statusCode = failing ? 500 : 200;
+      res.end(failing ? '{"error":"down"}' : '{}');
+    });
+  });
+  await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve));
+  const child = spawn(process.execPath, [path.resolve('plugin/bridge/mcp.ts')], { env: { ...process.env, CREW_HOME: home, CREW_PORT: String((daemon.address() as any).port) }, stdio: ['pipe', 'pipe', 'ignore'] });
+  t.after(() => { child.kill(); daemon.close(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
+  const replies = new Map<number, (msg: any) => void>();
+  readline.createInterface({ input: child.stdout! }).on('line', (line) => { const msg = JSON.parse(line); replies.get(msg.id)?.(msg); });
+  const exited = new Promise<never>((_, reject) => child.once('exit', (code) => reject(new Error(`mcp.ts exited (${code})`))));
+  exited.catch(() => {});
+  let id = 0;
+  const base = { session_id: 's1', session_title: '', cwd: home, transcript_path: '', agent_id: '', agent_type: '', agent_transcript_path: '' };
+  const hook = async (args: object) => {
+    const msg = await Promise.race([exited, new Promise<any>((resolve) => {
+      replies.set(++id, resolve);
+      child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'hook', arguments: { ...base, ...args } } }) + '\n');
+    })]);
+    return msg.result.content[0]?.text ? JSON.parse(msg.result.content[0].text) : null;
+  };
+
+  // A sub-agent is reported and given the shared instructions, as report.ts and context.ts did; one that only reads gets none.
+  const started = await hook({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' });
+  assert.match(started.hookSpecificOutput.additionalContext, /Build with pnpm\./);
+  assert.deepEqual(posts.map((post) => [post.route, post.body.agent_id]), [['/api/hooks/claude', 'a1']]);
+  assert.equal(await hook({ hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'Explore' }), null);
+  // A daemon that fails the report does not cost the sub-agent its instructions.
+  failing = true;
+  assert.match((await hook({ hook_event_name: 'SubagentStart', agent_id: 'a3', agent_type: 'general-purpose' })).hookSpecificOutput.additionalContext, /Build with pnpm\./);
+  failing = false;
+
+  // Turn boundaries offer and acknowledge news, so a call here, which may name any session, relays none of them.
+  posts.length = 0;
+  for (const hook_event_name of ['UserPromptSubmit', 'Stop', 'SessionStart', 'SessionEnd']) assert.equal(await hook({ hook_event_name }), null);
+  assert.deepEqual(posts, []);
+});

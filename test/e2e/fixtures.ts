@@ -40,7 +40,7 @@ export function job(overrides: Partial<BoardJob> = {}): BoardJob {
     ...overrides,
   };
 }
-export function fixture(): BoardState {
+export function fixture(): Omit<BoardState, 'jobs'> & { jobs: BoardJob[] } {
   return {
     now: NOW,
     jobs: [

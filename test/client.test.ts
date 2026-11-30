@@ -229,7 +229,7 @@ for (const [name, busy, rival] of [
   });
 }
 
-test('a hook report retries with the newly created token and exits successfully on failure', (t) => {
+test('the full client retries an unauthenticated request with the newly created token', (t) => {
   const reportHome = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-report-'));
   t.after(() => fs.rmSync(reportHome, { recursive: true, force: true }));
   const input = { hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: '한글' };
@@ -246,18 +246,20 @@ test('a hook report retries with the newly created token and exits successfully 
       if (!fs.existsSync(file)) fs.writeFileSync(file, 'a'.repeat(64));
       return Response.json({ error: 'unauthorized' }, { status: 401 });
     };
-    await import(${JSON.stringify(new URL('../plugin/bridge/report.ts', import.meta.url).href)});
+    const { api } = await import(${JSON.stringify(new URL('../plugin/bridge/client.ts', import.meta.url).href)});
+    await api('POST', '/api/hooks/claude', ${JSON.stringify(input)}).then(
+      () => { throw new Error('Expected final 401'); },
+      (error) => { if (!error.message.includes('refused this request')) throw error; },
+    );
   `], {
-    // The desktop app's id for the session goes along with the hook's payload.
-    env: { ...process.env, CREW_HOME: reportHome, CLAUDE_CODE_HOST_SESSION_ID: 'local_1' },
-    input: JSON.stringify(input), encoding: 'utf8', timeout: 5000,
+    env: { ...process.env, CREW_HOME: reportHome },
+    encoding: 'utf8', timeout: 5000,
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  const sent = { ...input, desktop_session_id: 'local_1' };
   assert.deepEqual(result.stdout.trim().split('\n').map((line) => JSON.parse(line)), [
-    ['/api/hooks/claude', null, sent],
-    ['/api/hooks/claude', `Bearer ${'a'.repeat(64)}`, sent],
+    ['/api/hooks/claude', null, input],
+    ['/api/hooks/claude', `Bearer ${'a'.repeat(64)}`, input],
   ]);
 });
 

@@ -7,7 +7,7 @@ import {
 } from '@fluentui/react-icons';
 import type { ProviderUsage } from '../../bridge/usage.ts';
 import type { Holder } from '../../bridge/config.ts';
-import type { BoardJob, CrewEvent, IssueList, Mission, SetupState, Snapshot, WorkerAgent } from './types.ts';
+import type { JobSummary, CrewEvent, IssueList, Mission, SetupState, Snapshot, WorkerAgent } from './types.ts';
 import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } from './dates.ts';
 import { request } from './api.ts';
 import {
@@ -158,7 +158,7 @@ function Spark({ values, label }: { values: number[]; label: string }) {
   );
 }
 
-function kpiClock(jobs: BoardJob[]) {
+function kpiClock(jobs: JobSummary[]) {
   let sparks: [number[], number[], number[]];
   return (now: number) => {
     const next: typeof sparks = [runningPerHour(jobs, now), endedPerHour(jobs, 'done', now), endedPerHour(jobs, 'failed', now)];
@@ -707,11 +707,11 @@ ${issue.url}`, event.currentTarget)}
  */
 export const withCode = (text: string) => text.split(/`([^`\n]+)`/).map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
 
-const noJobs: BoardJob[] = [];
+const noJobs: JobSummary[] = [];
 
 function useMissionPanels({ jobs, pulls, claude, missions }: Snapshot) {
   const byMission = useMemo(() => {
-    const groups = new Map<string, BoardJob[]>();
+    const groups = new Map<string, JobSummary[]>();
     for (const job of jobs) {
       if (!job.mission) continue;
       const group = groups.get(job.mission);
@@ -773,7 +773,7 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
       index={index}
     />
   );
-  const row = (job: BoardJob, index: number) => <JobRow key={job.id} job={job} selected={selected === job.id} openJob={openJob} kind={jobKind(job, state)} index={index} />;
+  const row = (job: JobSummary, index: number) => <JobRow key={job.id} job={job} selected={selected === job.id} openJob={openJob} kind={jobKind(job, state)} index={index} />;
   const empty = !jobs.length && !missions.length && !sessions.length;
   // The same events Activity shows, so the live feed and its All link agree.
   const events = useMemo(() => eventsIn(project, state), [project, state.events, state.jobs, state.claude, state.missions]);
@@ -842,7 +842,7 @@ export const History = memo(function History({ state, project, names, selected, 
     .filter((mission) => inProject(project, mission) && mission.state !== 'active' && matches(search, mission.title))
     .sort((a, b) => b.createdAt - a.createdAt), [state.missions, project, search]);
   const rows = useMemo(() => {
-    const value = (job: BoardJob): string | number =>
+    const value = (job: JobSummary): string | number =>
       sort.key === 'title' ? job.title.toLowerCase() : sort.key === 'agent' ? NAMES[job.agent] : sort.key === 'project' ? names.get(projectOf(job)) ?? projectOf(job)
         : sort.key === 'state' ? job.state : sort.key === 'duration' ? (job.endedAt ?? 0) - job.createdAt : job.endedAt ?? 0;
     return ended
@@ -925,7 +925,7 @@ export const History = memo(function History({ state, project, names, selected, 
   a.state.roleInfo === b.state.roleInfo && a.state.pulls === b.state.pulls);
 
 const HistoryRow = memo(function HistoryRow({ job, kind, projectName, selected, index, openJob }: {
-  job: BoardJob;
+  job: JobSummary;
   kind: string;
   projectName?: string;
   selected: boolean;

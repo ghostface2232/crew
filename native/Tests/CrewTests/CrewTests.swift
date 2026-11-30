@@ -247,6 +247,19 @@ func event<T: Encodable>(_ name: String, _ value: T) throws -> ServerEvent {
         try state.receive(ServerEvent(name: "preset", data: Data(#"{"preset":"turbo","presets":{}}"#.utf8)))
         #expect(state.preset == nil)
     }
+    @Test func jobSummariesFromTheStateAndTheStreamDecode() throws {
+        // As plugin/bridge/job-summary.ts sends a job in lists: no report, notes, or prompt, and trimmed nested values.
+        let summary = #"{"id":"cx-1","kind":"delegate","role":"delegate","agent":"codex","title":"Build","state":"done","phase":"finished","project":"/p","root":"/p","cwd":"/w","lead":"s","mission":"m-1","missionStep":1,"taskId":"t","exclusive":false,"runsApp":false,"createdAt":1,"activeAt":2,"endedAt":3,"turns":2,"stalled":false,"waiting":null,"error":null,"tokens":40,"seq":5,"delivered":4,"cleanupPending":false,"worktree":{"path":"/w"},"result":{"stat":"1 file changed"},"receipts":[{"check":{"exit":1}}],"news":[{"acked":false}]}"#
+        var state = BoardState()
+        try state.receive(ServerEvent(name: "state", data: Data(#"{"now":0,"jobs":[\#(summary)],"missions":[],"claude":[],"agents":{},"roles":{},"limits":{},"events":[]}"#.utf8)))
+        let job = try #require(state.jobs.first)
+        #expect(job.report == nil && job.notes == nil && job.worktree?.path == "/w" && job.worktree?.branch == nil)
+        #expect(job.result?.stat == "1 file changed" && job.result?.files == nil && job.receipts?.last?.check?.exit == 1)
+        #expect(job.isUnsettled && job.status == String(localized: "Done"))
+        let running = summary.replacingOccurrences(of: #""state":"done""#, with: #""state":"running""#)
+        #expect(try state.receive(ServerEvent(name: "job", data: Data(running.utf8))) == "cx-1")
+        #expect(state.jobs.count == 1 && state.jobs[0].state == "running")
+    }
     @Test func languageSettingIsReadFromStateAndEventsAndAbsentFromAnOlderDaemon() throws {
         var state = try fixture()
         #expect(state.language == nil && state.hasLanguageSetting == nil)

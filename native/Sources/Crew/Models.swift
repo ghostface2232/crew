@@ -1,5 +1,8 @@
 import Foundation
 
+/// A job as the daemon sends it. Lists (`/api/state`, the stream's `state` and `job`) carry only a summary
+/// (`plugin/bridge/job-summary.ts`), so the fields only `/api/jobs/:id` has are optional here and read from a job
+/// fetched by itself, as `JobDetailView` does.
 struct Job: Codable, Sendable, Identifiable, Equatable {
     var id: String
     var kind: String
@@ -22,9 +25,9 @@ struct Job: Codable, Sendable, Identifiable, Equatable {
     var turns: Int
     var stalled: Bool
     var waiting: Waiting?
-    var report: String
+    var report: String?
     var result: JobResult?
-    var notes: [String]
+    var notes: [String]?
     var error: JobError?
     var tokens: Int?
     var tokenUse: TokenUse?
@@ -169,33 +172,36 @@ struct Evidence: Codable, Sendable, Equatable {
         }
     }
 }
-struct Worktree: Codable, Sendable, Equatable { var path: String; var branch: String; var base: String }
+/// A summary has only `path`.
+struct Worktree: Codable, Sendable, Equatable { var path: String; var branch: String?; var base: String? }
 struct Waiting: Codable, Sendable, Equatable {
     var type: String; var reason: String; var id: String; var since: Double
     /// What "Allow for This Job" covers; present only on plugin tool approvals that name their target.
     var grant: String?
 }
-struct JobResult: Codable, Sendable, Equatable { var files: [String]; var stat: String; var commit: String?; var outOfScope: [String] }
+/// A summary has only `stat`.
+struct JobResult: Codable, Sendable, Equatable { var files: [String]?; var stat: String; var commit: String?; var outOfScope: [String]? }
 /// `budget` is set when the bridge stopped a turn at its token or time cap; an older daemon sends none.
 struct JobError: Codable, Sendable, Equatable { var message: String; var limit: Bool; var budget: Bool? }
 struct Refusal: Codable, Sendable, Equatable { var action: String; var reason: String; var turn: Int }
+/// A summary's receipt has only `exit` and `skipped`.
 struct CheckResult: Codable, Sendable, Equatable {
-    var command: String
+    var command: String?
     var exit: Int?
-    var timedOut: Bool
-    var output: String
-    var ms: Double
-    var sandboxed: Bool
+    var timedOut: Bool?
+    var output: String?
+    var ms: Double?
+    var sandboxed: Bool?
     var skipped: String?
 }
 struct ReviewedTarget: Codable, Sendable, Equatable { var target: String; var diff: String? }
 struct TurnReceipt: Codable, Sendable, Equatable {
-    var turn: Int
+    var turn: Int?
     var head: String?
     var check: CheckResult?
     var reviewed: ReviewedTarget?
     var stale: String?
-    var at: Double
+    var at: Double?
 }
 /// `confined`: the session is in a store the agent's own CLI cannot open, so there is no command to resume it with.
 struct Capabilities: Codable, Sendable, Equatable { var filesystem: String; var network: String; var plugins: [String]; var confined: Bool? }

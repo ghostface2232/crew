@@ -259,6 +259,12 @@ func event<T: Encodable>(_ name: String, _ value: T) throws -> ServerEvent {
         let running = summary.replacingOccurrences(of: #""state":"done""#, with: #""state":"running""#)
         #expect(try state.receive(ServerEvent(name: "job", data: Data(running.utf8))) == "cx-1")
         #expect(state.jobs.count == 1 && state.jobs[0].state == "running")
+        // An action's response brings the full job into the list until the next summary replaces it; lists show the same.
+        var full = job
+        full.report = "Done."; full.notes = ["note"]; full.worktree = Worktree(path: "/w", branch: "crew-cx-1", base: "abc")
+        full.result = JobResult(files: ["a"], stat: "1 file changed", outOfScope: []); full.exchange = [ExchangeEntry(turn: 1, from: "lead", text: "Go", at: 1)]
+        full.receipts = [TurnReceipt(turn: 2, check: CheckResult(command: "true", exit: 1, timedOut: false, output: "", ms: 1, sandboxed: true), at: 3)]
+        #expect(full != job && full.placed == job.placed)
     }
     @Test func languageSettingIsReadFromStateAndEventsAndAbsentFromAnOlderDaemon() throws {
         var state = try fixture()

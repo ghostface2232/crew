@@ -75,7 +75,7 @@ struct Job: Codable, Sendable, Identifiable, Equatable {
     var debateConcluded: Bool { debate.map { state != "running" && state != "waiting" && turns >= $0.rounds } ?? false }
     /// Ended, but its worktree still awaits a merge or discard, or the lead has not read its result.
     var isUnsettled: Bool { worktree != nil || seq > (delivered ?? seq) }
-    /// The job with fields rewritten during a running turn cleared; see `BoardState.rearranges`.
+    /// What lists show of the job, with fields rewritten during a running turn cleared; see `BoardState.rearranges`.
     /// Whether each field is present stays, since appearing for the first time adds a line or section,
     /// and whether the job is unsettled stays, since the summary counts it.
     var placed: Job {
@@ -83,11 +83,15 @@ struct Job: Codable, Sendable, Identifiable, Equatable {
         job.seq = isUnsettled ? 1 : 0; job.delivered = 0
         job.phase = phase.isEmpty ? "" : "-"; job.activeAt = 0
         job.tokens = tokens.map { _ in 0 }
-        job.tokenUse = tokenUse.map { _ in TokenUse(input: 0, cachedInput: 0, output: 0, turn: 0) }
-        job.context = context.map { _ in ContextUse(used: 0, size: 0) }
-        job.liveDiff = liveDiff.map { LiveDiff(turn: $0.turn, at: 0, chars: 0) }
-        // Only a job read by itself carries its prompt; the stream's copies do not.
-        job.prompt = nil
+        // Lists show no more than a summary carries, so a full job from an action's response and the summary that
+        // replaces it place alike.
+        job.worktree = worktree.map { Worktree(path: $0.path) }
+        job.result = result.map { JobResult(stat: $0.stat) }
+        job.receipts = nil; job.report = nil; job.notes = nil; job.preset = nil; job.sessionId = nil
+        job.tokenUse = nil; job.context = nil; job.liveDiff = nil; job.prompt = nil; job.shared = nil; job.sharedScopes = nil
+        job.model = nil; job.effort = nil; job.resolvedModel = nil; job.resolvedEffort = nil; job.tier = nil
+        job.outcome = nil; job.outcomeContradiction = nil; job.refusals = nil; job.retrying = nil; job.rounds = nil
+        job.evidence = nil; job.capabilities = nil; job.approvals = nil; job.exchange = nil
         return job
     }
     var kindTitle: String { debate != nil ? String(localized: "Debate") : ask == true ? String(localized: "Question") : roleNames[kind].map(localizedCrewLabel) ?? kind }

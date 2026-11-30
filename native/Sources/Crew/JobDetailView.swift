@@ -9,8 +9,8 @@ struct JobDetailView: View {
     @State private var detailError = ""
     @State private var eventsError = ""
     @State private var retry = 0
-    /// A read of the detail is under way, and whether the job changed again since it began.
-    @State private var reading = false
+    /// The read of the detail under way, and whether the job changed again since it began.
+    @State private var reader: Task<Void, Never>?
     @State private var changed = false
     @State private var scrolled = false
     /// Files of the evidence the sheet shows, starting with the one pressed; empty while it is closed.
@@ -18,12 +18,13 @@ struct JobDetailView: View {
     private var error: String { detailError.isEmpty ? eventsError : detailError }
     /// The list's copy, a summary: it is current, so the header reads it.
     private var current: Job? { store.state.jobs.first { $0.id == id } }
-    /// The job fetched by itself, which alone has the report, conversation, and checks. The fields the list keeps
-    /// live come from the list, so the request answered and the controls shown are the current ones while the rest
-    /// is read again.
+    /// The job fetched by itself, which alone has the report, conversation, and checks. Unless the fetched job is the
+    /// newer, the fields the list keeps live come from the list, so the request answered and the controls shown are
+    /// the current ones while the rest is read again.
     private var job: Job? {
         guard var job = detail else { return nil }
-        guard let current else { return job }
+        guard let current, current.seq >= job.seq else { return job }
+        if current.worktree == nil { job.worktree = nil }
         job.state = current.state; job.phase = current.phase; job.waiting = current.waiting; job.stalled = current.stalled
         job.turns = current.turns; job.endedAt = current.endedAt; job.activeAt = current.activeAt; job.error = current.error
         job.tokens = current.tokens; job.seq = current.seq; job.delivered = current.delivered
@@ -58,23 +59,29 @@ struct JobDetailView: View {
         }
         // Any change to the job, even at the same seq, may change what only the detail carries.
         .onChange(of: store.jobVersion(id)) { refresh() }
+        .onDisappear { reader?.cancel() }
     }
-    /// Reads the detail again; a change during a read is followed by one more read, not one per change.
+    /// The least time between two reads of the detail: a running turn changes the job many times a second.
+    private static let readGap: Duration = .milliseconds(500)
+    /// Reads the detail again. Changes during a read, or within `readGap` of its start, bring one more read.
     private func refresh() {
         changed = true
-        guard !reading else { return }
-        reading = true
-        Task {
-            while changed {
+        guard reader == nil else { return }
+        reader = Task {
+            var started: ContinuousClock.Instant?
+            while changed && !Task.isCancelled {
+                if let started { try? await Task.sleep(until: started + Self.readGap) }
+                if Task.isCancelled { break }
                 changed = false
+                started = .now
                 do {
                     detail = try await store.api.request("/api/jobs/\(id)")
                     detailError = ""
                 } catch {
-                    detailError = error.localizedDescription
+                    if !Task.isCancelled { detailError = error.localizedDescription }
                 }
             }
-            reading = false
+            reader = nil
         }
     }
     private func loadEvents() async {

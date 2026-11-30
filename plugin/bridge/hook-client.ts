@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -47,46 +47,135 @@ export function healthProof(token: string, challenge: string | null): string | u
   return createHmac('sha256', token).update(`crew-health:${challenge}`).digest('hex');
 }
 
-function request(options: http.RequestOptions, body?: string): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(options, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { text += chunk; });
-      res.on('error', reject);
-      res.on('end', () => resolve({ status: res.statusCode!, body: text }));
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
+function matchesLiveRecord(home: string, port: number, pid: number): boolean {
+  try {
+    const record = JSON.parse(fs.readFileSync(path.join(home, 'daemon.json'), 'utf8'));
+    if (record.port !== port || record.pid !== pid) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === 'EPERM';
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** Both replies are framed HTTP/1.1 JSON. Keep unread bytes until their line or body is complete. */
+function replyReader(socket: net.Socket) {
+  const stream = socket[Symbol.asyncIterator]();
+  let pending: Buffer = Buffer.alloc(0);
+  async function next(): Promise<Buffer> {
+    const chunk = await stream.next();
+    if (chunk.done) throw new Error('Incomplete Crew response');
+    return chunk.value;
+  }
+  async function line(limit: number): Promise<string> {
+    for (;;) {
+      const end = pending.indexOf('\r\n');
+      if ((end < 0 ? pending.length - 1 : end) > limit) throw new Error('Crew response headers too large');
+      if (end >= 0) {
+        const value = pending.toString('latin1', 0, end);
+        pending = pending.subarray(end + 2);
+        return value;
+      }
+      pending = Buffer.concat([pending, await next()]);
+    }
+  }
+  async function headers(): Promise<Map<string, string>> {
+    const fields = new Map<string, string>();
+    let left = 16384;
+    for (;;) {
+      const field = await line(left);
+      if (!field) return fields;
+      left -= field.length + 2;
+      const colon = field.indexOf(':');
+      const name = field.slice(0, colon).toLowerCase();
+      if (colon < 1 || !/^[\w-]+$/.test(name)) throw new Error('Invalid Crew response header');
+      const value = field.slice(colon + 1).trim().toLowerCase();
+      fields.set(name, fields.has(name) ? fields.get(name) + ',' + value : value);
+    }
+  }
+  return async () => {
+    const statusLine = await line(8192);
+    const status = /^HTTP\/1\.1 (\d{3})(?: |$)/.exec(statusLine);
+    if (!status) throw new Error('Invalid Crew response status');
+    const fields = await headers();
+    const parts: Buffer[] = [];
+    async function bodyBytes(size: number) {
+      if (!Number.isSafeInteger(size)) throw new Error('Invalid Crew response size');
+      while (size > 0) {
+        if (!pending.length) pending = await next();
+        const take = Math.min(size, pending.length);
+        parts.push(pending.subarray(0, take));
+        pending = pending.subarray(take);
+        size -= take;
+      }
+    }
+    const length = fields.get('content-length');
+    const transfer = fields.get('transfer-encoding');
+    if (transfer === 'chunked' && length === undefined) {
+      for (;;) {
+        const hex = (await line(8192)).split(';', 1)[0];
+        if (!/^[\da-f]+$/i.test(hex)) throw new Error('Invalid Crew chunk size');
+        const size = parseInt(hex, 16);
+        if (!size) {
+          await headers(); // The zero chunk ends with optional trailers and an empty line.
+          break;
+        }
+        await bodyBytes(size);
+        if (await line(0) !== '') throw new Error('Invalid Crew chunk ending');
+      }
+    } else if (transfer === undefined && length !== undefined && /^\d+$/.test(length)) {
+      await bodyBytes(Number(length));
+    } else {
+      throw new Error('Invalid Crew response framing');
+    }
+    return { status: Number(status[1]), body: Buffer.concat(parts).toString('utf8'),
+      closing: fields.get('connection')?.split(',').some((value) => value.trim() === 'close') };
+  };
 }
 
 /** Keep credentials and hook input on the very connection that answered the challenge. */
 export async function hookApi(method: 'GET' | 'POST', route: string, body?: unknown, signal?: AbortSignal): Promise<any> {
   const home = crewHome();
   const port = recordedPort(home, daemonPorts());
+  const host = `127.0.0.1:${port}`;
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
-    const agent = new http.Agent({ keepAlive: true });
-    const options = { host: '127.0.0.1', port, agent };
+    const socket = net.connect({ host: '127.0.0.1', port, signal });
+    const readReply = replyReader(socket);
+    const deadline = setTimeout(() => socket.destroy(new Error('Crew health probe timed out')), 1000);
     try {
       const challenge = randomBytes(32).toString('hex');
-      const probe = await request({ ...options, path: `/api/health?challenge=${challenge}`, signal: AbortSignal.timeout(1000) });
+      socket.write(`GET /api/health?challenge=${challenge} HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
+      const probe = await readReply();
+      clearTimeout(deadline);
       const health = JSON.parse(probe.body);
       const token = readToken(home);
-      if (probe.status < 200 || probe.status >= 300 || health?.name !== 'crew' || !Number.isSafeInteger(health.pid) || health.pid < 1 ||
-          !token || !sameToken(health.proof, healthProof(token, challenge)!)) throw new Error('Unverified Crew daemon');
-      agent.createConnection = () => { throw new Error('Verified Crew connection closed'); };
-      const reply = await request({ ...options, method, path: route, signal,
-        headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      }, JSON.stringify(body));
+      if (probe.closing || probe.status < 200 || probe.status >= 300 || health?.name !== 'crew' ||
+          !Number.isSafeInteger(health.pid) || health.pid < 1 || !token) {
+        throw new Error('Unverified Crew daemon');
+      }
+      const verified = Object.hasOwn(health, 'proof')
+        ? sameToken(health.proof, healthProof(token, challenge)!)
+        : matchesLiveRecord(home, port, health.pid);
+      if (!verified) throw new Error('Unverified Crew daemon');
+      // The request target and bearer value go directly onto the wire.
+      if (!/^\/[!-~]*$/.test(route) || /[^!-~]/.test(token)) throw new Error('Invalid Crew request');
+      const payload = JSON.stringify(body);
+      const content = payload === undefined ? '' : `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\n`;
+      socket.write(`${method} ${route} HTTP/1.1\r\nHost: ${host}\r\nAuthorization: Bearer ${token}\r\n${content}\r\n${payload ?? ''}`);
+      const reply = await readReply();
       if (reply.status !== 401 || attempt > 0) {
         const data = JSON.parse(reply.body);
         if (reply.status < 200 || reply.status >= 300) throw new Error(data?.error ?? `bridge returned ${reply.status}`);
         return data;
       }
     } finally {
-      agent.destroy();
+      clearTimeout(deadline);
+      socket.destroy();
     }
     await delay(200, undefined, { signal });
   }

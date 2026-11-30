@@ -47,7 +47,7 @@ try {
     ['old report', process.execPath, [old, 'codex']],
     ['new report', process.execPath, [current, 'codex']],
     ['Codex launcher', ...(process.platform === 'win32'
-      ? [process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'lead-hook.cmd', 'report', 'codex']]
+      ? [process.env.ComSpec || 'cmd.exe', ['/d', '/c', launcher, 'report', 'codex']]
       : [launcher, ['report', 'codex']])],
   ];
   const samples = new Map(commands.map(([name]) => [name, []]));

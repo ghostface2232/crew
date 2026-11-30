@@ -65,24 +65,50 @@ struct JobDetailView: View {
         .onChange(of: store.jobVersion(id)) { refresh() }
         .onDisappear { reader?.cancel() }
     }
-    /// Minimum interval between detail-read starts; a running turn updates the job many times per second.
-    private static let readGap: Duration = .milliseconds(500)
+    /// The detail with the values a running turn rewrites in place cleared, as `Job.placed` does for lists.
+    private static func laidOut(_ job: Job) -> Job {
+        var job = job
+        job.phase = ""; job.activeAt = 0; job.seq = 0; job.delivered = 0
+        job.tokens = job.tokens.map { _ in 0 }
+        job.tokenUse = job.tokenUse.map { _ in TokenUse(input: 0, cachedInput: 0, output: 0, turn: 0) }
+        job.context = job.context.map { _ in ContextUse(used: 0, size: 0) }
+        job.liveDiff = job.liveDiff.map { LiveDiff(turn: $0.turn, at: 0, chars: 0) }
+        return job
+    }
+    /// Minimum interval between detail-read starts while the job only progresses: a running turn updates it many times
+    /// per second, and what only the detail shows of that (token breakdown, context) can lag.
+    private static let readGap: Duration = .seconds(2)
+    /// The list's summary has moved past the detail read last (a state, a turn, or a request), so the report, answer
+    /// controls, or outcome it brings should not wait out `readGap`.
+    private var transitioned: Bool {
+        guard let current, let detail else { return false }
+        return current.state != detail.state || current.turns != detail.turns || current.waiting?.id != detail.waiting?.id
+    }
     /// Schedules a detail read, coalescing updates during an active read or `readGap` into one trailing read.
     private func refresh() {
         changed = true
         guard reader == nil else { return }
         reader = Task {
             while changed && !Task.isCancelled {
-                if let readAt { try? await Task.sleep(until: readAt + Self.readGap) }
+                if let readAt {
+                    while !transitioned && ContinuousClock.now < readAt + Self.readGap && !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                }
                 if Task.isCancelled { break }
                 changed = false
                 readAt = .now
                 do {
                     let fetched: Job = try await store.api.request("/api/jobs/\(id)")
-                    // New sections arrive with the same motion as the store's own updates (native/AGENTS.md).
-                    Motion.arrive {
+                    // New sections arrive with the same motion as the store's own updates (native/AGENTS.md); as
+                    // there, values a running turn rewrites in place change without it.
+                    if detailError.isEmpty, let previous = detail, Self.laidOut(previous) == Self.laidOut(fetched) {
                         detail = fetched
-                        detailError = ""
+                    } else {
+                        Motion.arrive {
+                            detail = fetched
+                            detailError = ""
+                        }
                     }
                 } catch {
                     if !Task.isCancelled { detailError = error.localizedDescription }

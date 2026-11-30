@@ -1213,7 +1213,7 @@ test('the live Overview has no endless animations during active work', async ({ 
   await request.post('/__push', { data: { type: 'job', data: { id: 'cx-question', state: 'running', waiting: null } } });
   const mission = page.locator('[data-key="mission-1"]');
   await expect(mission.locator('.mission-head .chip[data-state="running"]')).toBeVisible();
-  await expect(mission.locator('.track > li[data-pos="now"] .track-node b')).toBeVisible();
+  await expect(mission.locator('.track > li[data-pos="now"]')).toBeVisible();
   await expect(page.locator('.nav-dot[data-state="working"]')).toBeVisible();
   await expect(page.getByText('Live', { exact: true })).toBeVisible();
   await settle(page);

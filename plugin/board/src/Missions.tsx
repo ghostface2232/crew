@@ -1,8 +1,8 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { board } from './store.ts';
 import {
-  BranchRequest16Regular, BranchRequestClosed16Regular, Checkmark16Regular, CheckmarkCircleRegular, CheckmarkRegular,
+  BranchRequest16Regular, BranchRequestClosed16Regular, CheckmarkCircleRegular, CheckmarkRegular,
   ChevronDown16Regular, ChevronDownRegular, ChevronRight16Regular, Clock16Regular, DismissCircleRegular,
   GaugeRegular, Merge16Regular, MoreHorizontalRegular,
 } from '@fluentui/react-icons';
@@ -171,45 +171,18 @@ export const SessionRow = memo(function SessionRow({ session, selected, openSess
   );
 });
 
-/** Measures step names for the track's end insets; one canvas serves every track. */
-let measure: CanvasRenderingContext2D | null | undefined;
-
+/** A mission's stops as a segmented bar, as the app's track is: one segment a stop, its name under it. */
 export const MissionTrack = memo(function MissionTrack({ mission }: { mission: Mission }) {
   useLanguage();
   const stops = missionStops(mission);
   const at = missionStep(mission);
   const active = mission.state === 'active';
-  const track = useRef<HTMLOListElement>(null);
-  // The end insets' least width that keeps the longer end name inside the card, as the app's track measures it.
-  const [fit, setFit] = useState<number>();
-  const first = stops[0]?.name ?? '';
-  const last = stops.at(-1)?.name ?? '';
-  useLayoutEffect(() => {
-    const name = track.current?.querySelector('.track-name');
-    if (!name || stops.length < 2) return setFit(undefined);
-    let current = true;
-    const update = () => {
-      measure ??= document.createElement('canvas').getContext('2d');
-      if (!current || !measure) return;
-      const style = getComputedStyle(name);
-      // In the current step's heavier weight, so the insets hold still as the mission advances.
-      measure.font = `600 ${style.fontSize} ${style.fontFamily}`;
-      const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
-      setFit(Math.ceil((Math.max(measure.measureText(first).width, measure.measureText(last).width) + padding) / 2));
-    };
-    update();
-    // Measured again once the face the names use has loaded; the board may not have asked for it yet.
-    if (measure) void document.fonts.load(measure.font, first + last).then(update, () => {});
-    return () => { current = false; };
-  }, [first, last, stops.length]);
   return (
     <ol
-      ref={track}
       className="track"
       // One element for assistive technology, as the app's track is.
       role="img"
-      data-abandoned={mission.state === 'abandoned' || undefined}
-      style={{ '--steps': stops.length, '--fit': fit === undefined ? undefined : `${fit}px` } as CSSProperties}
+      data-state={mission.state}
       aria-label={
         mission.state === 'done'
           ? t('Done, all {count} steps passed', { count: stops.length })
@@ -228,10 +201,7 @@ export const MissionTrack = memo(function MissionTrack({ mission }: { mission: M
             data-current={index === at && (active || pos !== 'past') ? '' : undefined}
             aria-hidden="true"
           >
-            <span className="track-node">
-              <b>{pos === 'past' ? <Icon icon={Checkmark16Regular} /> : index + 1}</b>
-            </span>
-            {/* A name the lead gave can be longer than its column. */}
+            {/* A name the lead gave can be longer than its segment, and in a long plan a segment is narrower than any name. */}
             <span className="track-name" title={name}>{name}</span>
           </li>
         );

@@ -1283,61 +1283,33 @@ dialog.icon-picker {
 /* The lead's wrap-up of finished work: what changed, what was verified, what is left for the user. */
 .mission-summary { padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
 .mission-summary .report { font-size: 12.5px; }
-/* MissionTrack: numbered markers, evenly spread between end insets, joined by a line, names centered under them. Each
-   step is a zero-width anchor its marker and name center on. The insets fit the longer end name (--fit, measured) but stay
-   within half an equal column, past which an end name truncates like the others; a lone step sits in the middle. */
+/* MissionTrack: one segment a stop, as the app's track is, its name under it at the segment's leading edge. The segments
+   share the card's width with no least width, so a long plan's stay inside it, and sit on the card's 4px title inset. */
 .track {
-  container-type: inline-size;
-  /* Keeps the markers' z-index inside the track. */
-  isolation: isolate;
   display: flex;
-  justify-content: space-between;
-  padding: 8px 0 0;
-  --passed: var(--label);
-  --inset: min(max(24px, var(--fit, 100cqw)), 100cqw / (2 * var(--steps)));
-  --span: calc((100cqw - 2 * var(--inset)) / max(1, var(--steps) - 1));
+  gap: 6px;
+  margin: 0;
+  padding: 8px 4px 0;
+  list-style: none;
+  /* Passed stops: strongest while the mission runs, quieter once it is done, and quieter still once abandoned. */
+  --passed: color-mix(in srgb, var(--label) 50%, transparent);
 }
-.mission:not([data-state="active"]) .track { --passed: var(--secondary); }
-/* A column flex centers a child wider than its line on both sides. */
-.track > li { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: 8px; width: 0; }
-.track > li:first-child { margin-inline-start: var(--inset); }
-.track > li:last-child { margin-inline-end: var(--inset); }
-/* Center to center, under the markers as in the app, so it shows however close the markers sit. */
-.track > li + li::before { content: ""; position: absolute; top: 12px; inset-inline-end: 0; width: var(--span); height: 2px; border-radius: 2px; background: var(--track); transition: background-color 400ms ease-out; }
-.track > li[data-pos="past"] + li::before, .track > li[data-pos="past"] + li[data-pos="now"]::before { background: color-mix(in srgb, var(--passed) 55%, transparent); }
-/* Above every step's line, so a marker covers the lines meeting it on the card's own color. */
-.track-node { position: relative; z-index: 1; border-radius: 50%; corner-shape: round; background: var(--surface); }
-.track-node b {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%; corner-shape: round;
-  box-shadow: inset 0 0 0 1.5px var(--track);
-  color: var(--secondary);
-  font-size: 11px;
-  font-weight: 600;
-  transition: background-color 400ms var(--ease-out), box-shadow 400ms, color 400ms;
+.track[data-state="done"] { --passed: color-mix(in srgb, var(--secondary) 70%, transparent); }
+.track[data-state="abandoned"] { --passed: color-mix(in srgb, var(--secondary) 55%, transparent); }
+.track > li { flex: 1 1 0; min-width: 0; display: grid; gap: 8px; }
+/* The bar, as tall as the app's, with a lit top edge for the app's glass. */
+.track > li::before {
+  content: "";
+  height: 6px;
+  border-radius: 999px; corner-shape: round;
+  background: var(--track);
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.3);
+  transition: background-color 400ms var(--ease-out);
 }
-.track-node b svg { width: 12px; height: 12px; }
-/* A passed step is a glass bead, as in the app: a lit top edge and a soft drop instead of a solid disc. */
-.track > li[data-pos="past"] .track-node b {
-  background: linear-gradient(to bottom, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.08)), var(--fill-strong);
-  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.7), inset 0 0 0 0.5px var(--hairline-strong), 0 1px 3px var(--lift);
-  color: var(--passed);
-}
-@media (prefers-color-scheme: dark) {
-  .track > li[data-pos="past"] .track-node b {
-    background: linear-gradient(to bottom, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.03)), var(--fill-strong);
-    box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.28), inset 0 0 0 0.5px var(--hairline-strong), 0 1px 3px var(--lift);
-  }
-}
-.track > li[data-pos="stopped"] .track-node b { background: var(--secondary); box-shadow: none; color: var(--surface); }
-.track[data-abandoned] > li[data-pos="past"] .track-node b, .track[data-abandoned] > li[data-pos="stopped"] .track-node b { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tertiary); color: var(--tertiary); }
-/* The step under way is flat accent with the lit top edge of the other accent controls, inside a halo of its color. */
-.track > li[data-pos="now"] .track-node b { background: var(--accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent); color: #fff; }
-.track-name { max-width: var(--span); padding-inline: 4px; color: var(--secondary); font-size: 11px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
-.track > li:is(:first-child, :last-child) .track-name { max-width: calc(2 * var(--inset)); }
+.track > li:is([data-pos="past"], [data-pos="stopped"])::before { background: var(--passed); }
+.track > li[data-pos="now"]::before { background: var(--accent); }
+/* Cut at the segment's edge rather than run over the next. */
+.track-name { color: var(--secondary); font-size: 12px; line-height: 1.2; overflow: hidden; white-space: nowrap; }
 .track > li[data-current] .track-name { font-weight: 600; }
 .track > li[data-pos="now"] .track-name { color: var(--label); }
 .stage-groups { display: grid; gap: 6px; }

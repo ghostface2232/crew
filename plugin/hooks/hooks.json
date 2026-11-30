@@ -251,14 +251,6 @@
             "type": "command",
             "command": "node",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bridge/report.ts"
-            ],
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
               "${CLAUDE_PLUGIN_ROOT}/bridge/wake.ts",
               "stop"
             ],

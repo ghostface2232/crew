@@ -3459,6 +3459,11 @@ test('a drawer keeps its detail through a change of state the list summary repor
   assert.equal(drawerJob(detail, jobSummary({ ...detail, worktree: undefined } as unknown as Job)).worktree, null);
   // Another job's detail is not dressed in this one's summary.
   assert.equal(drawerJob(detail, jobSummary({ ...detail, id: 'cx-2' } as Job)), detail);
+  // A detail read after a summary that is still on its way is the newer one, whichever arrives first.
+  const finished = { ...detail, seq: 11, state: 'done', endedAt: 5 } as unknown as Job;
+  const behind = jobSummary({ ...detail, seq: 10, state: 'running' } as unknown as Job);
+  assert.deepEqual([drawerJob(finished, behind).state, drawerJob(finished, behind).endedAt], ['done', 5]);
+  assert.equal(drawerJob({ ...detail, seq: 10 } as unknown as Job, jobSummary({ ...detail, seq: 11, state: 'done' } as unknown as Job)).state, 'done');
 });
 
 test('a running turn\'s diff is kept in memory, bounded, and dropped when the job ends', async (t) => {

@@ -1,5 +1,5 @@
 {
-  "description": "Reports this session's activity to the Crew status board, gives the session the user's shared crew instructions, and wakes the lead when a background job ends. Every event after the session starts goes through Crew's own MCP server (mcp_tool hooks), so neither a tool call nor a turn starts a process; SessionStart, SessionEnd and the background watcher stay commands.",
+  "description": "Reports this session's activity to the Crew status board, gives the session the user's shared crew instructions, and wakes the lead when a background job ends. Tool calls, sub-agents, prompts the user must answer and compaction report through Crew's own MCP server (mcp_tool hooks), so they start no process; the session's start and end, the turn boundaries news delivery relies on (UserPromptSubmit, Stop) and the background watcher stay commands.",
   "hooks": {
     "SessionStart": [
       {
@@ -53,20 +53,20 @@
       {
         "hooks": [
           {
-            "type": "mcp_tool",
-            "server": "plugin:crew:crew",
-            "tool": "hook",
-            "input": {
-              "hook_event_name": "${hook_event_name}",
-              "session_id": "${session_id}",
-              "session_title": "${session_title}",
-              "cwd": "${cwd}",
-              "transcript_path": "${transcript_path}",
-              "agent_id": "${agent_id}",
-              "agent_type": "${agent_type}",
-              "agent_transcript_path": "${agent_transcript_path}",
-              "prompt": "${prompt}"
-            },
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bridge/report.ts"
+            ],
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bridge/wake.ts",
+              "context"
+            ],
             "timeout": 5
           }
         ]
@@ -297,22 +297,12 @@
       {
         "hooks": [
           {
-            "type": "mcp_tool",
-            "server": "plugin:crew:crew",
-            "tool": "hook",
-            "input": {
-              "hook_event_name": "${hook_event_name}",
-              "session_id": "${session_id}",
-              "session_title": "${session_title}",
-              "cwd": "${cwd}",
-              "transcript_path": "${transcript_path}",
-              "agent_id": "${agent_id}",
-              "agent_type": "${agent_type}",
-              "agent_transcript_path": "${agent_transcript_path}",
-              "stop_hook_active": "${stop_hook_active}",
-              "last_assistant_message": "${last_assistant_message}",
-              "background_tasks": "${background_tasks}"
-            },
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/bridge/wake.ts",
+              "stop"
+            ],
             "timeout": 5
           },
           {

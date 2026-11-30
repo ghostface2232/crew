@@ -888,25 +888,24 @@ test('a per-tool hook reports through the server, rebuilt as report.ts sends it,
   assert.deepEqual(posts.slice(2).map((post) => post.body.tool_name), ['Grep']);
 });
 
-test('turn hooks go through the server too, and answer with what the hook commands printed', async (t) => {
+test('sub-agent hooks go through the server, which leaves the turn boundaries to the hook commands', async (t) => {
   const { createServer } = await import('node:http');
   const { healthProof } = await import('../plugin/bridge/auth.ts');
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-turn-hook-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-agent-hook-'));
   const token = 'b'.repeat(64);
   fs.writeFileSync(path.join(home, 'token'), `${token}\n`);
   fs.writeFileSync(path.join(home, 'instructions.md'), 'Build with pnpm.\n');
   const posts: { route: string; body: any }[] = [];
+  let failing = false;
   const daemon = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
     if (url.pathname === '/api/health') return res.end(JSON.stringify({ name: 'crew', pid: process.pid, version: '0', proof: healthProof(token, url.searchParams.get('challenge')) }));
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
-      const parsed = JSON.parse(body);
-      posts.push({ route: url.pathname, body: parsed });
-      if (url.pathname === '/api/lead/context') return res.end(JSON.stringify({ text: 'Crew: cx-1 has news.' }));
-      if (url.pathname === '/api/hooks/claude' && parsed.offer_news) return res.end(JSON.stringify({ offer: { text: 'cx-1 finished: "done"\nnext line', receipt: 'r-1' } }));
-      res.end('{}');
+      posts.push({ route: url.pathname, body: JSON.parse(body) });
+      res.statusCode = failing ? 500 : 200;
+      res.end(failing ? '{"error":"down"}' : '{}');
     });
   });
   await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve));
@@ -917,7 +916,6 @@ test('turn hooks go through the server too, and answer with what the hook comman
   const exited = new Promise<never>((_, reject) => child.once('exit', (code) => reject(new Error(`mcp.ts exited (${code})`))));
   exited.catch(() => {});
   let id = 0;
-  // As the mcp_tool hook interpolates them: absent fields empty, booleans and arrays as text.
   const base = { session_id: 's1', session_title: '', cwd: home, transcript_path: '', agent_id: '', agent_type: '', agent_transcript_path: '' };
   const hook = async (args: object) => {
     const msg = await Promise.race([exited, new Promise<any>((resolve) => {
@@ -927,23 +925,18 @@ test('turn hooks go through the server too, and answer with what the hook comman
     return msg.result.content[0]?.text ? JSON.parse(msg.result.content[0].text) : null;
   };
 
-  // The prompt is reported, then the pending summary comes back as the prompt's context.
-  assert.deepEqual(await hook({ hook_event_name: 'UserPromptSubmit', prompt: 'Go on' }), { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'Crew: cx-1 has news.' } });
-  assert.deepEqual(posts.slice(0, 2).map((post) => [post.route, post.body.prompt ?? post.body.event]), [['/api/hooks/claude', 'Go on'], ['/api/lead/context', 'UserPromptSubmit']]);
-
-  // Stop reports and asks for news in one request, hands the news back, and then confirms its receipt.
-  posts.length = 0;
-  const stop = await hook({ hook_event_name: 'Stop', stop_hook_active: 'false', last_assistant_message: 'Done.', background_tasks: '[{"type":"shell"}]' });
-  assert.deepEqual(stop, { hookSpecificOutput: { hookEventName: 'Stop', additionalContext: 'cx-1 finished: "done"\nnext line' } });
-  const reported = posts.find((post) => post.route === '/api/hooks/claude')!.body;
-  assert.deepEqual([reported.stop_hook_active, reported.background_tasks, reported.offer_news], [false, [{ type: 'shell' }], true]);
-  for (const deadline = Date.now() + 5000; !posts.some((post) => post.route === '/api/lead/stop-shown'); await new Promise((resolve) => setTimeout(resolve, 10))) {
-    assert.ok(Date.now() < deadline, 'the Stop receipt was confirmed');
-  }
-  assert.deepEqual(posts.find((post) => post.route === '/api/lead/stop-shown')!.body, { session: 's1', receipt: 'r-1' });
-
-  // A sub-agent is given the shared instructions, as context.ts gives them; one that only reads is not.
+  // A sub-agent is reported and given the shared instructions, as report.ts and context.ts did; one that only reads gets none.
   const started = await hook({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' });
   assert.match(started.hookSpecificOutput.additionalContext, /Build with pnpm\./);
+  assert.deepEqual(posts.map((post) => [post.route, post.body.agent_id]), [['/api/hooks/claude', 'a1']]);
   assert.equal(await hook({ hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'Explore' }), null);
+  // A daemon that fails the report does not cost the sub-agent its instructions.
+  failing = true;
+  assert.match((await hook({ hook_event_name: 'SubagentStart', agent_id: 'a3', agent_type: 'general-purpose' })).hookSpecificOutput.additionalContext, /Build with pnpm\./);
+  failing = false;
+
+  // Turn boundaries offer and acknowledge news, so a call here, which may name any session, relays none of them.
+  posts.length = 0;
+  for (const hook_event_name of ['UserPromptSubmit', 'Stop', 'SessionStart', 'SessionEnd']) assert.equal(await hook({ hook_event_name }), null);
+  assert.deepEqual(posts, []);
 });

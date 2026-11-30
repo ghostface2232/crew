@@ -21,7 +21,7 @@ import { clip } from './text.ts';
 import { checkArguments } from './arguments.ts';
 import { CARD_MIME, CARD_URI, cardHtml, cardView, UI_EXTENSION } from './card.ts';
 import { sharedContext } from './context.ts';
-import { leadHook } from './wake.ts';
+import { hookApi } from './hook-client.ts';
 import type { CardView } from './card.ts';
 
 /**
@@ -449,13 +449,12 @@ const PROGRESS_TOOL = {
 /** The hook input fields Claude Code's hooks pass to HOOK_TOOL, each as `${field}` (plugin/hooks/hooks.json). */
 const HOOK_FIELDS = [
   'hook_event_name', 'session_id', 'session_title', 'cwd', 'transcript_path', 'agent_id', 'agent_type', 'agent_transcript_path',
-  'tool_name', 'tool_use_id', 'tool_input', 'tool_response', 'error', 'error_details', 'prompt', 'notification_type', 'message',
-  'stop_hook_active', 'last_assistant_message', 'background_tasks',
+  'tool_name', 'tool_use_id', 'tool_input', 'tool_response', 'error', 'error_details', 'notification_type', 'message',
+  'last_assistant_message',
 ] as const;
 /**
- * Claude Code's hooks for every event after the session starts report through this tool (an `mcp_tool` hook) rather
- * than a command, so neither a tool call nor a turn starts a process: each waits only for this already verified
- * connection. The model is not shown it.
+ * Claude Code's hooks for tool calls, sub-agents, prompts the user must answer, and compaction report through this
+ * tool (an `mcp_tool` hook) rather than a command, so none of them starts a process. The model is not shown it.
  */
 const HOOK_TOOL = {
   name: 'hook',
@@ -475,12 +474,13 @@ function toolList() {
 }
 
 /**
- * The events hooks.json sends through HOOK_TOOL. A session's start and end stay command hooks: the server may not be
- * connected yet at the one and may be closing at the other. So a direct call cannot start or end a session's record.
- * The session is not checked against this server's, which can be stale after /clear; a command hook offers the
- * same reach to anything on this machine.
+ * The events hooks.json sends through HOOK_TOOL. The rest stay command hooks. SessionStart comes before this server
+ * may be connected and SessionEnd while it may be closing. UserPromptSubmit and Stop are news delivery's turn
+ * boundaries (docs/delivery.md): they must hold when this server is down, and a direct call naming another session
+ * must not offer or acknowledge its news. The session is not checked against this server's, which can be stale after
+ * /clear; what is left changes only the board, as a command hook would let anything on this machine do.
  */
-const HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Notification', 'PreCompact']);
+const HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Notification', 'PreCompact']);
 
 /**
  * The hook input as `report.ts` would send it, or null when this call is not one to relay. An mcp_tool hook passes it
@@ -494,36 +494,25 @@ function hookPayload(args: Record<string, unknown>, desktopId = process.env.CLAU
   const tool = String(payload.tool_name ?? '');
   if (CREW_ENTRY.test(tool) && payload.hook_event_name === 'PostToolUse' && !Object.hasOwn(args, 'tool_response')) return null;
   if (!CREW_TOOL.test(tool)) delete payload.tool_response;
-  for (const field of ['tool_input', 'background_tasks']) {
-    if (typeof payload[field] !== 'string') continue;
+  if (typeof payload.tool_input === 'string') {
     try {
-      payload[field] = JSON.parse(payload[field] as string);
+      payload.tool_input = JSON.parse(payload.tool_input);
     } catch {}
   }
-  if (Object.hasOwn(payload, 'stop_hook_active')) payload.stop_hook_active = payload.stop_hook_active === 'true';
   if (desktopId) payload.desktop_session_id = desktopId;
   return payload;
 }
 
-/** What a hook command printed for the same event: the hook's JSON output, or '' for none. Stop's receipt is confirmed once it is out. */
-async function hookOutput(payload: Record<string, unknown>, signal: AbortSignal): Promise<{ output: string; stopReceipt?: string }> {
-  const deadline = Date.now() + 4000;
-  switch (payload.hook_event_name) {
-    case 'Stop': {
-      // wake.ts stop reports Stop and asks for news in one request.
-      const { stdout = '', stopReceipt } = await leadHook(payload, 'stop', api, deadline);
-      return { output: stdout, stopReceipt };
-    }
-    case 'UserPromptSubmit':
-      await api('POST', '/api/hooks/claude', payload, signal);
-      return { output: (await leadHook(payload, 'context', api, deadline)).stdout ?? '' };
-    case 'SubagentStart':
-      await api('POST', '/api/hooks/claude', payload, signal);
-      return { output: await sharedContext(payload) };
-    default:
-      await api('POST', '/api/hooks/claude', payload, signal);
-      return { output: '' };
-  }
+/**
+ * Reports the event as report.ts would, through the same transport, which sends nothing to a daemon that cannot
+ * prove itself. Answers with what the event's other command printed: a sub-agent's shared instructions, given even
+ * when the report fails, as context.ts gave them beside report.ts.
+ */
+async function hookOutput(payload: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+  const reported = hookApi('POST', '/api/hooks/claude', payload, signal).catch(() => {});
+  const output = payload.hook_event_name === 'SubagentStart' ? await sharedContext(payload) : '';
+  await reported;
+  return output;
 }
 /** The daemon's test for a Crew tool, whose result may confirm a receipt (daemon.ts, `/api/hooks/claude`). */
 const CREW_TOOL = /^mcp__.*crew__/;
@@ -1408,11 +1397,8 @@ async function handle(msg: any): Promise<void> {
         if (params?.name === 'hook' && host !== 'codex') {
           // Best-effort like the hook commands, and answered only once the daemon has the event, so events keep their order.
           const payload = hookPayload(params.arguments ?? {});
-          const { output, stopReceipt } = payload ? await hookOutput(payload, AbortSignal.any([controller.signal, AbortSignal.timeout(4000)])).catch(() => ({ output: '', stopReceipt: undefined })) : { output: '' };
-          reply({ content: output ? [{ type: 'text', text: output }] : [] });
-          // As wake.ts does once its output is written: the news is now with the host.
-          if (stopReceipt) await api('POST', '/api/lead/stop-shown', { session: payload!.session_id, receipt: stopReceipt }, AbortSignal.timeout(1000)).catch(() => {});
-          return;
+          const output = payload ? await hookOutput(payload, AbortSignal.any([controller.signal, AbortSignal.timeout(2000)])) : '';
+          return reply({ content: output ? [{ type: 'text', text: output }] : [] });
         }
         if (params?.name === 'progress' && showsCards) {
           // The card's own refresh: no acknowledgement, no news, and the session the lead's calls already named.

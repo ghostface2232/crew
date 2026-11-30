@@ -587,7 +587,8 @@ function FollowUp({ job }: { job: BoardJob }) {
 // Older daemons send the whole job in each frame. Its missing optional fields supersede the fetched detail.
 export function drawerJob(detail: BoardJob | null, current?: JobSummary | BoardJob): BoardJob | undefined {
   if (current && 'report' in current) return { ...current, prompt: detail?.prompt, instructions: detail?.instructions };
-  if (!current || !detail || detail.id !== current.id) return detail ?? undefined;
+  // A detail read after the summary was sent is the newer of the two, as the app takes it.
+  if (!current || !detail || detail.id !== current.id || detail.seq > current.seq) return detail ?? undefined;
   // Until the detail is read again, the summary's newer live fields show over it, so the drawer keeps its open
   // sections, focus and drafts through a change of state. The summary's worktree and result are partial: they only
   // say whether there still is one.
@@ -634,12 +635,18 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
     // A phase can change again before the detail arrives. Finish the read and fetch the latest once more.
     let reading = false;
     let pending = false;
+    let started = 0;
     refreshDetail.current = async () => {
       pending = true;
       if (reading) return;
       reading = true;
       while (pending && !abort.signal.aborted) {
+        // A running job can change many times a second; as in the app, its detail is read at most twice a second.
+        const wait = started + 500 - Date.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (abort.signal.aborted) break;
         pending = false;
+        started = Date.now();
         try {
           const result = await request<BoardJob>(`/api/jobs/${id}`, undefined, abort.signal);
           if (!abort.signal.aborted) {

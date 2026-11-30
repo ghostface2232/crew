@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { crewHome, daemonPorts, recordedPort } from './hook-client.ts';
 import { TIERS } from './tiers.ts';
 import type { Tier } from './tiers.ts';
 
@@ -30,7 +31,7 @@ export function installed(): { version: string; build: string } {
   return { version, build: hash.digest('hex').slice(0, 12) };
 }
 
-export const HOME = process.env.CREW_HOME ?? path.join(os.homedir(), '.crew');
+export const HOME = crewHome();
 /** How a job ledger that could not be restored is named when the daemon sets it aside, followed by the time. */
 export const LEDGER_ASIDE = 'jobs.json.unreadable-';
 /**
@@ -38,17 +39,10 @@ export const LEDGER_ASIDE = 'jobs.json.unreadable-';
  * WSL's mirrored networking reserves a block of 4096 at each start, wherever it finds room. So each fallback lies
  * further from the others than such a block.
  */
-export const PORTS = process.env.CREW_PORT ? [Number(process.env.CREW_PORT)] : [47615, 42615, 37615, 32615, 27615];
+export const PORTS = daemonPorts();
 
-/** The port the daemon took, as it recorded it in the Crew home; the first it tries until it has recorded one. */
 export function daemonPort(): number {
-  try {
-    const { port } = JSON.parse(fs.readFileSync(path.join(HOME, 'daemon.json'), 'utf8'));
-    if (PORTS.includes(port)) return port;
-  } catch {
-    /* No daemon has recorded a port. */
-  }
-  return PORTS[0];
+  return recordedPort(HOME, PORTS);
 }
 
 export const baseUrl = () => `http://127.0.0.1:${daemonPort()}`;

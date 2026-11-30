@@ -1,6 +1,7 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
+import { sameToken, tokenFile } from './hook-client.ts';
+export { healthProof, readToken, sameToken, tokenFile } from './hook-client.ts';
 
 /**
  * The daemon starts agents and writes files, and it listens on a local port that any process on the
@@ -11,10 +12,6 @@ import path from 'node:path';
 
 /** The cookie that once carried the secret itself. It is no longer read; the name stays so it can be cleared. */
 export const SESSION_COOKIE = 'crew_session';
-
-export function tokenFile(home: string): string {
-  return path.join(home, 'token');
-}
 
 /**
  * A secret made before boards signed in with tickets may have been written where a worker can read it: a browser's
@@ -45,28 +42,6 @@ export function ensureToken(home: string): string {
   // After the secret: a stop between the two replaces the secret once more at the next start, which costs nothing.
   fs.writeFileSync(version, `${TOKEN_VERSION}\n`, { mode: 0o600 });
   return token;
-}
-
-/** The secret as a client reads it; null before any daemon has run. */
-export function readToken(home: string): string | null {
-  try {
-    return fs.readFileSync(tokenFile(home), 'utf8').trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-export function sameToken(given: unknown, expected: string): boolean {
-  if (typeof given !== 'string') return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/** The health challenge is public and uses a different message format from credential seals. */
-export function healthProof(token: string, challenge: string | null): string | undefined {
-  if (challenge === null || !/^[0-9a-f]{32,128}$/i.test(challenge)) return;
-  return createHmac('sha256', token).update(`crew-health:${challenge}`).digest('hex');
 }
 
 // The parts are sealed as JSON, so no two lists of parts make the same text.

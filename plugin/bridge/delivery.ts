@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { HOOK_SECONDS } from './hook-client.ts';
 import { isTerminal } from './jobs.ts';
 import type { Job, JobState } from './jobs.ts';
 import type { PullWatch } from './pulls.ts';
@@ -18,7 +19,7 @@ export const WATCH_MS = 60_000;
 export const WATCH_REPLACE_MS = 15_000;
 /** A watcher that has not beaten for this long died without releasing its lease, so another may take over. */
 export const WATCH_SILENT_MS = 25_000;
-export const HOOK_SECONDS = 86_400;
+export { HOOK_SECONDS };
 /** A lead session whose hooks called within this long is open: long enough to bridge one watcher handing over to the next. */
 export const PRESENT_MS = 10 * 60_000;
 const KEEP_RECEIPTS = 500;

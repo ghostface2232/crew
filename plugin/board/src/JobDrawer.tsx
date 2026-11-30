@@ -599,6 +599,14 @@ export function drawerJob(detail: BoardJob | null, current?: JobSummary | BoardJ
   return { ...merged, outcome: undefined, outcomeContradiction: undefined, liveDiff: undefined };
 }
 
+/** How long a drawer waits between reads of the whole job while the job only progresses, as JobDetailView does. */
+const DETAIL_GAP_MS = 2000;
+
+/** Whether the summary reports a change the loaded detail does not show yet: a new state, turn, or waiting request. */
+function transitioned(detail: BoardJob | null, current?: JobSummary) {
+  return Boolean(detail && current && (current.state !== detail.state || current.turns !== detail.turns || current.waiting?.id !== detail.waiting?.id));
+}
+
 /** JobDetailView in the app: status and close, then the job, its facts, results and controls. */
 export function JobDrawer({ id, state, close }: { id: string; state: Snapshot; close: () => void }) {
   const current = state.jobs.find((job) => job.id === id);
@@ -623,7 +631,7 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
   const job = drawerJob(detail, current);
   const cancelKey = `cancel:${id}:${(current ?? job)?.turns ?? 1}`;
   const cancelling = useAction(cancelKey);
-  const refreshDetail = useRef<() => void>(undefined);
+  const refreshDetail = useRef<(now: boolean) => void>(undefined);
   useEffect(() => {
     const abort = new AbortController();
     setLogError('');
@@ -635,17 +643,27 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
     // A phase can change again before the detail arrives. Finish the read and fetch the latest once more.
     let reading = false;
     let pending = false;
+    let urgent = false;
     let started = 0;
-    refreshDetail.current = async () => {
+    let wake: (() => void) | undefined;
+    abort.signal.addEventListener('abort', () => wake?.());
+    refreshDetail.current = async (now) => {
       pending = true;
+      if (now) {
+        urgent = true;
+        wake?.();
+      }
       if (reading) return;
       reading = true;
       while (pending && !abort.signal.aborted) {
-        // A running job can change many times a second; as in the app, its detail is read at most twice a second.
-        const wait = started + 500 - Date.now();
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        // As in the app: while the job only progresses, the summary already shows its state, phase and tokens, so the
+        // whole job is read at most every DETAIL_GAP_MS; a new state, turn or request is read at once.
+        const wait = started + DETAIL_GAP_MS - Date.now();
+        if (wait > 0 && !urgent) await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, wait); });
+        wake = undefined;
         if (abort.signal.aborted) break;
         pending = false;
+        urgent = false;
         started = Date.now();
         try {
           const result = await request<BoardJob>(`/api/jobs/${id}`, undefined, abort.signal);
@@ -661,7 +679,7 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
     };
     return () => { abort.abort(); refreshDetail.current = undefined; };
   }, [id, retry, revision]);
-  useEffect(() => { refreshDetail.current?.(); }, [current, id, retry, revision]);
+  useEffect(() => { refreshDetail.current?.(transitioned(detail, current)); }, [current, id, retry, revision]);
   const events = useMemo(() => mergeEvents(log, streamLog, 80), [log, streamLog]);
   const refusals = job?.refusals?.filter((refusal) => refusal.turn === job.turns) ?? [];
   const live = connection === 'live';

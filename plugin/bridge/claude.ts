@@ -305,6 +305,9 @@ export class ClaudeSessions {
         s.inTool = false;
         s.waitingFor = null;
         s.phase = 'finished the turn';
+        // The main loop has no call open once its turn ends; one whose PostToolUse never came (its MCP server dropped
+        // the hook) must not be taken for the call a later prompt asks about.
+        this.calls.get(id)?.delete('');
         this.hooks.onEvent(s, 'done', oneLine(p.last_assistant_message ?? 'turn finished'));
         if (this.asked.has(id)) {
           const asked = this.asked.get(id)!;

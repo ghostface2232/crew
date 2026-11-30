@@ -3439,6 +3439,28 @@ test('a drawer with an older detail snapshot shows the live job, without the liv
   assert.equal(shown.prompt, fetched.prompt);
 });
 
+test('a drawer keeps its detail through a change of state the list summary reports first, with the summary\'s live fields', async () => {
+  const { runnerImport } = await import('vite');
+  const { module: { drawerJob } } = await runnerImport<{ drawerJob(detail: unknown, current?: unknown): any }>(
+    path.resolve(import.meta.dirname, '../plugin/board/src/JobDrawer.tsx'),
+  );
+  const { jobSummary } = await import('../plugin/bridge/job-summary.ts');
+  const detail = {
+    id: 'cx-1', turns: 1, state: 'running', phase: 'editing', report: 'the report', notes: ['a note'], outcome: 'done', liveDiff: 'patch',
+    worktree: { path: '/w', branch: 'crew-cx-1', base: 'abc' }, result: { stat: '1 file', files: ['a.ts'], outOfScope: [] },
+  } as unknown as Job;
+  // Same turn and state: only the live fields move.
+  const moved = drawerJob(detail, jobSummary({ ...detail, phase: 'testing' } as Job));
+  assert.deepEqual([moved.phase, moved.report, moved.worktree.branch, moved.result.files, moved.liveDiff], ['testing', 'the report', 'crew-cx-1', ['a.ts'], 'patch']);
+  // The job is now waiting: the drawer still shows the detail, with the new state, and nothing of the old turn's end.
+  const waiting = drawerJob(detail, jobSummary({ ...detail, state: 'waiting', waiting: { id: 'q1', type: 'question', reason: 'Which?' } } as Job));
+  assert.deepEqual([waiting.state, waiting.waiting.id, waiting.report, waiting.outcome, waiting.liveDiff], ['waiting', 'q1', 'the report', undefined, undefined]);
+  // A worktree the summary no longer has is gone.
+  assert.equal(drawerJob(detail, jobSummary({ ...detail, worktree: undefined } as unknown as Job)).worktree, null);
+  // Another job's detail is not dressed in this one's summary.
+  assert.equal(drawerJob(detail, jobSummary({ ...detail, id: 'cx-2' } as Job)), detail);
+});
+
 test('a running turn\'s diff is kept in memory, bounded, and dropped when the job ends', async (t) => {
   let ctl!: JobCtl;
   const { jobs, home } = harness((started) => { ctl = started; });

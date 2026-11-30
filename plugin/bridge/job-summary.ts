@@ -1,3 +1,4 @@
+// The board imports this at runtime, so it must import nothing from Node.
 import type { Job } from './jobs.ts';
 
 type ListFields = 'id' | 'kind' | 'role' | 'agent' | 'title' | 'state' | 'phase' | 'project' | 'root' | 'cwd'

@@ -842,10 +842,18 @@ test('a per-tool hook reports through the server, rebuilt as report.ts sends it,
   const replies = new Map<number, (msg: any) => void>();
   readline.createInterface({ input: child.stdout! }).on('line', (line) => { const msg = JSON.parse(line); replies.get(msg.id)?.(msg); });
   let id = 0;
-  const request = (method: string, params: object) => new Promise<any>((resolve) => {
+  // A server that dies fails the test instead of leaving it waiting.
+  const exited = new Promise<never>((_, reject) => child.once('exit', (code) => reject(new Error(`mcp.ts exited (${code})`))));
+  exited.catch(() => {});
+  const request = (method: string, params: object) => Promise.race([exited, new Promise<any>((resolve) => {
     replies.set(++id, resolve);
     child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-  });
+  })]);
+  const posted = async (count: number) => {
+    for (const deadline = Date.now() + 5000; posts.length < count; await new Promise((resolve) => setTimeout(resolve, 10))) {
+      assert.ok(Date.now() < deadline, `the daemon got ${posts.length} of ${count} reports`);
+    }
+  };
 
   // Listed for the host to call, kept from the model.
   const listed = (await request('tools/list', {})).result.tools.find((tool: any) => tool.name === 'hook');
@@ -855,7 +863,7 @@ test('a per-tool hook reports through the server, rebuilt as report.ts sends it,
   const fields = { hook_event_name: 'PostToolUse', session_id: 's1', session_title: '', cwd: '/w/app', transcript_path: '/t.jsonl', agent_id: '', agent_type: '', agent_transcript_path: '', tool_name: 'Read', tool_use_id: 'toolu_1', tool_input: '{"file_path":"/w/app/a.ts"}', tool_response: '{"file":{"content":"secret"}}', error: '' };
   let answered = false;
   const reply = request('tools/call', { name: 'hook', arguments: fields }).then((msg) => { answered = true; return msg; });
-  while (!posts.length) await new Promise((resolve) => setTimeout(resolve, 10));
+  await posted(1);
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(answered, false, 'the hook waits for the daemon, so the next event cannot overtake this one');
   release();
@@ -869,4 +877,13 @@ test('a per-tool hook reports through the server, rebuilt as report.ts sends it,
   const digest = 'Receipt: 192a116a-acaf-4d01-ab09-d8fd1f5468c1\n"quoted"';
   await request('tools/call', { name: 'hook', arguments: { ...fields, tool_name: 'mcp__plugin_crew_crew__status', tool_response: JSON.stringify([{ type: 'text', text: digest }]) } });
   assert.equal(posts[1].body.tool_response, JSON.stringify([{ type: 'text', text: digest }]));
+
+  // Its general PostToolUse entry, which passes no tool_response, leaves the report to that one.
+  const { tool_response: _, ...general } = fields;
+  await request('tools/call', { name: 'hook', arguments: { ...general, tool_name: 'mcp__plugin_crew_crew__status' } });
+  // Anything but a per-tool event is the command hooks' to send: a direct call cannot end another session.
+  await request('tools/call', { name: 'hook', arguments: { ...fields, hook_event_name: 'SessionEnd', session_id: 'someone-else' } });
+  await request('tools/call', { name: 'hook', arguments: { ...general, tool_name: 'Grep', tool_use_id: 'toolu_3' } });
+  await posted(3);
+  assert.deepEqual(posts.slice(2).map((post) => post.body.tool_name), ['Grep']);
 });

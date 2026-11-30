@@ -587,8 +587,15 @@ function FollowUp({ job }: { job: BoardJob }) {
 // Older daemons send the whole job in each frame. Its missing optional fields supersede the fetched detail.
 export function drawerJob(detail: BoardJob | null, current?: JobSummary | BoardJob): BoardJob | undefined {
   if (current && 'report' in current) return { ...current, prompt: detail?.prompt, instructions: detail?.instructions };
-  if (current && detail && (current.turns !== detail.turns || current.state !== detail.state || current.waiting?.id !== detail.waiting?.id)) return undefined;
-  return detail ?? undefined;
+  if (!current || !detail || detail.id !== current.id) return detail ?? undefined;
+  // Until the detail is read again, the summary's newer live fields show over it, so the drawer keeps its open
+  // sections, focus and drafts through a change of state. The summary's worktree and result are partial: they only
+  // say whether there still is one.
+  const { worktree, result, receipts: _, news: __, ...live } = current;
+  const merged: BoardJob = { ...detail, ...live, worktree: worktree ? detail.worktree : null, result: result ? detail.result : null };
+  if (current.turns === detail.turns && current.state === detail.state) return merged;
+  // What the detail says of its own turn's end no longer holds.
+  return { ...merged, outcome: undefined, outcomeContradiction: undefined, liveDiff: undefined };
 }
 
 /** JobDetailView in the app: status and close, then the job, its facts, results and controls. */
@@ -613,7 +620,7 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
   const error = detailError || logError;
   const [retry, setRetry] = useState(0);
   const job = drawerJob(detail, current);
-  const cancelKey = `cancel:${id}:${job?.turns ?? 1}`;
+  const cancelKey = `cancel:${id}:${(current ?? job)?.turns ?? 1}`;
   const cancelling = useAction(cancelKey);
   const refreshDetail = useRef<() => void>(undefined);
   useEffect(() => {

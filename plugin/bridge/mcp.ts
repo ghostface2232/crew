@@ -468,23 +468,36 @@ function toolList() {
 }
 
 /**
- * The hook input as `report.ts` would send it. An mcp_tool hook passes it field by field: a field the event lacks
- * arrives empty and an object arrives as JSON text. Only a Crew tool's response is kept, for the daemon's receipt check.
+ * The only events the per-tool hooks send. The tool can be called directly, so it relays nothing else: a session's
+ * start, end or turn boundary comes from the command hooks. The session is not checked against this server's, which
+ * can be stale after /clear.
  */
-function hookPayload(args: Record<string, unknown>, desktopId = process.env.CLAUDE_CODE_HOST_SESSION_ID): Record<string, unknown> {
+const HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure']);
+
+/**
+ * The hook input as `report.ts` would send it, or null when this call is not one to relay. An mcp_tool hook passes it
+ * field by field: a field the event lacks arrives empty and an object arrives as JSON text. A Crew tool's result is
+ * reported by its own PostToolUse entry, the only one that passes `tool_response`, so the general entry leaves it be.
+ */
+function hookPayload(args: Record<string, unknown>, desktopId = process.env.CLAUDE_CODE_HOST_SESSION_ID): Record<string, unknown> | null {
   const payload: Record<string, unknown> = {};
   for (const field of HOOK_FIELDS) if (typeof args[field] === 'string' && args[field] !== '') payload[field] = args[field];
+  if (!HOOK_EVENTS.has(String(payload.hook_event_name)) || typeof payload.session_id !== 'string') return null;
+  const tool = String(payload.tool_name ?? '');
+  if (CREW_ENTRY.test(tool) && payload.hook_event_name === 'PostToolUse' && !Object.hasOwn(args, 'tool_response')) return null;
+  if (!CREW_TOOL.test(tool)) delete payload.tool_response;
   if (typeof payload.tool_input === 'string') {
     try {
       payload.tool_input = JSON.parse(payload.tool_input);
     } catch {}
   }
-  if (!CREW_TOOL.test(String(payload.tool_name ?? ''))) delete payload.tool_response;
   if (desktopId) payload.desktop_session_id = desktopId;
   return payload;
 }
 /** The daemon's test for a Crew tool, whose result may confirm a receipt (daemon.ts, `/api/hooks/claude`). */
 const CREW_TOOL = /^mcp__.*crew__/;
+/** The tools hooks.json gives a PostToolUse entry of their own, matched as `mcp__plugin_crew_crew__.*` there. */
+const CREW_ENTRY = /^mcp__plugin_crew_crew__/;
 let TOOLS = toolList();
 
 /** Where each job tool takes its brief: the name a lead most often mixes up between tools. */
@@ -1363,7 +1376,8 @@ async function handle(msg: any): Promise<void> {
       try {
         if (params?.name === 'hook' && host !== 'codex') {
           // Best-effort like report.ts, and answered only once the daemon has the event, so events keep their order.
-          await api('POST', '/api/hooks/claude', hookPayload(params.arguments ?? {}), AbortSignal.any([controller.signal, AbortSignal.timeout(2000)])).catch(() => {});
+          const payload = hookPayload(params.arguments ?? {});
+          if (payload) await api('POST', '/api/hooks/claude', payload, AbortSignal.any([controller.signal, AbortSignal.timeout(2000)])).catch(() => {});
           return reply({ content: [] });
         }
         if (params?.name === 'progress' && showsCards) {

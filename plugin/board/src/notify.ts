@@ -1,6 +1,6 @@
 import { NAMES, sessionAgent } from './model.ts';
 import { t } from './i18n.ts';
-import type { BoardJob, Snapshot } from './types.ts';
+import type { JobSummary, Snapshot } from './types.ts';
 
 export function notificationPermission(): NotificationPermission | 'unsupported' {
   // The Windows desktop app (desktop/main.ts) leaves notifications to the daemon and denies the page's own.
@@ -42,7 +42,7 @@ export interface Notice {
 export interface PlanMemory {
   waiting?: ReadonlySet<string>;
   done?: ReadonlySet<string>;
-  jobs?: ReadonlyMap<string, Pick<BoardJob, 'state' | 'turns'>>;
+  jobs?: ReadonlyMap<string, Pick<JobSummary, 'state' | 'turns'>>;
 }
 
 export function planNotifications(previous: PlanMemory, state: Snapshot, options: { onDone: boolean }): {
@@ -53,7 +53,7 @@ export function planNotifications(previous: PlanMemory, state: Snapshot, options
   const show: Notice[] = [];
   const waiting = new Set<string>();
   const done = new Set(previous.done);
-  const jobs = new Map<string, Pick<BoardJob, 'state' | 'turns'>>();
+  const jobs = new Map<string, Pick<JobSummary, 'state' | 'turns'>>();
   const request = (notice: Notice) => {
     if (!waiting.has(notice.key) && !previous.waiting?.has(notice.key)) show.push(notice);
     waiting.add(notice.key);

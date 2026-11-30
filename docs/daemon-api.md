@@ -10,6 +10,7 @@ The Crew daemon provides HTTP routes and server-sent events for the React board,
 
 | Field | Type | Meaning |
 | --- | --- | --- |
+| `jobs` | `JobSummary[]` (`job-summary.ts`) | Current state of each job for list views |
 | `usage` | `Usage` (`usage.ts`) | AgentGauge's latest classified reading for Claude, Codex, and Antigravity (supplemented by live Codex limits) |
 | `preset` | `PresetName \| null` (`config.ts`) | Global preset in effect |
 | `presets` | `Record<PresetName, Preset>` | What each preset sets, for display |
@@ -27,10 +28,11 @@ The Crew daemon provides HTTP routes and server-sent events for the React board,
 
 A stream whose reader has stopped (a frozen tab, a suspended app) is dropped once more than 8 MiB has waited for it at two 25-second pings running, so its frames do not pile up in the daemon; the client reconnects and gets the whole state again. One ping is not enough to tell: the first frame is the whole state, which can pass that size while a reader that keeps up is still receiving it.
 
-Server-sent events on `GET /api/stream` (in addition to `job`, `mission`, `event`, `claude`, `limits`, and `desktopLease`):
+Server-sent events on `GET /api/stream` (in addition to `mission`, `event`, `claude`, `limits`, and `desktopLease`):
 
 | Event | Data | Sent when |
 | --- | --- | --- |
+| `job` | `JobSummary` | A job changes, including phase, progress, ownership and delivery changes |
 | `usage` | `Usage` | AgentGauge's cache changes, a live Codex limit updates, a limit error is reported, or status changes with time |
 | `preset` | `{ preset, presets }` | `config.json` changes or `POST /api/preset` saves |
 | `roles` / `roleSettings` | `Record<Role, RoleAssignment>` / `RoleSettings` | `config.json` changes or `POST /api/roles` saves |
@@ -43,7 +45,9 @@ Server-sent events on `GET /api/stream` (in addition to `job`, `mission`, `event
 | `modelScores` | `ModelScore[]` | Notes, peer ratings, or the `peerRatings` switch change |
 | `pull` | `PullWatch` (view) | A watched pull request is linked, changes, or is polled |
 
-Jobs also carry `rounds?: Round[]`, `ask?: boolean`, `role?: Role`, `preset?: PresetName | null`, and `difficulty?: 'routine' | 'standard' | 'hard'` (`jobs.ts`). Missions carry `lead?: 'claude' | 'codex'`, `notes?: MissionNote[]`, `preset?: PresetName`, `tasks?: MissionTask[]`, and `difficulty?` (`missions.ts`).
+A job event replaces the matching entry in `state.jobs`. Each summary carries identifiers, assignment, current status and request, timestamps, token total, delivery position and pending cleanup. The worktree carries its path and the result carries Git's shortstat. When the latest receipt has a check, `receipts` contains one entry with its exit and optional skipped reason. When any news is unread, `news` contains one `{ acked: false }` marker. Fetch a single job for its history, evidence, check output or files.
+
+Missions carry `lead?: 'claude' | 'codex'`, `notes?: MissionNote[]`, `preset?: PresetName`, `tasks?: MissionTask[]`, and `difficulty?` (`missions.ts`).
 
 Each status event has the shape `{seq, ts, agent, session_id, job_id, project, kind, detail}`, where `project` is the job's or session's project at the time it was recorded (omitted on events written before this field was added). Its `kind` is `started`, `progress`, `waiting`, `error`, `limit`, `stalled`, `done`, or `cancelled`.
 
@@ -72,7 +76,7 @@ Each status event has the shape `{seq, ts, agent, session_id, job_id, project, k
 | `POST /api/instructions` | `{ "append": "text", "project": path \| null }` | `{ file, text }`; appends a paragraph to shared instructions (`text` replaces instead) |
 | `POST /api/jobs` | `{ "kind": "delegate", "ask": true, "task": "question", "cwd": path }` | Read-only question job whose report is the answer. Any job may add `"skills": [names]` ([job instructions](jobs.md)), and a non-question delegate job may add `"difficulty": "routine" \| "standard" \| "hard"` |
 | `POST /api/jobs/:id/rounds/:turn` | `{ "undo": true }` or `{ "keep": true }` | Updated job; `undo` reverts that round's commit on the job branch, `keep` reverts the revert |
-| `GET /api/jobs/:id` | | The job as sent in state and job events, including sealed evidence and `outcomeContradiction` when applicable. The detail response also includes the original `prompt` and worker `instructions` |
+| `GET /api/jobs/:id` | | Full job detail, including its history, sealed evidence, original `prompt`, worker `instructions` and `outcomeContradiction` when applicable |
 | `GET /api/jobs/:id/diff` | | `{ turn, diff, at }`: the running turn's changes so far, as Codex last reported them (`turn/diff/updated`), cut at 200,000 characters; `diff` is empty once the turn ends or when none was reported. The job's `liveDiff` says when it last changed |
 
 See [jobs.md](jobs.md) for round changes and question jobs, and [approvals.md](approvals.md#questions-to-the-lead) for worker question and tool routes.

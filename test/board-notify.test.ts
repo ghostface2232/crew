@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { planNotifications } from '../plugin/board/src/notify.ts';
-import type { BoardJob, ClaudeSession, Snapshot } from '../plugin/board/src/types.ts';
+import type { JobSummary, ClaudeSession, Snapshot } from '../plugin/board/src/types.ts';
 
 const options = { onDone: true };
-const job = (values: Partial<BoardJob> = {}) => ({
+const job = (values: Partial<JobSummary> = {}) => ({
   id: 'cx-1', agent: 'codex', title: 'Build the board', state: 'running', turns: 1, waiting: null, ...values,
-}) as BoardJob;
-const snapshot = (jobs: BoardJob[] = [], claude: ClaudeSession[] = []) => ({ jobs, claude }) as Snapshot;
+}) as JobSummary;
+const snapshot = (jobs: JobSummary[] = [], claude: ClaudeSession[] = []) => ({ jobs, claude }) as Snapshot;
 const waiting = (id: string) => job({ state: 'waiting', waiting: { id, type: 'question', reason: 'Which branch?', since: 1 } });
 
 test('the first snapshot and newly discovered completed jobs do not replay completions', () => {

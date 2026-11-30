@@ -6,7 +6,7 @@ import {
   ChevronDown16Regular, ChevronDownRegular, ChevronRight16Regular, Clock16Regular, DismissCircleRegular,
   GaugeRegular, Merge16Regular, MoreHorizontalRegular,
 } from '@fluentui/react-icons';
-import type { BoardJob, BoardPull, ClaudeSession, Mission, PresetName, Snapshot } from './types.ts';
+import type { JobSummary, BoardPull, ClaudeSession, Mission, PresetName, Snapshot } from './types.ts';
 import { actions, request } from './api.ts';
 import {
   agentSummary, elapsed, jobLabel, jobRole, missionJobStep, missionLooksFinished, missionStep, missionStopPosition,
@@ -16,9 +16,9 @@ import { ActionStatus, AgentMark, Chip, Collapse, Elapsed, Icon, Menu, StatusIco
 import { t, translated } from './i18n.ts';
 import { ReportText } from './Report.ts';
 
-export const jobStatusState = (job: BoardJob) => (job.stalled ? 'stalled' : job.state);
+export const jobStatusState = (job: JobSummary) => (job.stalled ? 'stalled' : job.state);
 /** What a job is, as the app names it in a row: its role, or Question for a question. */
-export function jobKind(job: BoardJob, state: Pick<Snapshot, 'roleInfo'>) {
+export function jobKind(job: JobSummary, state: Pick<Snapshot, 'roleInfo'>) {
   return job.debate ? t('Debate') : job.ask ? t('Question') : roleLabel(state, jobRole(job));
 }
 export const missionStateLabel = (state: Mission['state']) =>
@@ -29,7 +29,7 @@ export const sessionStateLabel = (session: ClaudeSession) => session.stalled
 
 /** A job: the agent's mark leads, the kind and phase follow the title, then status and time. */
 export const JobRow = memo(function JobRow({ job, selected, openJob, kind, index = 0 }: {
-  job: BoardJob;
+  job: JobSummary;
   selected?: boolean;
   openJob: (id: string) => void;
   kind?: string;
@@ -279,8 +279,8 @@ export const MissionPanel = memo(function MissionPanel({
   index = 0,
 }: {
   mission: Mission;
-  jobs: BoardJob[];
-  missionJobs: BoardJob[];
+  jobs: JobSummary[];
+  missionJobs: JobSummary[];
   owner?: ClaudeSession;
   lead?: ClaudeSession;
   pulls?: BoardPull[];
@@ -302,7 +302,7 @@ export const MissionPanel = memo(function MissionPanel({
   // Stop names are translated, so a language change must rebuild them even when the mission object is the same.
   const stops = useMemo(() => missionStops(mission), [mission, language]);
   const jobsByStep = useMemo(() => {
-    const groups = stops.map(() => [] as BoardJob[]);
+    const groups = stops.map(() => [] as JobSummary[]);
     for (const job of jobs) groups[missionJobStep(mission, job, stops)]?.push(job);
     return groups;
   }, [mission, jobs, stops]);
@@ -498,7 +498,7 @@ function MissionMeta({ mission, meta, lead }: { mission: Mission; meta: string; 
   return <p className="mission-meta fade-line" ref={fade} title={mission.root}>{content}</p>;
 }
 
-function MissionHint({ mission, jobs, owner }: { mission: Mission; jobs: BoardJob[]; owner?: ClaudeSession }) {
+function MissionHint({ mission, jobs, owner }: { mission: Mission; jobs: JobSummary[]; owner?: ClaudeSession }) {
   const finished = useClock((now) => missionLooksFinished(mission, jobs, now, owner));
   return finished ? <span className="caption secondary mission-hint reveal">{t('Looks finished')}</span> : null;
 }

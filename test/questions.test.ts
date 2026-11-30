@@ -1087,7 +1087,7 @@ test('worker MCP uses only its job token with a daemon that signs health', (t) =
   assert.equal(result.stderr.trim(), '0');
 });
 
-test('job detail keeps the original task and the same failed-check outcome and seals as state', async (t) => {
+test('job detail keeps the original task, failed-check outcome and sealed evidence while lists carry the check status', async (t) => {
   const h = await daemon(t, (home) => fs.writeFileSync(path.join(home, 'jobs.json'), JSON.stringify({ seq: 1, jobs: [{
     id: 'cx-test', kind: 'delegate', agent: 'codex', cwd: home, state: 'done', outcome: 'done', endedAt: Date.now(), turns: 1,
     prompt: 'original task', instructions: 'worker instructions', receipts: [{ turn: 1, check: { exit: 1 } }],
@@ -1095,10 +1095,15 @@ test('job detail keeps the original task and the same failed-check outcome and s
   }] })));
   const summary = (await h.api('GET', '/api/state')).body.jobs[0];
   const { body: detail } = await h.api('GET', '/api/jobs/cx-test');
-  assert.equal(summary.outcomeContradiction, 'the bridge check failed');
+  assert.deepEqual(summary.receipts, [{ check: { exit: 1 } }]);
   assert.equal(summary.prompt, undefined);
-  assert.ok(summary.evidence[0].sig);
-  assert.deepEqual(detail, { ...summary, prompt: 'original task', instructions: 'worker instructions' });
+  assert.equal(summary.instructions, undefined);
+  assert.equal(summary.evidence, undefined);
+  assert.equal(detail.outcomeContradiction, 'the bridge check failed');
+  assert.ok(detail.evidence[0].sig);
+  assert.equal(detail.prompt, 'original task');
+  assert.equal(detail.instructions, 'worker instructions');
+  assert.deepEqual(detail.receipts, [{ turn: 1, check: { exit: 1 } }]);
 });
 
 for (const failed of ['jobs', 'missions']) {

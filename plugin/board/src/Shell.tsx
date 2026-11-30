@@ -203,18 +203,21 @@ export const PageTabs = memo(function PageTabs({ label, items, current, onSelect
 const DRAG_ROOM = 48;
 const FOLD_MS = 360;
 export type Fold = '' | 'buttons' | 'icons';
-/** Breakpoint where the sidebar becomes a drawer (board.css), widening the top bar. */
+/** Windows this narrow always fold the sidebar into a drawer, however little the top bar needs. */
 const DRAWER = '(max-width: 760px)';
 /**
- * Responsive fold state for top-bar controls (`''` -> `'buttons'` -> `'icons'`).
+ * Narrowing folds the window in one order: Search and New Job fold to icons, then the sidebar becomes a drawer
+ * (`narrow`, which widens the bar), then all page tabs fold to icons together. Widening undoes it in reverse.
  * Measures rendered label widths instead of fixed breakpoints so thresholds follow the language.
- * Keeps action buttons folded once the sidebar becomes a drawer so reclaimed space does not restore labels
- * while narrowing. Animates control widths on transitions; `names` triggers re-measurement when labels change.
+ * Animates control widths on transitions; `names` triggers re-measurement when labels change.
  */
-export function useFold(names: unknown): [Fold, (element: HTMLElement | null) => void] {
+export function useFold(names: unknown): [Fold, boolean, (element: HTMLElement | null) => void] {
   // Tracks the mounted bar element (absent behind sign-in and replaced on return).
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [fold, setFold] = useState<Fold>('');
+  const [narrow, setNarrow] = useState(() => matchMedia(DRAWER).matches);
+  const narrowShown = useRef(narrow);
+  narrowShown.current = narrow;
   // Temporarily renders all labels uncollapsed so their widths can be measured.
   const [measuring, setMeasuring] = useState(true);
   const needs = useRef({ full: 0, buttons: 0 });
@@ -224,8 +227,17 @@ export function useFold(names: unknown): [Fold, (element: HTMLElement | null) =>
   shown.current = fold;
   const controls = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.tab, .search-pill, .new-job')];
   const words = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.tab-label, .search-label, .new-job-label')];
-  const decide = (room: number): Fold =>
-    room >= needs.current.full && !matchMedia(DRAWER).matches ? '' : room >= needs.current.buttons ? 'buttons' : 'icons';
+  /**
+   * Whether the sidebar must fold for the tabs to keep their names. Asks what room the bar would have beside the
+   * sidebar, so the answer is the same with the sidebar shown or folded: the bar's trailing edge does not move.
+   */
+  const decideNarrow = (element: HTMLElement) => {
+    const sidebar = parseFloat(getComputedStyle(element).getPropertyValue('--sidebar-width')) || 0;
+    return matchMedia(DRAWER).matches || element.getBoundingClientRect().right - sidebar < needs.current.buttons;
+  };
+  // Beside the sidebar the tabs always fit (`decideNarrow`); only a drawer's bar folds them.
+  const decide = (room: number, narrow: boolean): Fold =>
+    narrow ? (room >= needs.current.buttons ? 'buttons' : 'icons') : room >= needs.current.full ? '' : 'buttons';
   useLayoutEffect(() => setMeasuring(true), [names, bar]);
   // Re-measure once web fonts load, since label widths differ from fallback metrics.
   useEffect(() => {
@@ -241,19 +253,28 @@ export function useFold(names: unknown): [Fold, (element: HTMLElement | null) =>
     const buttons = [...bar.querySelectorAll<HTMLElement>('.search-pill, .new-job')].reduce((sum, button) => sum + button.offsetWidth - button.offsetHeight, 0);
     needs.current = { full, buttons: full - buttons - DRAG_ROOM };
     setMeasuring(false);
-    setFold(decide(bar.clientWidth));
+    const nextNarrow = decideNarrow(bar);
+    setNarrow(nextNarrow);
+    // If the sidebar moves, the bar's resize is observed before paint and folds the tabs by its new width.
+    setFold(decide(bar.clientWidth, nextNarrow));
   }, [measuring, bar]);
   useLayoutEffect(() => {
     if (!bar) return;
     const observer = new ResizeObserver(() => {
-      const next = decide(bar.clientWidth);
+      // Commit synchronously before paint so shrinking never flashes overflowing labels. The sidebar moves first, so
+      // the tabs fold by the width the bar has beside or without it.
+      const nextNarrow = decideNarrow(bar);
+      if (nextNarrow !== narrowShown.current) flushSync(() => setNarrow(nextNarrow));
+      const next = decide(bar.clientWidth, nextNarrow);
       if (next === shown.current) return;
       // Capture current widths (including mid-animation) as the starting point for the next fold.
       widths.current = new Map(controls(bar).map((control) => [control, control.offsetWidth]));
       hidden.current = new Set(words(bar).filter((word) => word.offsetWidth <= 1));
-      // Commit synchronously before paint so shrinking never flashes overflowing labels.
       flushSync(() => setFold(next));
     });
+    // The window too, observed as the shallowest element: when the sidebar moves in its callback, the bar's new size
+    // is then reported again within the same frame instead of as a ResizeObserver loop error.
+    observer.observe(document.documentElement);
     observer.observe(bar);
     return () => observer.disconnect();
   }, [bar]);
@@ -283,7 +304,7 @@ export function useFold(names: unknown): [Fold, (element: HTMLElement | null) =>
       if (hidden.current.has(word) && word.offsetWidth > 1) word.animate([{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1 }], { duration: FOLD_MS, easing: 'ease-out' });
     }
   }, [fold]);
-  return [measuring ? '' : fold, setBar];
+  return [measuring ? '' : fold, narrow, setBar];
 }
 
 /** An item's name, fading at its end instead of widening the sidebar when it is too long for it. */

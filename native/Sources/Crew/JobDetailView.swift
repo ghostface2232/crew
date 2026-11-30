@@ -78,8 +78,12 @@ struct JobDetailView: View {
                 changed = false
                 readAt = .now
                 do {
-                    detail = try await store.api.request("/api/jobs/\(id)")
-                    detailError = ""
+                    let fetched: Job = try await store.api.request("/api/jobs/\(id)")
+                    // New sections arrive with the same motion as the store's own updates (native/AGENTS.md).
+                    Motion.arrive {
+                        detail = fetched
+                        detailError = ""
+                    }
                 } catch {
                     if !Task.isCancelled { detailError = error.localizedDescription }
                 }

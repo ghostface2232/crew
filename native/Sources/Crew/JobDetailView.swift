@@ -65,7 +65,7 @@ struct JobDetailView: View {
         .onChange(of: store.jobVersion(id)) { refresh() }
         .onDisappear { reader?.cancel() }
     }
-    /// The detail with the values a running turn rewrites in place cleared, as `Job.placed` does for lists.
+    /// Projection clearing values a running turn rewrites in place, like `Job.placed` for lists, so only layout changes animate.
     private static func laidOut(_ job: Job) -> Job {
         var job = job
         job.phase = ""; job.activeAt = 0; job.seq = 0; job.delivered = 0
@@ -75,11 +75,11 @@ struct JobDetailView: View {
         job.liveDiff = job.liveDiff.map { LiveDiff(turn: $0.turn, at: 0, chars: 0) }
         return job
     }
-    /// Minimum interval between detail-read starts while the job only progresses: a running turn updates it many times
-    /// per second, and what only the detail shows of that (token breakdown, context) can lag.
+    /// Minimum interval between starting detail reads while a job only progresses; running turns emit
+    /// rapid updates, and detail-only fields (token breakdown, context) can lag.
     private static let readGap: Duration = .seconds(2)
-    /// The list's summary has moved past the detail read last (a state, a turn, or a request), so the report, answer
-    /// controls, or outcome it brings should not wait out `readGap`.
+    /// Whether the list summary's state, turn, or open request moved past the last detail read,
+    /// bypassing `readGap` so reports, answer controls, and outcomes appear at once.
     private var transitioned: Bool {
         guard let current, let detail else { return false }
         return current.state != detail.state || current.turns != detail.turns || current.waiting?.id != detail.waiting?.id
@@ -100,8 +100,8 @@ struct JobDetailView: View {
                 readAt = .now
                 do {
                     let fetched: Job = try await store.api.request("/api/jobs/\(id)")
-                    // New sections arrive with the same motion as the store's own updates (native/AGENTS.md); as
-                    // there, values a running turn rewrites in place change without it.
+                    // Match the store's arrival motion (native/AGENTS.md): skip animation for in-place
+                    // running-turn updates so only layout or error-state changes animate.
                     if detailError.isEmpty, let previous = detail, Self.laidOut(previous) == Self.laidOut(fetched) {
                         detail = fetched
                     } else {

@@ -1,5 +1,5 @@
 import type { AgentSettings, Holder, Role, RoleAssignment, RoleInfo, RoleSettings, WorkerAgent } from '../../bridge/config.ts';
-import type { BoardJob, BoardPull, BoardState, ClaudeSession, Mission } from './types.ts';
+import type { BoardJob, JobSummary, BoardPull, BoardState, ClaudeSession, Mission } from './types.ts';
 import type { ProviderUsage } from '../../bridge/usage.ts';
 import { t, translated } from './i18n.ts';
 
@@ -39,7 +39,7 @@ export const roleLabel = (state: Pick<BoardState, 'roleInfo'>, role: string) => 
   return label ? t(label) : LEGACY_LABELS()[role] ?? role;
 };
 /** A job's role; jobs saved before roles were recorded get theirs from what they were, as the daemon does. */
-export const jobRole = (job: Pick<BoardJob, 'role' | 'kind' | 'debate' | 'runsApp'>): Role =>
+export const jobRole = (job: Pick<JobSummary, 'role' | 'kind' | 'debate' | 'runsApp'>): Role =>
   job.role ?? (job.debate ? 'debate' : job.kind === 'review' && job.runsApp ? 'verify' : job.kind);
 /**
  * What each role resolves to under a draft of the settings, so the form shows what an inherited role will
@@ -93,7 +93,7 @@ export function missionStopPosition(mission: Mission | undefined, index: number)
   const at = missionStep(mission);
   return mission?.state === 'done' || index < at ? 'past' : index === at && mission?.state === 'active' ? 'now' : 'todo';
 }
-export function missionJobStep(mission: Mission | undefined, job: Pick<BoardJob, 'kind' | 'missionStep'>, stops = missionStops(mission)) {
+export function missionJobStep(mission: Mission | undefined, job: Pick<JobSummary, 'kind' | 'missionStep'>, stops = missionStops(mission)) {
   const recorded = job.missionStep;
   if (mission?.stages && recorded !== undefined && Number.isInteger(recorded) && recorded >= 0 && recorded < stops.length)
     return recorded;
@@ -114,7 +114,7 @@ export function leadMission(session: Pick<ClaudeSession, 'id' | 'mission'>, miss
   return newest;
 }
 /** A lead working alone touches neither the mission nor any job, so its own session must be quiet too. */
-export function missionLooksFinished(mission: Mission, jobs: BoardJob[], now: number, lead?: ClaudeSession) {
+export function missionLooksFinished(mission: Mission, jobs: JobSummary[], now: number, lead?: ClaudeSession) {
   return mission.state === 'active' && now - mission.updatedAt >= 20 * 60_000
     && (!lead || lead.state === 'idle' || lead.state === 'error')
     && !mission.tasks?.some((task) => task.state === 'todo' || task.state === 'doing')
@@ -253,10 +253,10 @@ export function elapsed(ms: number) {
   return t('{h}h {m}m', { h: Math.floor(seconds / 3600), m: Math.floor((seconds % 3600) / 60) });
 }
 /** Ended, but its worktree still awaits a merge or discard, or the lead has not read its result. */
-export function unsettled(job: BoardJob): boolean {
+export function unsettled(job: JobSummary): boolean {
   return Boolean(job.worktree) || job.seq > job.delivered;
 }
-export function jobLabel(job: BoardJob) {
+export function jobLabel(job: JobSummary) {
   if (job.state === 'waiting') return job.waiting?.type === 'approval' ? t('Needs approval') : t('Has a question');
   if (job.stalled) return t('May be stuck');
   if (job.error?.limit) return t('Usage limit reached');
@@ -273,10 +273,10 @@ export function hourly(now: number, hours: number, count: (start: number, end: n
   });
 }
 /** How many jobs were running at some point in each hour. */
-export const runningPerHour = (jobs: BoardJob[], now: number, hours = 24) =>
+export const runningPerHour = (jobs: JobSummary[], now: number, hours = 24) =>
   hourly(now, hours, (start, end) => jobs.filter((job) => job.createdAt < end && (job.endedAt ?? now) >= start).length);
 /** How many jobs ended in a state in each hour. */
-export const endedPerHour = (jobs: BoardJob[], state: BoardJob['state'], now: number, hours = 24) =>
+export const endedPerHour = (jobs: JobSummary[], state: JobSummary['state'], now: number, hours = 24) =>
   hourly(now, hours, (start, end) => jobs.filter((job) => job.state === state && job.endedAt != null && job.endedAt >= start && job.endedAt < end).length);
 const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
 /**

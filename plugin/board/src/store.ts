@@ -1,4 +1,5 @@
-import type { BoardJob, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
+import { jobSummary } from '../../bridge/job-summary.ts';
+import type { BoardJob, JobSummary, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
 import { onUnauthorized, stream } from './api.ts';
 import type { Notifier } from './notify.ts';
 
@@ -24,7 +25,7 @@ export function mergeEvents(events: CrewEvent[], incoming: CrewEvent[], limit = 
 function notificationsChanged(type: string, value: unknown, previous: Snapshot) {
   if (type === 'state') return true;
   if (type === 'job') {
-    const job = value as BoardJob;
+    const job = value as JobSummary;
     const old = previous.jobs.find((item) => item.id === job.id);
     return !old || old.state !== job.state || old.turns !== job.turns || old.waiting?.id !== job.waiting?.id;
   }
@@ -133,7 +134,7 @@ export class BoardStore {
         break;
       }
       case 'job':
-        this.update({ jobs: replace(current.jobs, value as BoardJob) });
+        this.update({ jobs: replace(current.jobs, value as JobSummary) });
         break;
       case 'mission':
         this.update({ missions: replace(current.missions, value as Mission) });
@@ -194,7 +195,7 @@ export class BoardStore {
   /** A job from an HTTP reply, which the stream may have overtaken while the request was out. */
   receiveReply(job: BoardJob) {
     const held = this.snapshot.jobs.find((item) => item.id === job.id);
-    if (!held || job.seq > held.seq) this.receive('job', job);
+    if (!held || job.seq > held.seq) this.receive('job', jobSummary(job));
   }
   private reconnect?: () => void;
   retry = () => this.reconnect?.();

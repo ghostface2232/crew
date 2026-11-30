@@ -31,6 +31,7 @@ import type { PullWatch } from './pulls.ts';
 import { addEvidence, addRating, loadNotes, notesFile, renderNotes, scoreAll, setSummary, WORKER_ITEMS } from './notes.ts';
 import type { NotesFile } from './notes.ts';
 import { outcomeContradiction } from './render.ts';
+import { jobSummary } from './job-summary.ts';
 import { runbook } from './runbook.ts';
 import { checks as setupChecks, PACKAGED, prunePlugins, register, registered, registrationMoved, SetupCache, trustCodexHooks } from './setup.ts';
 import type { Registration, SetupItem } from './setup.ts';
@@ -199,7 +200,11 @@ function sealed(job: Job) {
   return job.evidence ? { evidence: job.evidence.map((item) => ({ ...item, sig: evidenceSeal(TOKEN, job.id, item.file, item.modified) })) } : {};
 }
 
-/** Jobs as sent to clients: without the full prompt text. */
+function broadcastJob(job: Job) {
+  broadcast('job', jobSummary(job));
+}
+
+/** Full detail for single-job replies. The GET route also returns the original task and instructions. */
 function view(job: Job) {
   const { prompt, instructions, ...rest } = job;
   return { ...rest, ...sealed(job), outcomeContradiction: outcomeContradiction(job), ...(resumesAfterLimit(job) ? { resumesAfterLimit: true as const } : {}) };
@@ -386,7 +391,7 @@ const jobs: Jobs = loadJobs({
     // AgentGauge may not read the agent again for half an hour; a job that just hit the limit is the fresher fact.
     if (event.kind === 'limit') usage.reportLimit(event.agent, event.detail);
   },
-  onJob: (job) => broadcast('job', view(job)),
+  onJob: broadcastJob,
   onAttention: (job, kind, detail) => notify(job.agent, kind, job.title, detail),
   // A mission on the board lists its jobs; they stay as long as it does.
   keepsMission: (id) => missions.saved().some((mission) => mission.id === id),
@@ -430,7 +435,7 @@ function state() {
     notifications: { enabled: config.notify, onDone: config.notifyOnDone },
     now: Date.now(),
     stallSeconds: config.stallSeconds,
-    jobs: jobs.list().map(view),
+    jobs: jobs.list().map(jobSummary),
     missions: missions.list(),
     pulls: pulls.list().map(pullView),
     claude: [...claude.sessions.values()],
@@ -992,12 +997,12 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       switch (pathname.slice('/api/lead/'.length)) {
         case 'ack': {
           const ignored = delivery.ack(session, body.ack);
-          for (const job of jobs.list().filter((job) => job.lead === session)) broadcast('job', view(job));
+          for (const job of jobs.list().filter((job) => job.lead === session)) broadcastJob(job);
           return { ignored };
         }
         case 'adopt': {
           const adopted = delivery.adopt(session, body.job_ids);
-          for (const id of adopted) broadcast('job', view(jobs.get(id)));
+          for (const id of adopted) broadcastJob(jobs.get(id));
           return { adopted };
         }
         // The reminder speaks of "this message", so only a prompt from the user carries it, not a session start or compaction.
@@ -1060,7 +1065,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       if (event === 'PostToolUse' && /^mcp__.*crew__/.test(payload.tool_name)) delivery.toolResponse(session, payload.tool_response);
       if (event === 'PreCompact' || (event === 'SessionStart' && payload.source === 'compact')) delivery.compacted(session);
       if ((event === 'Stop' || event === 'UserPromptSubmit') && delivery.boundary(session, event === 'Stop' && payload.stop_hook_active === true)) {
-        for (const job of jobs.list().filter((job) => job.lead === session)) broadcast('job', view(job));
+        for (const job of jobs.list().filter((job) => job.lead === session)) broadcastJob(job);
       }
       if (event === 'Stop' && payload.offer_news === true && !payload.stop_hook_active) {
         if (delivery.touch(session)) void pulls.tick(session);

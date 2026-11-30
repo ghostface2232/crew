@@ -1,3 +1,5 @@
+import type { JobSummary } from '../../bridge/job-summary.ts';
+export type { JobSummary };
 import type { Job, CrewEvent } from '../../bridge/jobs.ts';
 import type { ClaudeSession } from '../../bridge/claude.ts';
 import type { Mission } from '../../bridge/missions.ts';
@@ -20,7 +22,7 @@ export type Agents = Record<WorkerAgent, Worker & { enabled: boolean; models?: M
 export type BoardPull = Omit<PullWatch, 'news' | 'newsSeq' | 'reviews'>;
 export interface BoardState {
   now: number;
-  jobs: BoardJob[];
+  jobs: JobSummary[];
   missions: Mission[];
   pulls?: BoardPull[];
   claude: ClaudeSession[];

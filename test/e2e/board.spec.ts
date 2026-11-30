@@ -588,6 +588,14 @@ test('settings can retry failed saves and confirm unsaved close', async ({ page 
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
 });
 
+test('the open drawer refreshes its report when a job frame keeps the same sequence', async ({ page, request }) => {
+  await page.locator('button[data-job="cx-build"]').click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText('Inspect the existing implementation first. <task>')).toBeVisible();
+  await request.post('/__push', { data: { type: 'job', data: { id: 'cx-build', report: 'Verified the updated selection.' } } });
+  await expect(drawer.getByText('Verified the updated selection.')).toBeVisible();
+});
+
 test('detail panel cancels, follows up, and escapes task text', async ({ page, request }) => {
   await page.locator('button[data-job="cx-build"]').click();
   const drawer = page.getByRole('dialog');

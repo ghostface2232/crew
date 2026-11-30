@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fixture, job, TEST_CREDENTIAL, TEST_TICKET } from './fixtures.ts';
+import { jobSummary } from '../../plugin/bridge/job-summary.ts';
 import { boardAsset, BOARD_CSP } from '../../plugin/bridge/assets.ts';
 import { resolveConfig } from '../../plugin/bridge/config.ts';
 
@@ -15,6 +16,8 @@ let credentialHolds = true;
 let traffic: { route: string; method: string }[] = [];
 const streams = new Set<http.ServerResponse>();
 const send = (type: string, data: unknown) => {
+  if (type === 'job') data = jobSummary(data as ReturnType<typeof job>);
+  if (type === 'state') data = { ...state, jobs: state.jobs.map(jobSummary) };
   for (const stream of streams) stream.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 };
 const server = http.createServer(async (req, res) => {
@@ -70,12 +73,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/stream') {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     streams.add(res);
-    res.write(`event: state\ndata: ${JSON.stringify(state)}\n\n`);
+    res.write(`event: state\ndata: ${JSON.stringify({ ...state, jobs: state.jobs.map(jobSummary) })}\n\n`);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 25_000);
     res.on('close', () => { clearInterval(heartbeat); streams.delete(res); });
     return;
   }
-  if (url.pathname === '/api/state') return json(state);
+  if (url.pathname === '/api/state') return json({ ...state, jobs: state.jobs.map(jobSummary) });
   if (req.method === 'POST') requests.push({ route: url.pathname, body });
   if (url.pathname === '/api/instructions') {
     if (req.method === 'POST') instructions = body.append != null

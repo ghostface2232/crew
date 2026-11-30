@@ -4,7 +4,7 @@ import {
 } from '@fluentui/react-icons';
 import { useSyncExternalStore } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
-import type { BoardJob, ClaudeSession } from './types.ts';
+import type { JobSummary, ClaudeSession } from './types.ts';
 import { board } from './store.ts';
 import { actions, answerKey, request } from './api.ts';
 import { NAMES, projectOf, sessionAgent } from './model.ts';
@@ -64,7 +64,7 @@ export function ClaudeAsk({ session }: { session: ClaudeSession }) {
 }
 
 /** AnswerView in the app: the request leads, then the reply controls. */
-export function Answer({ job }: { job: BoardJob }) {
+export function Answer({ job }: { job: JobSummary }) {
   const waiting = job.waiting;
   const key = answerKey(job.id, waiting?.id ?? '');
   const state = useAction(key);
@@ -160,7 +160,7 @@ export function NeedsYou({
   openJob,
   openSession,
 }: {
-  jobs: BoardJob[];
+  jobs: JobSummary[];
   sessions: ClaudeSession[];
   pending: number;
   /** The project's name for the meta line, or none while one project is in view. */
@@ -170,7 +170,7 @@ export function NeedsYou({
 }) {
   // Jobs and sessions together, the most recent request first. A session from a daemon that predates
   // `waitingSince` sorts by its last activity.
-  const requests: ({ job: BoardJob; since: number } | { session: ClaudeSession; since: number })[] = [
+  const requests: ({ job: JobSummary; since: number } | { session: ClaudeSession; since: number })[] = [
     ...jobs.map((job) => ({ job, since: job.waiting?.since ?? job.activeAt })),
     ...sessions.map((session) => ({ session, since: session.waitingSince ?? session.activeAt })),
   ].sort((a, b) => b.since - a.since);

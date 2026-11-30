@@ -9,18 +9,17 @@ struct JobDetailView: View {
     @State private var detailError = ""
     @State private var eventsError = ""
     @State private var retry = 0
-    /// The read of the detail under way, and whether the job changed again since it began.
+    /// Active detail-read task and pending-change flag for coalescing rapid updates.
     @State private var reader: Task<Void, Never>?
     @State private var changed = false
     @State private var scrolled = false
     /// Files of the evidence the sheet shows, starting with the one pressed; empty while it is closed.
     @State private var viewed: [String] = []
     private var error: String { detailError.isEmpty ? eventsError : detailError }
-    /// The list's copy, a summary: it is current, so the header reads it.
+    /// Live list summary; the header reads it so title and status update immediately.
     private var current: Job? { store.state.jobs.first { $0.id == id } }
-    /// The job fetched by itself, which alone has the report, conversation, and checks. Unless the fetched job is the
-    /// newer, the fields the list keeps live come from the list, so the request answered and the controls shown are
-    /// the current ones while the rest is read again.
+    /// Full job from `/api/jobs/:id`, overlaid with live summary fields from `current` unless `detail` has a newer `seq`.
+    /// Keeps status, open requests, and worktree removal up to date while detail reloads are throttled.
     private var job: Job? {
         guard var job = detail else { return nil }
         guard let current, current.seq >= job.seq else { return job }
@@ -57,13 +56,13 @@ struct JobDetailView: View {
             refresh()
             await loadEvents()
         }
-        // Any change to the job, even at the same seq, may change what only the detail carries.
+        // Re-read on any version bump: detail-only fields can change even when seq stays the same.
         .onChange(of: store.jobVersion(id)) { refresh() }
         .onDisappear { reader?.cancel() }
     }
-    /// The least time between two reads of the detail: a running turn changes the job many times a second.
+    /// Minimum interval between detail-read starts; a running turn updates the job many times per second.
     private static let readGap: Duration = .milliseconds(500)
-    /// Reads the detail again. Changes during a read, or within `readGap` of its start, bring one more read.
+    /// Schedules a detail read, coalescing updates during an active read or `readGap` into one trailing read.
     private func refresh() {
         changed = true
         guard reader == nil else { return }

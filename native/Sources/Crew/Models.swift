@@ -1,8 +1,7 @@
 import Foundation
 
-/// A job as the daemon sends it. Lists (`/api/state`, the stream's `state` and `job`) carry only a summary
-/// (`plugin/bridge/job-summary.ts`), so the fields only `/api/jobs/:id` has are optional here and read from a job
-/// fetched by itself, as `JobDetailView` does.
+/// Job payload decoded from list summaries (`/api/state`, SSE `state`/`job`; see `plugin/bridge/job-summary.ts`)
+/// and full job responses (`/api/jobs/:id`). Detail-only fields are optional so one type covers both.
 struct Job: Codable, Sendable, Identifiable, Equatable {
     var id: String
     var kind: String
@@ -75,16 +74,15 @@ struct Job: Codable, Sendable, Identifiable, Equatable {
     var debateConcluded: Bool { debate.map { state != "running" && state != "waiting" && turns >= $0.rounds } ?? false }
     /// Ended, but its worktree still awaits a merge or discard, or the lead has not read its result.
     var isUnsettled: Bool { worktree != nil || seq > (delivered ?? seq) }
-    /// What lists show of the job, with fields rewritten during a running turn cleared; see `BoardState.rearranges`.
-    /// Whether each field is present stays, since appearing for the first time adds a line or section,
-    /// and whether the job is unsettled stays, since the summary counts it.
+    /// Projection used by `BoardState.rearranges` to ignore in-place turn updates.
+    /// Masks changing values (`phase` text, `activeAt`, `tokens` count, `seq`, `delivered`) while keeping
+    /// field presence (which adds or removes rows) and `isUnsettled` (which the summary counts).
     var placed: Job {
         var job = self
         job.seq = isUnsettled ? 1 : 0; job.delivered = 0
         job.phase = phase.isEmpty ? "" : "-"; job.activeAt = 0
         job.tokens = tokens.map { _ in 0 }
-        // Lists show no more than a summary carries, so a full job from an action's response and the summary that
-        // replaces it place alike.
+        // Keep only summary-level fields so a full job from an action response and the summary replacing it compare equal.
         job.worktree = worktree.map { Worktree(path: $0.path) }
         job.result = result.map { JobResult(stat: $0.stat) }
         job.receipts = nil; job.report = nil; job.notes = nil; job.preset = nil; job.sessionId = nil
@@ -176,19 +174,19 @@ struct Evidence: Codable, Sendable, Equatable {
         }
     }
 }
-/// A summary has only `path`.
+/// Job summaries include only `path`; remaining fields come from full job responses.
 struct Worktree: Codable, Sendable, Equatable { var path: String; var branch: String?; var base: String? }
 struct Waiting: Codable, Sendable, Equatable {
     var type: String; var reason: String; var id: String; var since: Double
     /// What "Allow for This Job" covers; present only on plugin tool approvals that name their target.
     var grant: String?
 }
-/// A summary has only `stat`.
+/// Job summaries include only `stat`; remaining fields come from full job responses.
 struct JobResult: Codable, Sendable, Equatable { var files: [String]?; var stat: String; var commit: String?; var outOfScope: [String]? }
 /// `budget` is set when the bridge stopped a turn at its token or time cap; an older daemon sends none.
 struct JobError: Codable, Sendable, Equatable { var message: String; var limit: Bool; var budget: Bool? }
 struct Refusal: Codable, Sendable, Equatable { var action: String; var reason: String; var turn: Int }
-/// A summary's receipt has only `exit` and `skipped`.
+/// Summary receipts include only `exit` and `skipped`; remaining fields come from full job responses.
 struct CheckResult: Codable, Sendable, Equatable {
     var command: String?
     var exit: Int?

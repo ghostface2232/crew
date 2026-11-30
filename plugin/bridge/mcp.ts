@@ -444,13 +444,47 @@ const PROGRESS_TOOL = {
   inputSchema: { type: 'object', properties: {} },
   _meta: { ui: { resourceUri: CARD_URI, visibility: ['app'] } },
 };
+/** The hook input fields Claude Code's per-tool hooks pass to HOOK_TOOL, each as `${field}` (plugin/hooks/hooks.json). */
+const HOOK_FIELDS = ['hook_event_name', 'session_id', 'session_title', 'cwd', 'transcript_path', 'agent_id', 'agent_type', 'agent_transcript_path', 'tool_name', 'tool_use_id', 'tool_input', 'tool_response', 'error'] as const;
+/**
+ * Claude Code's per-tool hooks report through this tool (an `mcp_tool` hook) rather than a command, so a tool call
+ * starts no process and waits only for this already verified connection. The model is not shown it.
+ */
+const HOOK_TOOL = {
+  name: 'hook',
+  title: 'Crew hook report',
+  description: 'Reports a hook event to the Crew status board. Claude Code\'s hooks call it; there is no reason to call it yourself.',
+  inputSchema: { type: 'object', properties: Object.fromEntries(HOOK_FIELDS.map((field) => [field, { type: 'string' }])) },
+  _meta: { ui: { visibility: ['app'] } },
+};
 function toolList() {
   const tools = buildTools();
   for (const tool of tools) Object.assign(tool.inputSchema.properties, { ack: ackProperty });
+  // Codex has no mcp_tool hooks and may not hide the tool from its model.
+  if (host !== 'codex') tools.push(HOOK_TOOL as unknown as (typeof tools)[number]);
   if (!showsCards) return tools;
   if (host !== 'codex' && cardsOn()) for (const tool of tools) if (tool.name === 'mission') Object.assign(tool, { _meta: { ui: { resourceUri: CARD_URI } } });
   return [...tools, PROGRESS_TOOL as unknown as (typeof tools)[number]];
 }
+
+/**
+ * The hook input as `report.ts` would send it. An mcp_tool hook passes it field by field: a field the event lacks
+ * arrives empty and an object arrives as JSON text. Only a Crew tool's response is kept, for the daemon's receipt check.
+ */
+function hookPayload(args: Record<string, unknown>, desktopId = process.env.CLAUDE_CODE_HOST_SESSION_ID): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const field of HOOK_FIELDS) if (typeof args[field] === 'string' && args[field] !== '') payload[field] = args[field];
+  if (typeof payload.tool_input === 'string') {
+    try {
+      payload.tool_input = JSON.parse(payload.tool_input);
+    } catch {}
+  }
+  if (!CREW_TOOL.test(String(payload.tool_name ?? ''))) delete payload.tool_response;
+  if (desktopId) payload.desktop_session_id = desktopId;
+  return payload;
+}
+/** The daemon's test for a Crew tool, whose result may confirm a receipt (daemon.ts, `/api/hooks/claude`). */
+const CREW_TOOL = /^mcp__.*crew__/;
 let TOOLS = toolList();
 
 /** Where each job tool takes its brief: the name a lead most often mixes up between tools. */
@@ -1327,6 +1361,11 @@ async function handle(msg: any): Promise<void> {
         },
       };
       try {
+        if (params?.name === 'hook' && host !== 'codex') {
+          // Best-effort like report.ts, and answered only once the daemon has the event, so events keep their order.
+          await api('POST', '/api/hooks/claude', hookPayload(params.arguments ?? {}), AbortSignal.any([controller.signal, AbortSignal.timeout(2000)])).catch(() => {});
+          return reply({ content: [] });
+        }
         if (params?.name === 'progress' && showsCards) {
           // The card's own refresh: no acknowledgement, no news, and the session the lead's calls already named.
           if (host === 'codex' && params?._meta?.sessionId) await codexSession(params._meta);

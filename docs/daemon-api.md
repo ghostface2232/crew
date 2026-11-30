@@ -93,7 +93,7 @@ The daemon that wins the port creates the master secret in `~/.crew/token` on fi
 
 | Client | How it authenticates |
 | --- | --- |
-| Lead MCP server, CLI, and all lead hooks (`report.ts`, `wake.ts`, `context.ts`) | `Authorization: Bearer <token>`, read from `~/.crew/token` |
+| Lead MCP server (including the per-tool hooks it relays through its `hook` tool), CLI, and all lead command hooks (`report.ts`, `wake.ts`, `context.ts`) | `Authorization: Bearer <token>`, read from `~/.crew/token` |
 | Native macOS app | Same header on HTTP requests and SSE stream |
 | Web board in a browser | A scoped board credential held only in page memory and sent as `Authorization: Bearer`. `crew board` and the app's Open Web Board request a single-use ticket (`POST /api/session/ticket`) and open `http://127.0.0.1:<port>/#ticket=<ticket>`; the page strips the fragment and trades it at `POST /api/session` |
 | Web board in the Windows Electron app | A board credential minted by Electron's main process from `~/.crew/token` and injected into requests; the renderer holds nothing |

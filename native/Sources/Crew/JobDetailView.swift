@@ -24,6 +24,9 @@ struct JobDetailView: View {
         guard var job = detail else { return nil }
         guard let current, current.seq >= job.seq else { return job }
         if current.worktree == nil { job.worktree = nil }
+        if current.result == nil { job.result = nil }
+        // What the detail says of its own turn's end no longer holds, as on the board (`drawerJob`).
+        if current.turns != job.turns || current.state != job.state { job.outcome = nil; job.outcomeContradiction = nil; job.liveDiff = nil }
         job.state = current.state; job.phase = current.phase; job.waiting = current.waiting; job.stalled = current.stalled
         job.turns = current.turns; job.endedAt = current.endedAt; job.activeAt = current.activeAt; job.error = current.error
         job.tokens = current.tokens; job.seq = current.seq; job.delivered = current.delivered

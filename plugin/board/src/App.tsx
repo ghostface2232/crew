@@ -102,13 +102,12 @@ export function App() {
   const activityMissions = useMemo(() => project ? missions.filter((mission) => projectOf(mission) === project) : missions, [missions, project]);
   const live = state.connection === 'live';
   const connectionWord = live ? t('Live') : state.connection === 'lost' ? t('Reconnecting…') : t('Connecting…');
-  const narrow = useNarrow();
   // Narrow windows keep the sidebar folded away until its button brings it out over the page.
   const [drawer, setDrawer] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
-  const [barFold, barRef] = useFold(shown);
+  const [barFold, narrow, barRef] = useFold(shown);
   const folded = narrow && !drawer;
   useEffect(() => {
     if (!narrow) setDrawer(false);
@@ -275,7 +274,7 @@ export function App() {
   const title = project ? (names.get(project) ?? project) : TITLES()[page];
   return (
     <ClockProvider skew={state.clockSkew}>
-      <div className="app">
+      <div className="app" data-narrow={narrow || undefined}>
         <aside className="sidebar" id="sidebar" aria-label={t('Sidebar')} ref={sidebar} data-open={drawer || undefined} inert={folded}>
           <div className="brand">
             <img className="brand-mark" src={appIcon} alt="" />
@@ -576,17 +575,4 @@ function ProjectNav({ projects, names, project, state, go }: {
       )}
     </>
   );
-}
-
-/** Below this width the sidebar is hidden (board.css); kept in step with its media query. */
-const NARROW = '(max-width: 760px)';
-function useNarrow() {
-  const [narrow, setNarrow] = useState(() => matchMedia(NARROW).matches);
-  useEffect(() => {
-    const query = matchMedia(NARROW);
-    const change = () => setNarrow(query.matches);
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
-  }, []);
-  return narrow;
 }

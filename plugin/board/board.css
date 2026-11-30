@@ -155,7 +155,7 @@
   main.page, div.detail-scroll { scrollbar-width: auto; scrollbar-color: auto; }
   /* The bar's gutter comes out of the stage's end padding, so its content sits as far from both edges. */
   main.page { padding-inline-end: calc(max(var(--page-margin), (100% - 1400px) / 2) - var(--edge-bar)); }
-  @media (max-width: 760px) { main.page { padding-inline-end: calc(12px - var(--edge-bar)); } }
+  :where(.app[data-narrow]) main.page { padding-inline-end: calc(12px - var(--edge-bar)); }
   main.page::-webkit-scrollbar, div.detail-scroll::-webkit-scrollbar { width: var(--edge-bar); background: transparent; }
   main.page::-webkit-scrollbar-track { margin-block: var(--stage-radius); }
   div.detail-scroll::-webkit-scrollbar-track { margin-block: 6px var(--panel-radius); }
@@ -1555,40 +1555,41 @@ dialog.palette-layer::backdrop { background: var(--scrim-light); animation: fade
 .sign-in-mark { display: grid; place-items: center; color: var(--secondary); }
 
 /* Keep the top bar on one row when space narrows (`useFold` in Shell.tsx): Search and New Job fold to icons first,
-   then all page tabs together so tabs are never partially labeled. */
+   then the sidebar folds away, then all page tabs together so tabs are never partially labeled. */
 .topbar-bar[data-fold] :is(.search-pill, .new-job) { width: 36px; padding: 0; }
 .topbar-bar[data-fold="icons"] .tab { --inset: 9px; padding-inline-end: 9px; }
 .topbar-bar[data-fold] :is(.search-label, .new-job-label),
 .topbar-bar[data-fold="icons"] .tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Narrow windows fold the sidebar away, to float out over the page. */
+/* Narrow windows, and any whose top bar needs the room, fold the sidebar away, to float out over the page. */
+.app[data-narrow] { grid-template-columns: minmax(0, 1fr); }
+/* Kept at the specificity of the plain selectors, which the Windows app's window-button clearance on the top bar outranks. */
+:where(.app[data-narrow]) .sidebar {
+  position: fixed;
+  inset: 8px auto 8px 8px;
+  z-index: 7;
+  width: min(272px, calc(100vw - 48px));
+  height: auto;
+  border: 0;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: var(--shadow-pop);
+  translate: calc(-100% - 16px) 0;
+  visibility: hidden;
+  transition: translate 420ms var(--ease-out), visibility 0s 420ms;
+}
+:where(.app[data-narrow]) .sidebar[data-open] { translate: 0 0; visibility: visible; transition: translate 420ms var(--ease-out); }
+:where(.app[data-narrow]) .topbar { gap: 8px; min-height: 54px; padding: 8px var(--window-inset); }
+/* As tall as the bar beside it. */
+:where(.app[data-narrow]) button.topbar-sidebar { display: inline-flex; width: 36px; min-height: 36px; }
+:where(.app[data-narrow]) .page { margin-inline-start: var(--window-inset); padding: 20px 12px 32px; }
+:where(.app[data-narrow]) .peek { display: none; }
 @media (max-width: 760px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-  .sidebar {
-    position: fixed;
-    inset: 8px auto 8px 8px;
-    z-index: 7;
-    width: min(272px, calc(100vw - 48px));
-    height: auto;
-    border: 0;
-    border-radius: 26px;
-    background: color-mix(in srgb, var(--canvas) 88%, transparent);
-    -webkit-backdrop-filter: blur(24px) saturate(1.6);
-    backdrop-filter: blur(24px) saturate(1.6);
-    box-shadow: var(--shadow-pop);
-    translate: calc(-100% - 16px) 0;
-    visibility: hidden;
-    transition: translate 420ms var(--ease-out), visibility 0s 420ms;
-  }
-  .sidebar[data-open] { translate: 0 0; visibility: visible; transition: translate 420ms var(--ease-out); }
-  .topbar { gap: 8px; min-height: 54px; padding: 8px var(--window-inset); }
-  /* As tall as the bar beside it. */
-  button.topbar-sidebar { display: inline-flex; width: 36px; min-height: 36px; }
-  .page { margin-inline-start: var(--window-inset); padding: 20px 12px 32px; }
   .page-title { font-size: 28px; }
   .dash-side { grid-template-columns: minmax(0, 1fr); }
   dialog.detail-panel { inset: 8px; width: auto; }
   .panel-grip { display: none; }
-  .peek { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }

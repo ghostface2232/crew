@@ -1621,23 +1621,35 @@ test('the top bar keeps its controls on one row at every width', async ({ page }
     if (overlap || rows.some((row) => Math.abs(row - rows[0]) > 2) || await bar.evaluate((element) => element.scrollWidth > element.clientWidth)) split.push(width);
   }
   expect(split, 'widths where the top bar splits or overflows').toEqual([]);
-  // The bar's own width decides how far it folds, so the Windows app's caption buttons (about 150px) count: Search and
-  // New Job fold to icons first, and the tabs only once their names no longer fit.
-  const named = (selector: string) => () => page.locator(selector).first().evaluate((element) => element.getBoundingClientRect().width > 1);
-  await page.setViewportSize({ width: 1100, height: 800 });
-  expect(await named('.search-label')()).toBe(true);
-  expect(await named('.tab-label')()).toBe(true);
-  await bar.evaluate((element) => { element.style.paddingInlineEnd = '260px'; });
-  await expect.poll(named('.search-label')).toBe(false);
-  expect(await named('.tab-label')()).toBe(true);
-  await bar.evaluate((element) => { element.style.paddingInlineEnd = '420px'; });
-  await expect.poll(named('.tab-label')).toBe(false);
+  // The bar's own width decides how far it folds, so the Windows app's caption buttons (about 150px) count. Narrowing
+  // folds in one order, and widening unfolds in reverse: Search and New Job to icons, then the sidebar into a drawer,
+  // then the tabs to icons. The tabs never lose their names while the sidebar is beside them.
+  const STEPS = ['labeled', 'buttons', 'drawer', 'icons'];
+  const step = () => page.evaluate(() => {
+    const named = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().width > 1;
+    const drawer = document.querySelector('.app')!.hasAttribute('data-narrow');
+    return named('.search-label') ? (drawer ? 'labeled in a drawer' : 'labeled') : !drawer ? 'buttons' : named('.tab-label') ? 'drawer' : 'icons';
+  });
+  // Moving the sidebar resizes the bar inside the observer that moved it, which must not end in a loop error.
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await bar.evaluate((element) => { element.style.paddingInlineEnd = '150px'; });
+  const sweep = async (widths: number[]) => {
+    const seen: string[] = [];
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 800 });
+      const now = await step();
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    return seen;
+  };
+  const widths = Array.from({ length: 113 }, (_, index) => 1440 - index * 10);
+  expect(await sweep(widths), 'the folds while narrowing').toEqual(STEPS);
+  expect(await sweep(widths.toReversed()), 'the folds while widening').toEqual(STEPS.toReversed());
+  expect(errors).toEqual([]);
+  await page.setViewportSize({ width: 400, height: 800 });
   await expect(page.locator('.tab').first()).toHaveAttribute('title', 'Overview');
-  // A window narrow enough for the sidebar to become a drawer keeps the buttons folded, though it gives the bar room.
-  await bar.evaluate((element) => { element.style.paddingInlineEnd = ''; });
-  await page.setViewportSize({ width: 760, height: 800 });
-  await expect.poll(named('.tab-label')).toBe(true);
-  expect(await named('.search-label')()).toBe(false);
 });
 
 test('a jump in width folds the top bar without its controls running past its end', async ({ page }) => {

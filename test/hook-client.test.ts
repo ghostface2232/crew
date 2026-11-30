@@ -107,15 +107,23 @@ test('a report sends its payload only over a proven connection and rechecks afte
   for (mode of ['wrong', 'null', 'close', 'timeout']) await report(home, port);
   assert.deepEqual(posts, []);
   mode = 'absent';
+  // A record from a daemon that proves itself does not vouch for one that does not.
+  fs.writeFileSync(path.join(home, 'daemon.json'), JSON.stringify({ port, pid, version: '0.12.1' }));
+  await report(home, port);
+  assert.deepEqual(posts, []);
+  fs.writeFileSync(path.join(home, 'daemon.json'), JSON.stringify({ port, pid, version: '0.12.0' }));
   await report(home, port);
   assert.deepEqual(posts, ['original']);
+  record(port, pid);
+  await report(home, port);
+  assert.deepEqual(posts, ['original', 'original']);
   mode = 'signed';
   await report(home, port);
-  assert.deepEqual(posts, ['original', 'original', 'rotated']);
+  assert.deepEqual(posts, ['original', 'original', 'original', 'rotated']);
   mode = 'claude';
   await report(home, port, false);
-  assert.deepEqual(posts, ['original', 'original', 'rotated', 'rotated']);
-  assert.equal(probes.length, 12);
+  assert.deepEqual(posts, ['original', 'original', 'original', 'rotated', 'rotated']);
+  assert.equal(probes.length, 14);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await report(home, port);
 });

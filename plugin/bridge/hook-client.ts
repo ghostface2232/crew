@@ -47,16 +47,25 @@ export function healthProof(token: string, challenge: string | null): string | u
   return createHmac('sha256', token).update(`crew-health:${challenge}`).digest('hex');
 }
 
+/** The first version whose daemon proves itself; an answer without proof is taken only from one older than it. */
+const PROOF_SINCE = [0, 12, 1];
+
+/**
+ * A daemon from before the health proof, still running across an upgrade, is known by the record it wrote. Only a
+ * record that names such a version counts: a newer daemon that died without removing its record would otherwise
+ * vouch for whatever took its port and its reused PID. Ours runs as this user, so a PID we may not signal is not it.
+ */
 function matchesLiveRecord(home: string, port: number, pid: number): boolean {
   try {
     const record = JSON.parse(fs.readFileSync(path.join(home, 'daemon.json'), 'utf8'));
     if (record.port !== port || record.pid !== pid) return false;
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code === 'EPERM';
+    if (record.version !== undefined) {
+      const parts = String(record.version).split('.').map(Number);
+      const older = PROOF_SINCE.findIndex((part, i) => (parts[i] ?? 0) !== part);
+      if (older < 0 || !((parts[older] ?? 0) < PROOF_SINCE[older])) return false;
     }
+    process.kill(pid, 0);
+    return true;
   } catch {
     return false;
   }

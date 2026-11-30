@@ -12,6 +12,8 @@ struct JobDetailView: View {
     /// Active detail-read task and pending-change flag for coalescing rapid updates.
     @State private var reader: Task<Void, Never>?
     @State private var changed = false
+    /// When the last detail read started; kept across readers, so one that ends before the next update still spaces them.
+    @State private var readAt: ContinuousClock.Instant?
     @State private var scrolled = false
     /// Files of the evidence the sheet shows, starting with the one pressed; empty while it is closed.
     @State private var viewed: [String] = []
@@ -70,12 +72,11 @@ struct JobDetailView: View {
         changed = true
         guard reader == nil else { return }
         reader = Task {
-            var started: ContinuousClock.Instant?
             while changed && !Task.isCancelled {
-                if let started { try? await Task.sleep(until: started + Self.readGap) }
+                if let readAt { try? await Task.sleep(until: readAt + Self.readGap) }
                 if Task.isCancelled { break }
                 changed = false
-                started = .now
+                readAt = .now
                 do {
                     detail = try await store.api.request("/api/jobs/\(id)")
                     detailError = ""

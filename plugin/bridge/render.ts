@@ -159,7 +159,7 @@ export function describe(job: JobView, waitingHint?: string, report = job.report
       lines.push(`OUT OF SCOPE — changed but not in the allowed targets: ${job.result.outOfScope.slice(0, 10).join(', ')}${more > 0 ? `, and ${more} more` : ''}`);
     }
     for (const other of job.sameFiles ?? []) {
-      lines.push(`SAME FILES as ${other.job} (branch ${other.branch}): ${other.files.slice(0, 10).join(', ')}${other.files.length > 10 ? `, and ${other.files.length - 10} more` : ''} — merge both branches rather than copying either one's files over the other's`);
+      lines.push(`SAME FILES as ${other.job} (branch ${other.branch}): ${other.files.slice(0, 10).join(', ')}${other.files.length > 10 ? `, and ${other.files.length - 10} more` : ''} — copying one branch's version of these files over the other drops the other's edits`);
     }
   }
   if (job.runsApp) lines.push(job.kind === 'review' ? 'may run the app, in a snapshot of the change' : 'may run the app');

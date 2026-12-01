@@ -826,6 +826,7 @@ test('a result names other branches that change the same files', async () => {
   const a = await settled(jobs, await jobs.create({ kind: 'delegate', cwd: repo, title: 'a', task: 'a' }));
   const b = await settled(jobs, await jobs.create({ kind: 'delegate', cwd: repo, title: 'b', task: 'b' }));
   assert.deepEqual(jobs.sameFiles(b), [{ job: a.id, branch: a.worktree!.branch, files: ['shared.js'] }]);
+  assert.deepEqual(jobs.sameFiles(a), [{ job: b.id, branch: b.worktree!.branch, files: ['shared.js'] }]);
   assert.match(describe({ ...b, sameFiles: jobs.sameFiles(b) }), new RegExp(`^SAME FILES as ${a.id} \\(branch ${a.worktree!.branch}\\): shared\\.js — `, 'm'));
   // Once a branch is discarded, nothing of it can be copied over the other.
   await jobs.discard(a.id);

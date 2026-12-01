@@ -1572,10 +1572,13 @@ export class Jobs {
    * conflicts at worst, but taking one branch's copy of such a file drops the other's edits.
    */
   sameFiles(job: Job): { job: string; branch: string; files: string[] }[] {
-    if (!job.worktree || !job.repo || !job.result?.files.length) return [];
+    // The main working tree, so jobs started from different linked worktrees of one repository still meet.
+    const repoOf = (j: Job) => j.root ?? j.repo;
+    if (!job.worktree || !repoOf(job) || !job.result?.files.length) return [];
     const mine = new Set(job.result.files);
     return this.list().flatMap((other) => {
-      if (other.id === job.id || other.repo !== job.repo || !other.worktree || other.kind === 'review' || !other.result) return [];
+      // Cleanup is pending only after a discard: whatever of its branch is left is not work to merge.
+      if (other.id === job.id || repoOf(other) !== repoOf(job) || !other.worktree || other.cleanupPending || other.kind === 'review' || !other.result) return [];
       const files = other.result.files.filter((file) => mine.has(file));
       return files.length ? [{ job: other.id, branch: other.worktree.branch, files }] : [];
     });

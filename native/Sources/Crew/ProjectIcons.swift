@@ -145,11 +145,16 @@ struct ProjectIconPicker: View {
     static let tileGlyph = Font.system(size: 20)
     /// The list under the search field, its pinned label included, sized so a row is cut at the bottom to show it scrolls.
     static let listHeight: CGFloat = 360
-    /// An empty bar along the list's bottom, so rows blur and fade into that edge as they do under the label.
-    static let bottomEdge = Space.xl
+    /// How far up from the list's bottom rows fade while more lies below. The system's soft edge needs a bar and hides
+    /// what is under it, so this edge, which has none, is a mask, as AgentGauge's popover fades its glass-backed list.
+    static let bottomFade: CGFloat = 28
+    /// The scroller's lane, taken from the popover's trailing padding so it runs beside the grid rather than over its
+    /// last column.
+    static let scrollerGutter = Space.l
     @State private var query = ""
     @State private var scroll = ScrollPosition()
     @State private var offset: CGFloat = 0
+    @State private var moreBelow = false
     /// A group label's height with its gap below, measured; where each group sits in the list is worked out from it.
     @State private var labelHeight: CGFloat = 0
     var body: some View {
@@ -208,11 +213,24 @@ struct ProjectIconPicker: View {
                     }
                     .accessibilityHidden(!groups.isEmpty)
             }
-            .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: Self.bottomEdge) }
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black.opacity(moreBelow ? 0.4 : 1), location: 0.55),
+                                           .init(color: moreBelow ? .clear : .black, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.bottomFade)
+                }
+                .animation(.easeOut(duration: 0.24), value: moreBelow)
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - 1 } action: { _, now in moreBelow = now }
             .scrollPosition($scroll)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, now in offset = now }
             .disabled(!store.connected)
+            .contentMargins(.trailing, Self.scrollerGutter, for: .scrollContent)
+            .padding(.trailing, -Self.scrollerGutter)
             .frame(height: Self.listHeight)
             HStack(spacing: Space.l) {
                 if let error = store.actions[key]?.error {
@@ -246,8 +264,8 @@ struct ProjectIconPicker: View {
             return y
         }
     }
-    /// The height rows show in, between the label and the bottom edge.
-    private var visibleHeight: CGFloat { Self.listHeight - labelHeight - Self.bottomEdge }
+    /// The height rows show in, under the label.
+    private var visibleHeight: CGFloat { Self.listHeight - labelHeight }
     /// The furthest the full list scrolls.
     private func end(_ anchors: [CGFloat]) -> CGFloat {
         guard let last = ProjectIcons.groups.last, let lastAnchor = anchors.last else { return 0 }

@@ -670,7 +670,7 @@ export const ko: Record<string, string> = {
   'Heart': '하트',
   'Bookmark': '북마크',
   'Flag': '깃발',
-  'Finish': '결승',
+  'Finish': '결승 깃발',
   'Tag': '태그',
   'Archive': '보관함',
   'Briefcase': '서류 가방',

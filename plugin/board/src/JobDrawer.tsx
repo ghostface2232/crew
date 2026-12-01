@@ -686,7 +686,7 @@ const JobDetails = memo(function JobDetails({ id, current, streamLog, agents, ro
   const facts: [string, ReactNode][] = job
     ? [
         // The model the session reported, else the configured one.
-        [t('Agent'), [NAMES[job.agent], job.resolvedModel ?? job.model, job.tier && t('{tier} tier', { tier: t(job.tier) }), (job.resolvedEffort ?? job.effort) && t('{effort} effort', { effort: t((job.resolvedEffort ?? job.effort)!) })].filter(Boolean).join(' · ')],
+        [t('Agent'), [NAMES[job.agent], job.resolvedModel ?? job.model, (job.resolvedEffort ?? job.effort) && t('{effort} effort', { effort: t((job.resolvedEffort ?? job.effort)!) })].filter(Boolean).join(' · ')],
         [t('Role'), job.ask && !job.debate ? t('Question') : roleLabel({ roleInfo }, jobRole(job))],
         // What the worker declared, set against what the bridge observed.
         ...(job.state === 'done' && job.outcome ? [[t('Outcome'), job.outcomeContradiction ? t('Done as declared, but {contradiction}', { contradiction: job.outcomeContradiction }) : word(job.outcome)] as [string, string]] : []),

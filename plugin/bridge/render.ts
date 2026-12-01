@@ -55,7 +55,7 @@ export function describe(job: JobView, waitingHint?: string, report = job.report
   const lines = [`[${job.id}] ${workerInfo(job.agent).name} · ${kind} · ${job.state.toUpperCase()} (${elapsed}) — ${job.title}`];
 
   const effort = job.resolvedEffort ?? (job.agent === 'codex' && !job.nativeReview ? job.effort : undefined);
-  lines.push(`model: ${job.resolvedModel ?? job.model ?? 'unknown (agent default)'}${effort ? ` · effort: ${effort}` : ''}${job.tier && job.tier !== 'standard' ? ` · tier: ${job.tier}` : ''}${job.preset ? ` · preset: ${job.preset}` : ''}`);
+  lines.push(`model: ${job.resolvedModel ?? job.model ?? 'unknown (agent default)'}${effort ? ` · effort: ${effort}` : ''}${job.preset ? ` · preset: ${job.preset}` : ''}`);
 
   for (const question of job.questions ?? []) {
     if (question.answer !== undefined) continue;

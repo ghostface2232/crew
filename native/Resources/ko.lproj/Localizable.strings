@@ -210,7 +210,6 @@
 "Loading details…" = "세부 정보를 불러오는 중…";
 "Agent" = "에이전트";
 "%@ effort" = "추론 강도 %@";
-"%@ tier" = "%@ 티어";
 "Outcome" = "결과";
 "Done as declared, but %@" = "완료로 선언됐지만 %@";
 "Preset" = "프리셋";

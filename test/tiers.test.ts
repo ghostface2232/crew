@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { ANTIGRAVITY_MODELS, antigravityModels, codexModel, codexModels, defaultTier, familyTier, modelId, pickModel, tierEffort, tierModel, tierOf } from '../plugin/bridge/tiers.ts';
+import { ANTIGRAVITY_MODELS, antigravityModels, codexModel, codexModels, defaultTier, familyAgent, families, familyTier, modelId, pickModel, tierModel, tierOf } from '../plugin/bridge/tiers.ts';
 
 function cache(t: { after: (fn: () => void) => void }, models: unknown): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-tiers-'));
@@ -44,10 +44,15 @@ test('Antigravity tiers name a family that the session list resolves', () => {
 
 test('a family name the lead passes as a model stands for its tier, and a display name for its ID', (t) => {
   assert.equal(familyTier('codex', 'Astra'), 'frontier');
-  assert.equal(familyTier('codex', 'astra (frontier)'), 'frontier');
-  assert.equal(familyTier('codex', 'Luna (isolated)'), 'fast');
+  assert.equal(familyTier('codex', ' luna '), 'fast');
   assert.equal(familyTier('antigravity', 'Hydrogen'), 'standard');
-  assert.equal(familyTier('antigravity', 'Neon (frontier)'), 'frontier');
+  assert.equal(familyTier('antigravity', 'NEON'), 'frontier');
+  // Only the whole name counts.
+  assert.equal(familyTier('codex', 'astra (frontier)'), undefined);
+  assert.equal(familyTier('claude', 'unknown-opus-alias'), undefined);
+  assert.deepEqual([familyAgent('Neon'), familyAgent('opus'), familyAgent('gpt-6-astra')], ['antigravity', 'claude', undefined]);
+  assert.deepEqual(families('codex'), ['luna', 'terra', 'sol', 'astra']);
+  assert.deepEqual(families('antigravity'), ['hydrogen', 'neon']);
   // A former family is a model named outright, not the tier it held.
   assert.equal(familyTier('antigravity', 'Argon'), undefined);
   // IDs, other names, and labels naming two families are not family names.
@@ -70,8 +75,7 @@ test('a named model is placed in the tier of its family', () => {
   assert.equal(tierOf('codex', 'custom'), undefined);
 });
 
-test('effort is medium by default and high at the frontier; a question defaults to the light tier', () => {
-  assert.deepEqual(['fast', 'light', 'standard', 'frontier'].map((tier) => tierEffort(tier as never)), ['medium', 'medium', 'medium', 'high']);
+test('a question defaults to the light tier', () => {
   assert.equal(defaultTier({}), 'standard');
   assert.equal(defaultTier({ ask: true }), 'light');
   // A debate is marked a question to keep it read-only, and tests a hard decision.

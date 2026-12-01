@@ -631,7 +631,7 @@ test('the session instructions fit what Claude Code keeps of them', () => {
     // Claude Code cuts a server's instructions at 4,096 characters; what follows never reaches the lead. Codex is held to the same.
     assert.ok(instructions.length <= 4096, `${host}: ${instructions.length} characters`);
     for (const role of ROLE_INFO) assert.ok(instructions.includes(`\`${role.role}\``), role.role);
-    assert.match(instructions, /The global one is "balanced"/);
+    assert.match(instructions, /The global preset is "balanced"/);
     assert.match(instructions, host === 'codex' ? /Picking yourself \(`codex`\)[^\n]*a role held by Claude runs as a Claude worker[\s\S]*the crew:run skill/ : /Picking yourself \(`claude`\)[\s\S]*\/crew:run/);
     // Each host sees its own agent as itself and every other holder as a worker.
     assert.match(instructions, host === 'codex' ? /you, Codex[\s\S]*Claude \(a Claude worker\)/ : /you, Claude/);

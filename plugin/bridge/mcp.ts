@@ -71,7 +71,7 @@ function presetPolicy(name: PresetName | null, preset: Preset | undefined, whose
   // The lead names models, not tiers: the cap is the family each agent may run at most.
   const top = preset.maxTier && (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const).map((agent) => `${capital(TIER_FAMILIES[agent][preset.maxTier!])} for ${workerInfo(agent).name}`).join(', ');
   const cap = top ? ` Worker models are capped at ${top}: any larger model you name is lowered to that agent's cap. Leave effort out to keep the preset's, or name one when a job needs it.` : '';
-  return `The "${name}" preset is in effect${whose}. Workers get its model and effort when their job starts. ${subagents}${cap}`;
+  return `The "${name}" preset is in effect${whose}. Workers get its model and effort when a job starts unless their role sets its own. ${subagents}${cap}`;
 }
 
 /** A family name as it reads in a sentence ("Sol"). */
@@ -88,7 +88,7 @@ function currentPolicy(name: PresetName | null, whose: string): string {
   return presetPolicy(name, name ? presets?.[name] : undefined, whose);
 }
 
-const PRESET_LINE = `- Presets set command cost. The global one is ${started?.preset ? `"${started.preset}"` : 'not set'}. If the user names one (${PRESET_NAMES.join(', ')}), pass \`preset\` on mission start; never pick one yourself. \`mission\` and \`route\` state the active preset and its subagent rule; the latest holds. Role settings override any preset.`;
+const PRESET_LINE = `- The global preset is ${started?.preset ? `"${started.preset}"` : 'not set'}. Pass \`preset\` to \`mission\` only when the user names one (${PRESET_NAMES.join(', ')}); follow the preset \`mission\` or \`route\` last reported. Role settings override any preset.`;
 
 /** One line per role: who holds it now, as of this session's start. The tool descriptions say what each role does. */
 const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}\`): ${holder(info.role)}`).join('\n');
@@ -99,28 +99,26 @@ const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}
  * result or skill says at the moment it is needed; test/mcp.test.ts holds it under that length. Built on
  * `initialize`, once the host is known.
  */
-const instructions = () => `Crew connects this session to background coding agents. You lead: plan, do the main implementation, review, and decide what merges.
+const instructions = () => `You lead Crew's workers. Plan, build the core yourself, review, and decide what merges.
 
-The user assigns roles (settings or ~/.crew/config.json); jobs go to an agent holding the role. At session start:
+Roles are the user's, as set at session start:
 ${roleLines()}
-\`delegate\` takes role delegate, refactor, release, or fix; \`review\` uses review, or verify with runs_app. With multiple holders, pick one with \`agent\`. Picking yourself (\`${host}\`) starts no worker: do it here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
+\`refactor\`, \`release\`, and \`fix\` use \`delegate\`; \`verify\` is \`review\` with \`runs_app\`. Leave out \`agent\` to pick the default holder, a worker ahead of you. Picking yourself (\`${host}\`) starts no worker: do the work here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
 
 Rules:
-- A delegate or polish job runs in its own git worktree and branch (crew-<job id>) from HEAD: commit what it needs first; gitignored files are copied only if in .worktreeinclude. Read its diff, then merge or reject (reject work beyond the task). Nothing reaches your branch unless you merge it.
-- Job calls return at once. Do your part and end your turn: you are woken when a job ends, needs a decision, or asks a question. Do not sit in \`wait\` on a running job; the user cannot talk to you then.
-- Acknowledge a receipt only by passing its id as \`ack\` on your next Crew call.
-- Approval is the user's; never approve on your own. Decline requests clearly outside the task or role with \`reply\`; otherwise call \`wait\` so the user is asked, or relay their prior answer. A result with a REFUSED action says how to send it back if the user's request covers it; never run it yourself. Answer worker questions (ask_lead) yourself with \`answer\`.
-- Workers do not see this conversation: give only what they need (goal, decisions, how it is judged), accurately and briefly. The brief goes in \`task\` for delegate and polish and \`focus\` for review, each with criteria in \`done_when\`; debate takes \`topic\` and \`position\` and no \`done_when\`. A call with an argument its tool does not take fails and starts nothing.
-- Omit \`model\` and \`effort\` for ordinary work so role or preset settings apply; pass one only when a job clearly needs another, as it overrides them.
-- If a job hits a usage limit, do it yourself and say what was skipped, unless its result says Crew resumes it. If Crew cannot start a job, retry once, then tell the user the error and do it yourself.
-- ${skill('run')} sets when to review; outside it, review only if the user asks (never hold a commit or push for one). After a review and its fix, record the result with \`note\`: facts only, no impressions.
-- Report multi-step user commands with \`mission\` (title and stages first; done once work finishes); skip for a single delegated job. Open a new mission before further work after done; a command while one is open gets its own beside it. \`tasks\` saves the split for resumed sessions; \`pr\` links a pull request.
-- Add worker-reported machine or project workarounds to .crew/instructions.md (given to every later job).
-- Record important decisions and changes of direction, with reasons, in the project's docs.
-- \`route\` says who should take a kind of work from remaining usage. ${skill('run')} calls it each stage; outside it, follow roles unless a job hits a limit.
+- Only \`delegate\` and \`polish\` jobs start from HEAD in their own worktree; a static \`review\` or \`debate\` reads your tree as-is. Commit what a worktree job needs first; gitignored files reach it only if listed in .worktreeinclude. Nothing reaches your branch until you read the diff and merge; reject work beyond the task.
+- Job calls return at once. Do your part and end your turn; Crew wakes you. Never sit in \`wait\` on a running job.
+- Pass receipt ids as \`ack\` on your next Crew call.
+- Never approve on the user's behalf: decline requests outside the task with \`reply\`, or call \`wait\` so Crew asks the user. Answer worker questions (ask_lead) yourself with \`answer\`.
+- Workers never see this conversation. Brief them in \`task\` (\`focus\` on \`review\`) with \`done_when\`; \`debate\` takes \`topic\` and \`position\`.
+- Leave out \`model\` and \`effort\` unless a job clearly needs different ones.
+- Usage limit: do the work yourself and say what was skipped, unless the job's result says Crew resumes it. If a job will not start, retry once, then tell the user the error and do it yourself.
+- Review when ${skill('run')} or a \`mission\` reply says so, otherwise only when asked; never hold a commit or push for one. After a review and its fixes, record the result with \`note\`, facts only.
+- Open a \`mission\` for each multi-step command, not for a single delegated job; open a new one for work after it is done.
+- Add machine or project workarounds from workers to .crew/instructions.md, and important decisions with reasons to the project's docs.
 ${PRESET_LINE}
 
-The status board (${skill('board')}) shows every agent live.`;
+The board (${skill('board')}) shows every agent live.`;
 
 const common = {
   cwd: { type: 'string', description: 'Project directory. Defaults to this session\'s project.' },
@@ -289,7 +287,7 @@ const buildTools = () => [
   {
     name: 'route',
     title: 'Route by usage',
-    description: 'Ask who should take a kind of work now, given each agent\'s remaining usage as AgentGauge measured it. Returns the assignee (the role\'s holder, or you), the reason, and whether the result is degraded or should wait. Call it at stage boundaries in the pipeline, not on every turn. With no kind, shows every agent\'s usage.',
+    description: 'Ask who should take a kind of work now, given each agent\'s remaining AgentGauge usage. Returns the assignee (the role\'s holder, or you), the reason, and whether the result is degraded or should wait. Call it at pipeline stage boundaries, not every turn; outside the pipeline, follow the roles unless a job hits a limit. With no kind, shows every agent\'s usage.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',

@@ -750,7 +750,7 @@ export class Jobs {
     const { agent } = role;
     // A family never picks the holder, so `route`'s choice stands; Claude is a worker only under a Codex lead.
     const owner = spec.model && !familyTier(agent, spec.model) ? familyAgent(spec.model) : undefined;
-    if (owner) throw new Error(`${spec.model} is ${workerInfo(owner).name}'s model family; ${workerInfo(agent).name} offers ${families(agent).join(', ')}. Name one of those${owner !== LEAD || codexLead ? `, or pass agent: "${owner}" where it holds the role` : ''}.`);
+    if (owner) throw new Error(`${spec.model} is ${workerInfo(owner).name}'s model family; ${workerInfo(agent).name} offers ${families(agent).join(', ')}. Name one of those${owner !== LEAD || codexLead ? `, or pass agent: "${owner}" if it holds the role` : ''}.`);
     if (spec.runsApp && spec.kind === 'polish') throw new Error('A polish job cannot run the app: an editor only changes wording. Drop runs_app.');
     if (spec.runsApp && spec.kind === 'review' && !workerInfo(agent).reviewerRunsGit) {
       throw new Error(`${roleName} is assigned to ${workerInfo(agent).name}, which cannot run commands as a reviewer, so it cannot run the app. Assign verify to an agent that can in the settings, or run the app in your own review.`);

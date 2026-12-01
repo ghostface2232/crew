@@ -70,7 +70,7 @@ function presetPolicy(name: PresetName | null, preset: Preset | undefined, whose
     : 'Your own subagents stay on your model.';
   // The lead names models, not tiers: the cap is the family each agent may run at most.
   const top = preset.maxTier && (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const).map((agent) => `${capital(TIER_FAMILIES[agent][preset.maxTier!])} for ${workerInfo(agent).name}`).join(', ');
-  const cap = top ? ` Worker models are capped at ${top}: a larger model you name is lowered to it. Leave effort out to keep the preset's, or name one when a job needs it.` : '';
+  const cap = top ? ` Worker models are capped at ${top}: any larger model you name is lowered to that agent's cap. Leave effort out to keep the preset's, or name one when a job needs it.` : '';
   return `The "${name}" preset is in effect${whose}. Workers get its model and effort when their job starts. ${subagents}${cap}`;
 }
 
@@ -154,8 +154,8 @@ const agentProp = () => ({
 const familyList = () => (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const)
   .map((agent) => `${workerInfo(agent).name}: ${families(agent).map((f) => `${capital(f)}${f === TIER_FAMILIES[agent].standard ? ' (default)' : ''}`).join(', ')}`).join('; ');
 const modelProps = {
-  model: { type: 'string', description: `The model for this job, within the agent that takes it. Leave it out for ordinary work, so the model the user set for the role or preset applies; naming one overrides it. A family name runs that family's newest model. Families, lowest first: ${familyList()}. Take a higher one for especially hard work or a UI rebuilt from scratch, a lower one for simple, well-specified tasks or lookups; Neon only for literary or very complex documents. An exact model ID, as the notes list it, is taken too.` },
-  effort: { type: 'string', description: 'How hard the worker thinks, apart from the model. Leave it out to keep the effort the user set for the role or preset, or the agent\'s own setting; with none, Codex runs at medium. Codex takes the levels its model offers (low to xhigh); Antigravity sets its thinking level only when an effort is named, using the nearest lower level its session offers, and keeps the session default if none fits.' },
+  model: { type: 'string', description: `The model for this job, within the agent that takes it. Leave it out for ordinary work so the user's role or preset model applies; naming one overrides it. A family name runs that family's newest model. Families, lowest first: ${familyList()}. Pick a higher family for especially hard work or a UI rebuilt from scratch, and a lower one for simple, well-specified tasks or lookups; use Neon only for literary or very complex documents. An exact model ID, as the notes list it, is also accepted.` },
+  effort: { type: 'string', description: 'How hard the worker thinks, separate from the model. Leave it out to keep the role\'s or preset\'s effort, or the agent\'s own setting; when none is set, Codex runs at medium. Codex takes the levels its model offers (low to xhigh). Antigravity sets its thinking level only when an effort is named, picking the nearest lower level its session offers and keeping the session default if none fits.' },
 };
 
 const DIFFICULTY_SCALE = 'routine: mechanical or local edits, wording. standard: an ordinary feature or fix with a clear spec. hard: design or correctness-heavy work (several subsystems, concurrency, cross-platform, protocols, migrations, security, an ambiguous spec).';
@@ -222,7 +222,7 @@ const buildTools = () => [
         done_when: { type: 'string', description: 'Concrete completion criteria the editor can check, e.g. which texts changed and that nothing else did.' },
         title: { type: 'string', description: 'Short label shown on the status board.' },
         ...worktreeProps,
-        model: { ...modelProps.model, description: 'Leave it out for nearly all wording work (Hydrogen for Antigravity); Neon only for literary or very complex, difficult documents. A family name or an exact model ID.' },
+        model: { ...modelProps.model, description: 'Leave it out for nearly all wording work (Hydrogen for Antigravity); use Neon only for literary or very complex documents. Pass a family name or an exact model ID.' },
         effort: modelProps.effort,
         ...agentProp(),
         ...skillsProp,
@@ -532,7 +532,7 @@ const BRIEF_NAMES = ['task', 'focus', 'topic', 'guidance', 'brief', 'prompt', 'i
 const argumentHint = (tool: string, key: string): string | undefined => {
   if (BRIEF[tool] && BRIEF_NAMES.includes(key)) return `${tool} takes its brief in ${BRIEF[tool]}.`;
   if (tool === 'mission' && key === 'mission_id') return 'mission names the mission with `id`.';
-  if (key === 'tier') return tool === 'note' ? 'note takes how hard the work was as `difficulty`.' : 'There is no tier: name the model (a family such as Astra, or an exact ID) and effort separately.';
+  if (key === 'tier') return tool === 'note' ? 'note takes how hard the work was in `difficulty`.' : 'Pass `model` (a family such as Astra, or an exact ID) and `effort` separately.';
   if (tool === 'polish' && ['exclusive', 'runs_app', 'plugins', 'check'].includes(key)) return 'An editor only changes wording: it runs nothing and measures nothing.';
   return undefined;
 };

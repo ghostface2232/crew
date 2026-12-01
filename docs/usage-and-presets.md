@@ -94,7 +94,7 @@ The preset belongs to the work, not the card. Stopping tracking on the board kee
 
 ### Tiers
 
-The lead names a job's `model` and `effort` (`delegate`, `review`, `polish`, `debate`), each on its own, within the agent `route` or `agent` picked. Tiers are internal: they rank model families for a preset's `maxTier` cap and give the default model when neither the lead nor the user named one (`light` for read-only questions, `standard` otherwise) ([tiers.ts](../plugin/bridge/tiers.ts)).
+The lead sets `model` and `effort` separately on a job (`delegate`, `review`, `polish`, `debate`), within the agent picked by `route` or `agent`. Tiers are internal: they rank model families for a preset's `maxTier` cap and choose the default model when neither the lead nor the user set one (`light` for read-only questions, `standard` otherwise) ([tiers.ts](../plugin/bridge/tiers.ts)).
 
 | Tier | Codex | Antigravity | Claude worker |
 | --- | --- | --- | --- |
@@ -103,12 +103,12 @@ The lead names a job's `model` and `effort` (`delegate`, `review`, `polish`, `de
 | `standard` | Sol | Hydrogen | `sonnet` |
 | `frontier` | Astra | Neon | `opus` |
 
-A family name the lead passes as `model` must be the whole name, in any case (`"Astra"`); it runs that family's newest model and is capped like its tier. Another agent's family is refused with this agent's families. Anything else is an exact model ID. When a preset's cap lowers a model the lead named, or cannot rank an exact ID and so lets it through, the job's notes say so.
+A family name passed as `model` must be the full family name in any case (`"Astra"`); it runs that family's newest model and is capped at its tier. Passing another agent's family is refused with a list of this agent's families. Any other value is treated as an exact model ID. When a preset cap lowers a named model, or lets an exact ID through because it cannot rank it, the job's notes say so.
 
 Tiers name model families, not versions. For Codex, Crew picks the newest unhidden model in that family from `$CODEX_HOME/models_cache.json` (falling back to Codex's default). For Antigravity, Crew matches the session's offered model list (skipping orchestrators) and falls back to the agent's default. Because Antigravity element names do not encode rank, families are mapped manually. `Neon` holds `frontier`. The displaced `Argon` stays recorded in `FORMER_FAMILIES` so explicit Argon models still run and preset caps still lower them.
 
-- **Model precedence:** job `model`, configured model (role, preset, or `codex.model`/`antigravity.model`/`claude.model`), then default tier.
-- **Effort precedence:** job `effort`, role or preset `effort`, the agent's own setting (`codex.effort`, `claude.effort`), then `medium` for Codex. The model never sets the effort. Under `economy`, jobs stay `low` unless the lead overrides `effort`. Antigravity accepts `effort` only from the job, role, or preset (mapped to `thought_level`).
+- **Model precedence:** job `model`, configured model (role, preset, or `codex.model`/`antigravity.model`/`claude.model`), then the default tier.
+- **Effort precedence:** job `effort`, role or preset `effort`, the agent's own setting (`codex.effort`, `claude.effort`), then `medium` for Codex. The model never sets effort. Under `economy`, jobs stay `low` unless the lead overrides `effort`. Antigravity takes `effort` only from the job, role, or preset (mapped to `thought_level`).
 
 ## Tests
 
@@ -116,5 +116,5 @@ Tiers name model families, not versions. For Codex, Crew picks the newest unhidd
 
 ## History
 
-- 2026-12-01: The lead's job tools dropped `tier`; the lead names `model` and `effort` apart, and tiers stay only for the preset cap and the default model. A lead had mixed up tier, family name, and exact ID (it asked for Astra with `tier: "standard"` and got Sol), and naming a family raised effort with it. A family name no longer picks the holder, so `route`'s usage-based choice still holds, and an exact ID the cap cannot rank still runs, with a note, rather than being refused.
+- 2026-12-01: Dropped `tier` from the lead's job tools; the lead now names `model` and `effort` separately, keeping tiers internal for preset caps and default models. A lead mixed up tier, family name, and exact ID (it asked for Astra with `tier: "standard"` and got Sol), and naming a family raised effort with it. A family name does not pick the holder, so `route`'s usage-based choice holds, and an exact ID the cap cannot rank still runs, with a note, instead of being refused.
 - 2026-11-16: Added Windows Gauge usage files as part of bridge parity, verified on Windows 11 with Codex CLI 0.166.0 and Git for Windows 2.53.

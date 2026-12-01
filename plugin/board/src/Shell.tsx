@@ -347,6 +347,13 @@ export function ProjectPeek({ dir, name, top, state }: { dir: string; name: stri
 
 /** The grid's row length: a group wraps onto further rows of this many. */
 const ICON_COLUMNS = 10;
+
+function updateIconScrollEdges(list: HTMLDivElement) {
+  const { scrollTop, scrollHeight, clientHeight } = list;
+  list.toggleAttribute('data-scroll-top', scrollTop > 0);
+  list.toggleAttribute('data-scroll-bottom', scrollHeight - clientHeight - scrollTop > 0.5);
+}
+
 /**
  * A project's icon choices beside the sidebar, as the app's popover offers them. A pick is saved at once and the sidebar
  * follows the daemon's broadcast; the popover stays open so another can be tried. Escape returns focus to the project.
@@ -377,8 +384,6 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
   const [focused, setFocused] = useState(shown);
   // The one icon Tab reaches: the last focused while search leaves it, otherwise the first match.
   const tabStop = keys.includes(focused) ? focused : keys[0];
-  // The group at the top of the list, whose category button shows as current.
-  const [current, setCurrent] = useState('');
   const [error, setError] = useState('');
   // Saves run one after another, so quick picks land in the order they were made.
   const saving = useRef(Promise.resolve());
@@ -403,19 +408,9 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
   // A new search starts at the top of what it found.
   const searchFor = (value: string) => {
     flushSync(() => setQuery(value));
-    list.current!.scrollTop = 0;
-    track();
-  };
-  // A category jumped to stays current while the list rests where the jump left it, as the list cannot bring the last
-  // groups all the way up.
-  const jumped = useRef<{ label: string; top: number } | null>(null);
-  const track = () => {
-    // Offsets within the list, which its opening scale does not change.
-    const top = list.current!.scrollTop;
-    if (jumped.current && Math.abs(top - jumped.current.top) < 1) return setCurrent(jumped.current.label);
-    jumped.current = null;
-    const sections = [...list.current!.querySelectorAll<HTMLElement>('[data-group]')];
-    setCurrent(sections.findLast((section) => section.offsetTop <= top + 1)?.dataset.group ?? sections[0]?.dataset.group ?? '');
+    const element = list.current!;
+    element.scrollTop = 0;
+    updateIconScrollEdges(element);
   };
   useLayoutEffect(() => {
     const element = ref.current!;
@@ -427,7 +422,7 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
     const selected = element.querySelector<HTMLElement>('[tabindex="0"]');
     if (selected) list.current!.scrollTop = selected.offsetTop - (list.current!.clientHeight - selected.offsetHeight) / 2;
     selected?.focus({ preventScroll: true });
-    track();
+    updateIconScrollEdges(list.current!);
   }, [anchor]);
   useEffect(() => {
     const away = (event: PointerEvent) => {
@@ -473,16 +468,6 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
     event.preventDefault();
     if (next[event.key]) focusIcon(next[event.key]!);
   };
-  const jump = (label: string) => {
-    // Out of a search first, so the whole group is there to land on.
-    flushSync(() => setQuery(''));
-    const section = list.current!.querySelector(`[data-group="${CSS.escape(label)}"]`);
-    if (section instanceof HTMLElement) {
-      list.current!.scrollTop = section.offsetTop;
-      jumped.current = { label, top: list.current!.scrollTop };
-    }
-    track();
-  };
   return (
     <dialog className="icon-picker" open ref={ref} aria-label={t('Change Icon')}>
       <header className="icon-picker-head">
@@ -509,48 +494,37 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
           }}
         />
       </label>
-      <nav className="icon-picker-categories" aria-label={t('Categories')}>
-        {ICON_GROUPS().map((group) => (
-          <button
-            key={group.label}
-            aria-label={group.label}
-            title={group.label}
-            aria-current={!needle && group.label === current ? 'true' : undefined}
-            onClick={() => jump(group.label)}
-          >
-            <Icon icon={group.mark} size={16} />
-          </button>
-        ))}
-      </nav>
-      <div
-        className="icon-picker-groups"
-        ref={list}
-        onScroll={track}
-        onKeyDown={move}
-      >
-        {groups.map((group, index) => (
-          <div key={group.label} className="icon-picker-group" data-group={group.label} role="radiogroup" aria-labelledby={`icon-group-${index}`}>
-            <span className="icon-picker-label" id={`icon-group-${index}`}>{group.label}</span>
-            <div className="icon-picker-grid">
-              {group.icons.map(({ key, icon, name }) => (
-                <button
-                  key={key}
-                  role="radio"
-                  aria-checked={key === shown}
-                  aria-label={name}
-                  title={name}
-                  data-icon={key}
-                  tabIndex={key === tabStop ? 0 : -1}
-                  onFocus={() => setFocused(key)}
-                  onClick={() => pick(key)}
-                >
-                  <Icon icon={icon} size={20} />
-                </button>
-              ))}
+      <div className="icon-picker-list">
+        <div
+          className="icon-picker-groups"
+          ref={list}
+          onScroll={(event) => updateIconScrollEdges(event.currentTarget)}
+          onKeyDown={move}
+        >
+          {groups.map((group, index) => (
+            <div key={group.label} className="icon-picker-group" role="radiogroup" aria-labelledby={`icon-group-${index}`}>
+              <span className="icon-picker-label" id={`icon-group-${index}`}>{group.label}</span>
+              <div className="icon-picker-grid">
+                {group.icons.map(({ key, icon, name }) => (
+                  <button
+                    key={key}
+                    role="radio"
+                    aria-checked={key === shown}
+                    aria-label={name}
+                    title={name}
+                    data-icon={key}
+                    tabIndex={key === tabStop ? 0 : -1}
+                    onFocus={() => setFocused(key)}
+                    onClick={() => pick(key)}
+                  >
+                    <Icon icon={icon} size={20} />
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-        {groups.length === 0 && <p className="icon-picker-empty">{t('No Matching Icons')}</p>}
+          ))}
+          {groups.length === 0 && <p className="icon-picker-empty">{t('No Matching Icons')}</p>}
+        </div>
       </div>
       {error && <p className="action-message" data-tone="failed" role="alert">{error}</p>}
       <footer className="icon-picker-foot">
@@ -562,6 +536,7 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
             // The button is disabled once the folder shows, so focus moves to the folder rather than fall to the page.
             flushSync(() => setQuery(''));
             focusIcon(DEFAULT_PROJECT_ICON);
+            updateIconScrollEdges(list.current!);
           }}
         >
           {t('Reset to Folder')}

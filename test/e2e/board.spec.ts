@@ -1367,7 +1367,7 @@ test('a project row\'s context menu changes its icon, and an unknown icon shows 
   await expect.poll(() => glyph(crew)).toBe(folder);
 });
 
-test('the icon picker moves by rows as drawn, searches by name, and jumps to a category', async ({ page, request }) => {
+test('the icon picker moves by rows as drawn and searches by key', async ({ page, request }) => {
   const projects = page.getByRole('navigation', { name: 'Projects' });
   await projects.getByRole('button', { name: 'Crew', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Change Icon…' }).click();
@@ -1375,20 +1375,22 @@ test('the icon picker moves by rows as drawn, searches by name, and jumps to a c
   const icon = (name: string) => picker.getByRole('radio', { name, exact: true });
   await expect(icon('Folder')).toBeFocused();
   // Down stays in its column through a group's wrapped rows and on into the next group.
-  for (const name of ['Briefcase', 'Clock', 'Terminal']) {
+  for (const name of ['Trash', 'Info', 'Terminal']) {
     await page.keyboard.press('ArrowDown');
     await expect(icon(name)).toBeFocused();
   }
   await page.keyboard.press('ArrowUp');
-  await expect(icon('Clock')).toBeFocused();
+  await expect(icon('Info')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowDown');
   await expect(icon('Code')).toBeFocused();
   // A shorter row below takes its last icon.
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
   for (let step = 0; step < 8; step++) await page.keyboard.press('ArrowRight');
-  await expect(icon('Branch')).toBeFocused();
+  await expect(icon('Verified')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(icon('Keyboard')).toBeFocused();
+  await expect(icon('Link')).toBeFocused();
 
   const search = picker.getByRole('searchbox', { name: 'Search Icons' });
   await search.fill('bubble');
@@ -1404,15 +1406,6 @@ test('the icon picker moves by rows as drawn, searches by name, and jumps to a c
   await search.press('Escape');
   await expect(search).toHaveValue('');
   await expect(picker).toBeVisible();
-
-  // A category button leaves the search and brings its group to the top.
-  await search.fill('bubble');
-  const transport = picker.getByRole('button', { name: 'Transport' });
-  await transport.click();
-  await expect(search).toHaveValue('');
-  await expect(transport).toHaveAttribute('aria-current', 'true');
-  await expect(icon('Map')).toBeInViewport();
-  await expect(icon('Folder')).not.toBeInViewport();
 });
 
 test('a pin that cannot be saved says why under the project list', async ({ page }) => {

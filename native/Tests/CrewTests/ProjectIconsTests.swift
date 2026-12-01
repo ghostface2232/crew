@@ -4,16 +4,12 @@ import Testing
 @testable import Crew
 
 struct ProjectIconsTests {
-    @Test func theTableHasTwelveGroupsOfDrawableIcons() {
-        #expect(ProjectIcons.groups.count == 12)
-        #expect(Set(ProjectIcons.groups.map(\.id)).count == 12)
+    @Test func theTableHasFiveGroupsOfDrawableIcons() {
+        #expect(ProjectIcons.groups.map(\.id) == ["General", "Development", "Creative", "People & Communication", "Life & Places"])
         let keys = ProjectIcons.groups.flatMap(\.icons).map(\.key)
-        #expect(Set(keys).count == 139)
-        #expect(keys.count == 139)
+        #expect(Set(keys).count == 150)
+        #expect(keys.count == 150)
         #expect(keys.first == ProjectIcons.folder)
-        for symbol in ProjectIcons.groups.map(\.symbol) {
-            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "No symbol named \(symbol)")
-        }
         for key in keys {
             #expect(NSImage(systemSymbolName: key, accessibilityDescription: nil) != nil, "No symbol named \(key)")
             #expect(ProjectIcons.key(key) == key)
@@ -29,12 +25,13 @@ struct ProjectIconsTests {
         #expect(ProjectIcons.filledSymbol("function") == "function")
     }
     @Test func searchKeepsTheGroupsWithAMatchingName() {
-        #expect(ProjectIcons.matching("").count == 12)
-        #expect(ProjectIcons.matching("  ").count == 12)
+        #expect(ProjectIcons.matching("").count == 5)
+        #expect(ProjectIcons.matching("  ").count == 5)
         let quotes = ProjectIcons.matching("QUOTE")
         #expect(quotes.flatMap(\.icons).map(\.key) == ["quote.opening", "quote.bubble"])
-        #expect(quotes.map(\.id) == ["Writing & Design", "Communication"])
+        #expect(quotes.map(\.id) == ["Creative", "People & Communication"])
         #expect(ProjectIcons.matching("jogging").flatMap(\.icons).map(\.key) == ["figure.run"])
+        #expect(ProjectIcons.matching("gauge").flatMap(\.icons).map(\.key) == ["gauge.with.needle"])
         #expect(ProjectIcons.matching("zzz").isEmpty)
     }
     @Test func aProjectsIconDecodesAndIsOptional() throws {

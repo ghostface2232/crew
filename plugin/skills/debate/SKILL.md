@@ -9,7 +9,7 @@ argument-hint: <decision to debate>
 Topic: $ARGUMENTS
 
 1. Read the code and docs the decision touches, and form your own position. If the topic is unclear, ask the user one question before starting.
-2. Call `route` with `debate` and follow its assignee. Then call `debate` with `topic` and `position` (setting `tier` to `frontier` only when the decision is especially hard), and end your turn.
+2. Call `route` with `debate` and follow its assignee. Then call `debate` with `topic` and `position` (passing a higher `model` or `effort` for the assigned agent only when the decision is especially hard), and end your turn.
 3. In each round, concede what holds up, push back with evidence where you disagree, and continue with `reply`.
 4. Tell the user what was agreed, what disagreement remains and what would settle it, and anything that needs their decision. When closing an open mission, save the decision in `record`.
 

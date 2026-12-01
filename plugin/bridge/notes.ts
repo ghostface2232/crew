@@ -290,7 +290,7 @@ export function addEvidence(home: string, input: Omit<Evidence, 'id' | 'at'> & {
   const text = cleanText(input.text, 'text', 300, true);
   const file = loadNotes(home);
   const existing = Object.hasOwn(file.models, model) ? file.models[model] : undefined;
-  if (existing && existing.agent !== input.agent) throw new Error(`Model ${model} already belongs to agent ${existing.agent}.`);
+  if (existing && existing.agent !== input.agent) throw new Error(`Model ${model} already belongs to agent ${existing.agent}. Pass job_id instead of model to note a worker's job; model without job_id is only for work you or your own subagent did.`);
   const note = existing ?? { model, agent: input.agent, summary: '', summaryAt: null, evidence: [] };
   let id: string;
   const ids = new Set(Object.values(file.models).flatMap((m) => m.evidence.map((e) => e.id)));

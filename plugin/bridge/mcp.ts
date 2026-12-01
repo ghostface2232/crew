@@ -15,7 +15,7 @@ import { imageContent, isImage } from './evidence.ts';
 import type { Evidence } from './evidence.ts';
 import { describe, needsLead, summarize } from './render.ts';
 import type { JobView } from './render.ts';
-import { TIERS } from './tiers.ts';
+import { families, TIER_FAMILIES } from './tiers.ts';
 import { CORRECTNESS_SCALE, DIFFICULTIES, FINDINGS_SCALE, MAX_REVIEWS, RATING_ITEMS } from './notes.ts';
 import { clip } from './text.ts';
 import { checkArguments } from './arguments.ts';
@@ -68,9 +68,14 @@ function presetPolicy(name: PresetName | null, preset: Preset | undefined, whose
   const subagents = host !== 'codex' && preset.subagentModel && preset.subagentModel !== 'inherit'
     ? `Start your own subagents (including crew:self-reviewer) with model "${preset.subagentModel}"${preset.subagentMax ? `, or "${preset.subagentMax}" when the work needs more, and never a larger model,` : ''} unless the user asks otherwise.`
     : 'Your own subagents stay on your model.';
-  const cap = preset.maxTier ? ` Worker models are capped at the ${preset.maxTier} tier: a higher tier or a larger model you name is lowered to it. Leave effort out to keep the preset's, or name one when a job needs it.` : '';
+  // The lead names models, not tiers: the cap is the family each agent may run at most.
+  const top = preset.maxTier && (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const).map((agent) => `${capital(TIER_FAMILIES[agent][preset.maxTier!])} for ${workerInfo(agent).name}`).join(', ');
+  const cap = top ? ` Worker models are capped at ${top}: any larger model you name is lowered to that agent's cap. Leave effort out to keep the preset's, or name one when a job needs it.` : '';
   return `The "${name}" preset is in effect${whose}. Workers get its model and effort when their job starts. ${subagents}${cap}`;
 }
+
+/** A family name as it reads in a sentence ("Sol"). */
+const capital = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`;
 
 /** The preset policy as the config on disk has it now; the session's starting copy may be out of date. */
 function currentPolicy(name: PresetName | null, whose: string): string {
@@ -106,7 +111,7 @@ Rules:
 - Acknowledge a receipt only by passing its id as \`ack\` on your next Crew call.
 - Approval is the user's; never approve on your own. Decline requests clearly outside the task or role with \`reply\`; otherwise call \`wait\` so the user is asked, or relay their prior answer. A result with a REFUSED action says how to send it back if the user's request covers it; never run it yourself. Answer worker questions (ask_lead) yourself with \`answer\`.
 - Workers do not see this conversation: give only what they need (goal, decisions, how it is judged), accurately and briefly. The brief goes in \`task\` for delegate and polish and \`focus\` for review, each with criteria in \`done_when\`; debate takes \`topic\` and \`position\` and no \`done_when\`. A call with an argument its tool does not take fails and starts nothing.
-- Omit \`tier\` and \`effort\` for ordinary work so role or preset settings apply; pass one only when a job clearly needs another, as it overrides them.
+- Omit \`model\` and \`effort\` for ordinary work so role or preset settings apply; pass one only when a job clearly needs another, as it overrides them.
 - If a job hits a usage limit, do it yourself and say what was skipped, unless its result says Crew resumes it. If Crew cannot start a job, retry once, then tell the user the error and do it yourself.
 - ${skill('run')} sets when to review; outside it, review only if the user asks (never hold a commit or push for one). After a review and its fix, record the result with \`note\`: facts only, no impressions.
 - Report multi-step user commands with \`mission\` (title and stages first; done once work finishes); skip for a single delegated job. Open a new mission before further work after done; a command while one is open gets its own beside it. \`tasks\` saves the split for resumed sessions; \`pr\` links a pull request.
@@ -145,10 +150,12 @@ const attachmentsProp = {
 const agentProp = () => ({
   agent: { type: 'string', enum: [...Object.keys(WORKERS), LEAD], description: `Which of the role's holders takes this job; the roles in your instructions list them. Without it, the first holder that can take it: Antigravity first for wording and Codex first for other work, then Claude, with yourself (${host}) always last. ${host} starts no worker: you do it.${host === 'codex' ? ' claude starts a Claude worker.' : ''}` },
 });
+/** Each agent's families as the lead names them, lowest first, with the default one marked. */
+const familyList = () => (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const)
+  .map((agent) => `${workerInfo(agent).name}: ${families(agent).map((f) => `${capital(f)}${f === TIER_FAMILIES[agent].standard ? ' (default)' : ''}`).join(', ')}`).join('; ');
 const modelProps = {
-  tier: { type: 'string', enum: [...TIERS], description: 'How demanding the job is; Crew picks the model from it. Leave it out for ordinary work, so the model the user set for the role or preset applies (standard without one); naming one overrides it. standard: most work, including most UI changes. frontier: especially hard or complex work, or a UI rebuilt from scratch. light: simple, well-specified tasks. fast: plain searches and lookups. Codex runs Sol, Astra, Terra and Luna for these; Antigravity runs Neon for frontier (literary or very complex documents) and Hydrogen otherwise. Newer models of each family are picked up automatically.' },
-  model: { type: 'string', description: 'Exact model ID for this job, as the notes list it, overriding tier. Rarely needed; prefer tier. When the user names a family such as Astra, pass its tier; a family name passed here is taken as that tier.' },
-  effort: { type: 'string', description: 'Leave it out to keep the effort the user set for the role or preset; an effort named here overrides it. With none set, Codex runs at medium, or high at the frontier tier. Antigravity sets its thinking level only when an effort is named, using the nearest lower offered level if needed and keeping the session default if no level fits.' },
+  model: { type: 'string', description: `The model for this job, within the agent that takes it. Leave it out for ordinary work so the user's role or preset model applies; naming one overrides it. A family name runs that family's newest model. Families, lowest first: ${familyList()}. Pick a higher family for especially hard work or a UI rebuilt from scratch, and a lower one for simple, well-specified tasks or lookups; use Neon only for literary or very complex documents. An exact model ID, as the notes list it, is also accepted.` },
+  effort: { type: 'string', description: 'How hard the worker thinks, separate from the model. Leave it out to keep the role\'s or preset\'s effort, or the agent\'s own setting; when none is set, Codex runs at medium. Codex takes the levels its model offers (low to xhigh). Antigravity sets its thinking level only when an effort is named, picking the nearest lower level its session offers and keeping the session default if none fits.' },
 };
 
 const DIFFICULTY_SCALE = 'routine: mechanical or local edits, wording. standard: an ordinary feature or fix with a clear spec. hard: design or correctness-heavy work (several subsystems, concurrency, cross-platform, protocols, migrations, security, an ambiguous spec).';
@@ -163,7 +170,7 @@ const buildTools = () => [
       type: 'object',
       properties: {
         role: { type: 'string', enum: ['delegate', 'refactor', 'release', 'fix'], description: 'delegate (default): implementation. refactor: restructure code without changing behavior, with the checks run before and after. release: prepare a release (version, changelog, build, checks, and written steps to publish); it publishes, pushes, and deploys nothing. fix: fix the review findings you accepted in your own code or a merged result; give the findings with their reasons and your decisions. A worker\'s own change goes back to it with reply instead.' },
-        task: { type: 'string', description: 'What to build, for an engineer who has not seen this conversation and follows every line literally: the goal, the relevant files and interfaces, which files it may edit when others work nearby, the choices already made that it must follow, and what you assumed without checking. Give the context it needs and no more. If the result must match something (a design, screenshots, another implementation), name it by file path and commit, pass images in attachments, and ask what still differs. Shared instructions reach it already.' },
+        task: { type: 'string', description: 'What to build, for an engineer who has not seen this conversation and follows every line literally: the goal, the relevant files and interfaces, which files it may edit when others work nearby, the choices already made that it must follow, and what you assumed without checking. Give the context it needs and no more. If the result must match something (a design, screenshots, another implementation), name it by file path and commit, pass images in attachments, and ask what still differs. Shared instructions reach it already. Workers cannot commit and each finished turn becomes one commit on the job\'s branch; for separate commits (e.g. one per finding), send each piece as its own turn with `reply`.' },
         title: { type: 'string', description: 'Short label shown on the status board.' },
         done_when: { type: 'string', description: 'Concrete completion criteria the engineer can check, e.g. tests that must pass, or what must be true on screen and at which widths.' },
         check: { type: 'string', description: 'A shell command (e.g. "npm test") the bridge itself runs in the worktree after every turn, so the result shows an observed exit status instead of the worker\'s word. Pick one that fails without the change. Runs with the worker\'s file limits, up to 10 minutes. Needs a worktree.' },
@@ -215,8 +222,7 @@ const buildTools = () => [
         done_when: { type: 'string', description: 'Concrete completion criteria the editor can check, e.g. which texts changed and that nothing else did.' },
         title: { type: 'string', description: 'Short label shown on the status board.' },
         ...worktreeProps,
-        tier: { ...modelProps.tier, description: 'standard (the default, Hydrogen for Antigravity) for nearly all wording work; frontier (Neon) only for literary or very complex, difficult documents.' },
-        model: modelProps.model,
+        model: { ...modelProps.model, description: 'Leave it out for nearly all wording work (Hydrogen for Antigravity); use Neon only for literary or very complex documents. Pass a family name or an exact model ID.' },
         effort: modelProps.effort,
         ...agentProp(),
         ...skillsProp,
@@ -300,7 +306,7 @@ const buildTools = () => [
     inputSchema: {
       type: 'object',
       properties: {
-        job_id: { type: 'string', description: 'The job whose work was reviewed or that did the fix, or for role review the review job itself; its model, agent, tier and effort are read from it.' },
+        job_id: { type: 'string', description: 'The job whose work was reviewed or that did the fix, or for role review the review job itself; its model, agent and effort are read from it.' },
         model: { type: 'string', description: 'Without job_id: the exact model of work done in this session or your subagent (yours, e.g. your own model id).' },
         role: { type: 'string', enum: ['build', 'fix', 'review'], description: 'build (default; fix for a fix-role job, review for a review job): the model built the change under review. fix: the model fixed the accepted findings. review: the model reviewed the change.' },
         reviewer: { type: 'string', enum: [...Object.keys(WORKERS), LEAD], description: `Required for build and fix: who reviewed the work (for a fix, who checked it): the cross-reviewer's agent, or ${host === 'codex' ? 'codex for your self-reviewer subagent' : 'claude for your crew:self-reviewer'}. A review job's line takes it from the job.` },
@@ -308,7 +314,6 @@ const buildTools = () => [
         of_model: { type: 'string', description: 'For review, without of_job: the exact model that built the work, for work done in this session or your subagent.' },
         audit: { type: 'boolean', description: 'For review, in place of of_job and of_model, one of which a review line otherwise needs: true when the review covered code as it stands, by several builders (a review with target "files"), so there is no one job or model to name. Its reviewer\'s rating of the code then counts for no one.' },
         size: { type: 'string', enum: ['small', 'medium', 'large', 'xlarge'], description: 'Size of the change: small (a few lines or one function), medium (a feature in a few files), large (many files or a new subsystem), xlarge (several subsystems at once, roughly 1,500 changed lines or more).' },
-        tier: { type: 'string', enum: [...TIERS], description: 'Without job_id: how demanding the work was, as you would have given it a tier.' },
         findings: {
           type: 'object',
           properties: { high: { type: 'integer', minimum: 0 }, medium: { type: 'integer', minimum: 0 }, low: { type: 'integer', minimum: 0 } },
@@ -527,6 +532,7 @@ const BRIEF_NAMES = ['task', 'focus', 'topic', 'guidance', 'brief', 'prompt', 'i
 const argumentHint = (tool: string, key: string): string | undefined => {
   if (BRIEF[tool] && BRIEF_NAMES.includes(key)) return `${tool} takes its brief in ${BRIEF[tool]}.`;
   if (tool === 'mission' && key === 'mission_id') return 'mission names the mission with `id`.';
+  if (key === 'tier') return tool === 'note' ? 'note takes how hard the work was in `difficulty`.' : 'Pass `model` (a family such as Astra, or an exact ID) and `effort` separately.';
   if (tool === 'polish' && ['exclusive', 'runs_app', 'plugins', 'check'].includes(key)) return 'An editor only changes wording: it runs nothing and measures nothing.';
   return undefined;
 };
@@ -1120,7 +1126,7 @@ function pickHolder(role: Role, wanted: unknown): { agent?: Holder; yours?: stri
 }
 
 /**
- * Appends the notes of these holders' most recently noted models, so the lead sees how they did before it picks a tier or holder.
+ * Appends the notes of these holders' most recently noted models, so the lead sees how they did before it picks a model or holder.
  * Notes are advice: a daemon without them, or one that fails to read them, leaves the answer as it was.
  */
 async function withNotes(text: string, agents: Holder[], evidence: number, once = false): Promise<string> {
@@ -1162,9 +1168,9 @@ async function callTool(name: string, args: any, ctx: CallContext): Promise<stri
   }
   switch (name) {
     case 'debate':
-      return runJob({ kind: 'delegate', role: 'debate', cwd, title: args.title ?? `Debate: ${clip(String(args.topic).split('\n')[0], 60)}`, task: `${args.topic}\n\n# The lead's position\n${args.position}`, debate: { rounds: args.rounds ?? 3 }, agent: args.agent, tier: args.tier, model: args.model, effort: args.effort, taskId: args.task_id }, args.background !== false, ctx, args.mission);
+      return runJob({ kind: 'delegate', role: 'debate', cwd, title: args.title ?? `Debate: ${clip(String(args.topic).split('\n')[0], 60)}`, task: `${args.topic}\n\n# The lead's position\n${args.position}`, debate: { rounds: args.rounds ?? 3 }, agent: args.agent, model: args.model, effort: args.effort, taskId: args.task_id }, args.background !== false, ctx, args.mission);
     case 'delegate':
-      return withNotes(await runJob({ kind: 'delegate', role: args.role ?? 'delegate', cwd, title: args.title, task: args.task, done_when: args.done_when, check: args.check, difficulty: args.difficulty, base: args.base, isolation: args.isolation, agent: args.agent, tier: args.tier, model: args.model, effort: args.effort, exclusive: Boolean(args.exclusive), runsApp: Boolean(args.runs_app), plugins: args.plugins, skills: args.skills, attachments: args.attachments, taskId: args.task_id }, args.background !== false, ctx, args.mission), [args.agent], 2, true);
+      return withNotes(await runJob({ kind: 'delegate', role: args.role ?? 'delegate', cwd, title: args.title, task: args.task, done_when: args.done_when, check: args.check, difficulty: args.difficulty, base: args.base, isolation: args.isolation, agent: args.agent, model: args.model, effort: args.effort, exclusive: Boolean(args.exclusive), runsApp: Boolean(args.runs_app), plugins: args.plugins, skills: args.skills, attachments: args.attachments, taskId: args.task_id }, args.background !== false, ctx, args.mission), [args.agent], 2, true);
     case 'review': {
       const kind = args.target ?? 'uncommitted';
       if (kind === 'branch' && !args.base) throw new Error('target "branch" needs base (the branch to compare against, e.g. main).');
@@ -1177,10 +1183,10 @@ async function callTool(name: string, args: any, ctx: CallContext): Promise<stri
       // The focus can be long; the board title only needs to say what is under review.
       const title = kind === 'files' ? `Audit of ${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}`
         : `Review of ${kind === 'branch' ? `the branch against ${args.base}` : kind === 'commit' ? `commit ${args.commit.slice(0, 8)}` : 'uncommitted changes'}`;
-      return runJob({ kind: 'review', role: args.runs_app ? 'verify' : 'review', cwd, title, task: args.focus, done_when: args.done_when, review: { target, mode: args.mode ?? 'adversarial' }, agent: args.agent, tier: args.tier, model: args.model, effort: args.effort, runsApp: Boolean(args.runs_app), plugins: args.plugins, skills: args.skills, attachments: args.attachments, taskId: args.task_id }, args.background !== false, ctx, args.mission);
+      return runJob({ kind: 'review', role: args.runs_app ? 'verify' : 'review', cwd, title, task: args.focus, done_when: args.done_when, review: { target, mode: args.mode ?? 'adversarial' }, agent: args.agent, model: args.model, effort: args.effort, runsApp: Boolean(args.runs_app), plugins: args.plugins, skills: args.skills, attachments: args.attachments, taskId: args.task_id }, args.background !== false, ctx, args.mission);
     }
     case 'polish':
-      return runJob({ kind: 'polish', role: 'polish', cwd, title: args.title ?? `Polish ${args.targets.join(', ')}`, task: args.task, done_when: args.done_when, targets: args.targets, base: args.base, isolation: args.isolation, agent: args.agent, tier: args.tier, model: args.model, effort: args.effort, skills: args.skills, taskId: args.task_id }, args.background !== false, ctx, args.mission);
+      return runJob({ kind: 'polish', role: 'polish', cwd, title: args.title ?? `Polish ${args.targets.join(', ')}`, task: args.task, done_when: args.done_when, targets: args.targets, base: args.base, isolation: args.isolation, agent: args.agent, model: args.model, effort: args.effort, skills: args.skills, taskId: args.task_id }, args.background !== false, ctx, args.mission);
     case 'mission':
       return reportMission(args, ctx);
     case 'route': {
@@ -1212,7 +1218,7 @@ async function callTool(name: string, args: any, ctx: CallContext): Promise<stri
       const mission = name === 'note' && !args.job_id && (args.role ?? 'build') === 'build' ? (await jobMission(args.mission)) ?? lastDone?.id : undefined;
       const body = name === 'note_summary'
         ? { model: args.model, summary: args.summary }
-        : { job: args.job_id, model: args.model, lead: host === 'codex' ? 'codex' : undefined, role: args.role, reviewer: args.reviewer, size: args.size, tier: args.tier, findings: args.findings, declined: args.declined, adoption: args.adoption, outcome: args.outcome, of_job: args.of_job, of_model: args.of_model, audit: args.audit, rating: args.rating, difficulty: args.difficulty, reviewed_by: args.reviewed_by, mission, text: args.text };
+        : { job: args.job_id, model: args.model, lead: host === 'codex' ? 'codex' : undefined, role: args.role, reviewer: args.reviewer, size: args.size, findings: args.findings, declined: args.declined, adoption: args.adoption, outcome: args.outcome, of_job: args.of_job, of_model: args.of_model, audit: args.audit, rating: args.rating, difficulty: args.difficulty, reviewed_by: args.reviewed_by, mission, text: args.text };
       const score = await api('POST', '/api/notes', body);
       const shown = score.score === null ? '—' : score.score.toFixed(1);
       return `Noted. ${score.model} (${score.agent}): ${shown}/10, ${score.status}, ${score.buildSamples} build(s), ${score.fixSamples} fix(es)${score.reviewSamples ? `, ${score.reviewSamples} review(s)` : ''}.${score.ratingDropped ? ' The rating was not kept: the user turned peer ratings off.' : ''}${score.consolidate ? ' Its summary is due: rewrite it from the evidence with note_summary.' : ''}`;

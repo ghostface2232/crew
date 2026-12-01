@@ -4,12 +4,8 @@ import path from 'node:path';
 import type { JobAgent } from './config.ts';
 
 /**
- * How demanding a job is. The lead picks one per job; the bridge turns it into a model, so the same rule
- * holds for every job whoever starts it (the lead, the board, or a preset-free install).
- * - fast: plain searches and lookups
- * - light: simple, well-specified tasks
- * - standard: most work, including most UI changes
- * - frontier: especially hard or complex work, or a UI rebuilt from scratch / a very large UI change
+ * The rank of a model family, kept inside Crew: a preset's cap and the default model use it. The lead names
+ * families or exact models, never tiers.
  */
 export const TIERS = ['fast', 'light', 'standard', 'frontier'] as const;
 export type Tier = (typeof TIERS)[number];
@@ -32,10 +28,6 @@ export const TIER_FAMILIES: Record<JobAgent, Record<Tier, string>> = {
  */
 const FORMER_FAMILIES: Partial<Record<JobAgent, Record<string, Tier>>> = { antigravity: { argon: 'frontier' } };
 
-/** Codex effort by tier when the lead names none: medium for most work, high for the hardest. */
-export function tierEffort(tier: Tier): string {
-  return tier === 'frontier' ? 'high' : 'medium';
-}
 
 /** The tier a job runs at when the lead names none. A read-only question is usually a lookup; a debate is one in form only. */
 export function defaultTier(spec: { ask?: boolean; debate?: unknown }): Tier {
@@ -140,15 +132,20 @@ export function tierModel(agent: JobAgent, tier: Tier, cache?: string): string |
   return agent === 'codex' ? codexModel(family, cache) : family;
 }
 
-/**
- * The tier a family name stands for when the lead passes one as a model ("Astra", "Astra (frontier)"), as a user
- * or a preset's wording puts it. Only a label without a version that names exactly one family counts.
- */
+/** An agent's model families, lowest first, as the lead names them. */
+export function families(agent: JobAgent): string[] {
+  return [...new Set(TIERS.map((tier) => TIER_FAMILIES[agent][tier]))];
+}
+
+/** The tier a family name stands for when the lead passes one as a model: the whole name, in any case ("Astra"). */
 export function familyTier(agent: JobAgent, label: string): Tier | undefined {
-  if (/\d/.test(label)) return undefined;
-  const words = label.toLowerCase().split(/[^a-z]+/);
-  const families = [...new Set(Object.values(TIER_FAMILIES[agent]))].filter((family) => words.includes(family));
-  return families.length === 1 ? [...TIERS].reverse().find((tier) => TIER_FAMILIES[agent][tier] === families[0]) : undefined;
+  const name = label.trim().toLowerCase();
+  return [...TIERS].reverse().find((tier) => TIER_FAMILIES[agent][tier] === name);
+}
+
+/** The agent whose family a model name is, when it is one. */
+export function familyAgent(label: string): JobAgent | undefined {
+  return (Object.keys(TIER_FAMILIES) as JobAgent[]).find((agent) => familyTier(agent, label));
 }
 
 /** The Codex model ID for a model the account lists under that ID or its display name ("GPT-6-Astra"); otherwise the name as given. */

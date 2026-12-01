@@ -135,7 +135,7 @@ struct JobDetailView: View {
         }
         Grid(alignment: .leading, horizontalSpacing: WorkspaceStyle.factColumnGap, verticalSpacing: WorkspaceStyle.factRowGap) {
             // The model the session reported, else the configured one.
-            fact(String(localized: "Agent"), [agentName(job.agent), job.resolvedModel ?? job.model, (job.resolvedEffort ?? job.effort).map { String(localized: "\(localizedCrewLabel($0)) effort") }, job.tier.map { String(localized: "\(localizedCrewLabel($0)) tier") }].compactMap { $0 }.joined(separator: " · "))
+            fact(String(localized: "Agent"), [agentName(job.agent), job.resolvedModel ?? job.model, (job.resolvedEffort ?? job.effort).map { String(localized: "\(localizedCrewLabel($0)) effort") }].compactMap { $0 }.joined(separator: " · "))
             fact(String(localized: "Role"), job.ask == true && job.debate == nil ? String(localized: "Question") : store.state.roleLabel(job.assignedRole))
             // What the worker declared, set against what the bridge observed.
             if job.state == "done", let outcome = job.outcome {

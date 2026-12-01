@@ -8,7 +8,7 @@ import type { Job } from './jobs.ts';
 /** Text renderings of a job, shared by the MCP tools, the wake hook, and the CLI. */
 
 /** `resumesAfterLimit`: the user's switch has Crew resume this job by itself once its agent's usage resets. */
-export type JobView = Omit<Job, 'prompt' | 'instructions'> & { outcomeContradiction?: string; resumesAfterLimit?: true };
+export type JobView = Omit<Job, 'prompt' | 'instructions'> & { outcomeContradiction?: string; resumesAfterLimit?: true; sameFiles?: { job: string; branch: string; files: string[] }[] };
 
 /** Command that reopens the worker's session in its own CLI, for the user to take over by hand. */
 export function resumeCommand(job: JobView): string {
@@ -55,7 +55,7 @@ export function describe(job: JobView, waitingHint?: string, report = job.report
   const lines = [`[${job.id}] ${workerInfo(job.agent).name} · ${kind} · ${job.state.toUpperCase()} (${elapsed}) — ${job.title}`];
 
   const effort = job.resolvedEffort ?? (job.agent === 'codex' && !job.nativeReview ? job.effort : undefined);
-  lines.push(`model: ${job.resolvedModel ?? job.model ?? 'unknown (agent default)'}${effort ? ` · effort: ${effort}` : ''}${job.tier && job.tier !== 'standard' ? ` · tier: ${job.tier}` : ''}${job.preset ? ` · preset: ${job.preset}` : ''}`);
+  lines.push(`model: ${job.resolvedModel ?? job.model ?? 'unknown (agent default)'}${effort ? ` · effort: ${effort}` : ''}${job.preset ? ` · preset: ${job.preset}` : ''}`);
 
   for (const question of job.questions ?? []) {
     if (question.answer !== undefined) continue;
@@ -157,6 +157,9 @@ export function describe(job: JobView, waitingHint?: string, report = job.report
       // The lead acts on there being any; the diff has the rest of the names.
       const more = job.result.outOfScope.length - 10;
       lines.push(`OUT OF SCOPE — changed but not in the allowed targets: ${job.result.outOfScope.slice(0, 10).join(', ')}${more > 0 ? `, and ${more} more` : ''}`);
+    }
+    for (const other of job.sameFiles ?? []) {
+      lines.push(`SAME FILES as ${other.job} (branch ${other.branch}): ${other.files.slice(0, 10).join(', ')}${other.files.length > 10 ? `, and ${other.files.length - 10} more` : ''} — taking either branch's copy of these files loses the other's edits`);
     }
   }
   if (job.runsApp) lines.push(job.kind === 'review' ? 'may run the app, in a snapshot of the change' : 'may run the app');

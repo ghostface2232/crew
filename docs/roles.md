@@ -80,7 +80,7 @@ The project file is part of the repository and is trusted like its `AGENTS.md` o
 
 ## Model notes and scores
 
-After a review and its fix, the lead records one evidence line per model via `note` (`POST /api/notes`), stored only by the daemon in `~/.crew/model-notes.json` (`plugin/bridge/notes.ts`) and displayed under Settings → Model Scores (`modelScores` in state and SSE). Job lines take model, agent, tier, and effort from the job record. The lead passes `model` only for in-session work.
+After a review and its fix, the lead records one evidence line per model via `note` (`POST /api/notes`), stored only by the daemon in `~/.crew/model-notes.json` (`plugin/bridge/notes.ts`) and displayed under Settings → Model Scores (`modelScores` in state and SSE). Job lines take model, agent, tier, and effort from the job record (the tier only as a record of the model's rank). The lead passes `model` only for in-session work.
 
 Each model gets build and fix scores out of 10 (to one decimal), plus four item scores when peer ratings and review lines are present ([peer ratings](#peer-ratings)):
 

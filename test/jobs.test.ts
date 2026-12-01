@@ -816,6 +816,23 @@ test('a file under a nested target directory is in scope, in a worktree or in pl
   assert.deepEqual(inPlace.result?.outOfScope, []);
 });
 
+test('a result names other branches that change the same files', async () => {
+  const repo = tempRepo();
+  const { jobs } = harness((ctl) => {
+    fs.writeFileSync(path.join(ctl.job.cwd, 'shared.js'), `export const by = '${ctl.job.title}';\n`);
+    fs.writeFileSync(path.join(ctl.job.cwd, `${ctl.job.title}.js`), 'export {};\n');
+    ctl.done('done');
+  });
+  const a = await settled(jobs, await jobs.create({ kind: 'delegate', cwd: repo, title: 'a', task: 'a' }));
+  const b = await settled(jobs, await jobs.create({ kind: 'delegate', cwd: repo, title: 'b', task: 'b' }));
+  assert.deepEqual(jobs.sameFiles(b), [{ job: a.id, branch: a.worktree!.branch, files: ['shared.js'] }]);
+  assert.deepEqual(jobs.sameFiles(a), [{ job: b.id, branch: b.worktree!.branch, files: ['shared.js'] }]);
+  assert.match(describe({ ...b, sameFiles: jobs.sameFiles(b) }), new RegExp(`^SAME FILES as ${a.id} \\(branch ${a.worktree!.branch}\\): shared\\.js — `, 'm'));
+  // Once a branch is discarded, nothing of it can be copied over the other.
+  await jobs.discard(a.id);
+  assert.deepEqual(jobs.sameFiles(b), []);
+});
+
 test('a target saved with backslashes still covers the files under it', () => {
   assert.deepEqual(outOfScope(['docs/guide/a.md', 'src/b.ts'], [['docs', 'guide'].join(path.sep)]), ['src/b.ts']);
 });
@@ -1639,7 +1656,7 @@ test('a relayed approval carries the user\'s own recorded words, and a translate
   assert.match(describe(job), /your quote matches one/);
 });
 
-test('a job\'s model comes from the lead\'s model, then its tier, then the user\'s configuration, then the default tier', async () => {
+test('a job\'s model comes from the lead\'s model, then the user\'s configuration, then the default tier, and never sets its effort', async () => {
   const repo = tempRepo();
   let current = resolveConfig({});
   const { jobs } = harness((ctl) => ctl.done('ok'), () => current);
@@ -1647,46 +1664,55 @@ test('a job\'s model comes from the lead\'s model, then its tier, then the user\
 
   const plain = await start({});
   assert.deepEqual([plain.tier, plain.model, plain.effort], ['standard', tierModel('codex', 'standard'), 'medium']);
-  const hard = await start({ tier: 'frontier' });
-  assert.deepEqual([hard.tier, hard.model, hard.effort], ['frontier', tierModel('codex', 'frontier'), 'high']);
+  // A family name stands for its tier, and leaves the effort where it was.
+  const hard = await start({ model: 'Astra' });
+  assert.deepEqual([hard.tier, hard.model, hard.effort], ['frontier', tierModel('codex', 'frontier'), 'medium']);
   const question = await jobs.create({ kind: 'delegate', cwd: repo, task: 'where is x?', ask: true });
   assert.equal(question.tier, 'light');
-  const named = await start({ tier: 'frontier', model: 'exact', effort: 'medium' });
-  assert.deepEqual([named.tier, named.model, named.effort], [undefined, 'exact', 'medium']);
-  await assert.rejects(start({ tier: 'huge' as never }), /tier must be one of: fast, light, standard, frontier/);
+  const named = await start({ model: 'exact', effort: 'high' });
+  assert.deepEqual([named.tier, named.model, named.effort], [undefined, 'exact', 'high']);
+  // Another agent's family is refused, naming this agent's.
+  await assert.rejects(start({ model: 'neon' }), /neon is Antigravity's model family; Codex offers luna, terra, sol, astra\. Name one of those, or pass agent: "antigravity"/);
+  // Under a Claude lead, agent claude starts no worker, so it is not offered.
+  await assert.rejects(start({ model: 'opus' }), /opus is Claude's model family; Codex offers luna, terra, sol, astra\. Name one of those\.$/);
 
-  // A model the user configured is kept unless the lead names a tier for this job.
+  // A model the user configured is kept unless the lead names a model for this job.
   current = resolveConfig({ roles: { delegate: { model: 'mine', effort: 'high' } } });
   const configured = await start({});
   assert.deepEqual([configured.tier, configured.model, configured.effort], [undefined, 'mine', 'high']);
-  const tiered = await start({ tier: 'light' });
-  // The role's effort is the user's choice and holds over the tier's.
+  const tiered = await start({ model: 'terra' });
+  // The role's effort is the user's choice and holds whatever model the lead names.
   assert.deepEqual([tiered.tier, tiered.model, tiered.effort], ['light', tierModel('codex', 'light') ?? 'mine', 'high']);
 
   // Antigravity gets the family; its session resolves it to an exact model.
   current = resolveConfig({ roles: { polish: { agent: 'antigravity' } } });
   const polish = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place' });
   assert.deepEqual([polish.tier, polish.model, polish.effort], ['standard', 'hydrogen', undefined]);
-  const literary = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place', tier: 'frontier' });
+  const literary = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place', model: 'neon' });
   assert.equal(literary.model, 'neon');
 
   // The economy preset caps the model at the standard tier, even one named outright; effort stays the lead's.
   current = resolveConfig({ preset: 'economy', roles: { polish: { agent: 'antigravity' } } });
   const cheap = await start({});
   assert.deepEqual([cheap.tier, cheap.model, cheap.effort], ['standard', tierModel('codex', 'standard'), 'low']);
-  // A tier alone keeps the preset's effort; only an effort the lead names replaces it.
-  assert.equal((await start({ tier: 'light' })).effort, 'low');
-  const lowered = await start({ tier: 'frontier', effort: 'high' });
+  // A model alone keeps the preset's effort; only an effort the lead names replaces it.
+  assert.equal((await start({ model: 'terra' })).effort, 'low');
+  const lowered = await start({ model: 'astra', effort: 'high' });
   assert.deepEqual([lowered.tier, lowered.model, lowered.effort], ['standard', tierModel('codex', 'standard'), 'high']);
+  assert.match(lowered.notes.join('\n'), /astra was asked for, but the economy preset caps Codex at Sol, so this job runs/);
   const astra = await start({ model: 'gpt-6-astra' });
   assert.deepEqual([astra.tier, astra.model], ['standard', tierModel('codex', 'standard')]);
+  assert.match(astra.notes.join('\n'), /gpt-6-astra was asked for/);
+  // A model Crew cannot rank passes the cap, and the lead is told.
   const other = await start({ model: 'some-unknown-model' });
   assert.deepEqual([other.tier, other.model], [undefined, 'some-unknown-model']);
-  // A model set on the role is the user's own choice and overrides the preset, its cap included; a tier the lead names is still capped.
+  assert.match(other.notes.join('\n'), /Crew cannot rank some-unknown-model, so the economy preset's cap at Sol was not applied to it/);
+  assert.doesNotMatch(cheap.notes.join('\n'), /asked for|cannot rank/);
+  // A model set on the role is the user's own choice and overrides the preset, its cap included; a model the lead names is still capped.
   current = resolveConfig({ preset: 'economy', roles: { delegate: { agents: ['codex'], codex: { model: 'gpt-6-astra' } } } });
   const own = await start({});
   assert.deepEqual([own.tier, own.model, own.effort], [undefined, 'gpt-6-astra', 'low']);
-  assert.deepEqual([(await start({ tier: 'frontier' })).tier, (await start({ tier: 'frontier' })).model], ['standard', tierModel('codex', 'standard')]);
+  assert.deepEqual([(await start({ model: 'astra' })).tier, (await start({ model: 'astra' })).model], ['standard', tierModel('codex', 'standard')]);
   current = resolveConfig({ preset: 'economy', roles: { polish: { agent: 'antigravity' } } });
   const argon = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place', model: 'gemini-4-argon' });
   assert.deepEqual([argon.tier, argon.model], ['standard', 'hydrogen']);
@@ -1813,7 +1839,7 @@ test('a Claude worker uses job, role, preset, and global settings in order', asy
   assert.deepEqual(await start(), ['opus', 'max', undefined]);
   current = { ...current, roles: resolveConfig({}).roles };
   assert.deepEqual(await start(), ['sonnet', 'low', 'standard']);
-  assert.deepEqual(await start({ tier: 'frontier' }), ['sonnet', 'low', 'standard']);
+  assert.deepEqual(await start({ model: 'opus' }), ['sonnet', 'low', 'standard']);
   assert.deepEqual(await start({ preset: null }), ['haiku', 'xhigh', undefined]);
 });
 
@@ -1824,7 +1850,7 @@ test('a job runs under the preset it was given and keeps it, capping its tier by
   t.after(() => { jobs.flush(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
   const global = await jobs.create({ kind: 'delegate', cwd: repo, task: 'x', isolation: 'in_place' });
   assert.deepEqual([global.preset, global.effort], ['best', 'high']);
-  const economy = await jobs.create({ kind: 'delegate', cwd: repo, task: 'x', isolation: 'in_place', tier: 'frontier', preset: 'economy' });
+  const economy = await jobs.create({ kind: 'delegate', cwd: repo, task: 'x', isolation: 'in_place', model: 'astra', preset: 'economy' });
   assert.deepEqual([economy.preset, economy.effort, economy.tier], ['economy', 'low', 'standard']);
   const none = await jobs.create({ kind: 'delegate', cwd: repo, task: 'x', isolation: 'in_place', preset: null });
   assert.deepEqual([none.preset, none.effort], [null, 'medium']);

@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { followUpTitle, missionDetail, missionHead, Missions, NAME_THE_MISSION, normalizeTitle } from '../plugin/bridge/missions.ts';
-import { TIERS } from '../plugin/bridge/tiers.ts';
+import { TIER_FAMILIES } from '../plugin/bridge/tiers.ts';
 import { checkArguments } from '../plugin/bridge/arguments.ts';
 import { ClaudeSessions } from '../plugin/bridge/claude.ts';
 import { assignHint, canonicalPath, defaultHolder, disabledAgents, LEAD, PRESET_NAMES, projectSettings, ROLE_INFO, WORKERS } from '../plugin/bridge/config.ts';
@@ -307,18 +307,18 @@ test('work started after a done mission opens a follow-up mission named after it
 test('polish advertises the shared model option and forwards it to the job', async () => {
   // Evaluate just the schema and handler case, without starting the stdio server or a daemon.
   const source = fs.readFileSync(new URL('../plugin/bridge/mcp.ts', import.meta.url), 'utf8');
-  const modelProps = vm.runInNewContext(`(${source.match(/const modelProps = (\{[^]*?\n\});/)![1]})`, { TIERS });
+  const modelProps = vm.runInNewContext(`(${source.match(/const modelProps = (\{[^]*?\n\});/)![1]})`, { familyList: () => 'Codex: Sol (default)' });
   const schema = source.slice(source.indexOf("    name: 'polish',"), source.indexOf("    name: 'debate',"));
   const tool = vm.runInNewContext(`({${schema.slice(0, schema.lastIndexOf('\n  },'))}})`, {
     holder: () => 'Antigravity', worktreeProps: {}, skillsProp: {}, common: {}, modelProps, agentProp: () => ({}),
   });
-  assert.deepEqual(tool.inputSchema.properties.model, modelProps.model);
-  assert.deepEqual([...tool.inputSchema.properties.tier.enum], [...TIERS]);
+  assert.equal(tool.inputSchema.properties.model.type, 'string');
+  assert.match(tool.inputSchema.properties.model.description, /Neon only for literary/);
+  assert.equal(tool.inputSchema.properties.tier, undefined);
   const body = source.split("    case 'polish':")[1].split("    case 'mission':")[0];
   const run = vm.runInNewContext(`(async (args) => { const cwd = '/project', ctx = {}; ${body} })`, { runJob: (spec: unknown) => spec });
   assert.equal((await run({ targets: ['README.md'], model: 'selected-model' })).model, 'selected-model');
   assert.equal((await run({ targets: ['README.md'] })).model, undefined);
-  assert.equal((await run({ targets: ['README.md'], tier: 'frontier' })).tier, 'frontier');
   // The brief and its criteria go where delegate takes them.
   assert.deepEqual(Object.keys(tool.inputSchema.properties).filter((key) => ['task', 'done_when', 'guidance', 'effort'].includes(key)), ['task', 'done_when', 'effort']);
   const briefed = await run({ targets: ['README.md'], task: 'Reword the footnote.', done_when: 'Only the footnote changed.', effort: 'high' });
@@ -642,10 +642,10 @@ test('a preset gives its Claude subagent models only to a Claude lead', () => {
   const source = fs.readFileSync(new URL('../plugin/bridge/mcp.ts', import.meta.url), 'utf8');
   const code = source.slice(source.indexOf('/** What a preset asks of the lead'), source.indexOf('/** The preset policy as the config on disk'));
   const economy = { codex: { effort: 'low' }, subagentModel: 'haiku', subagentMax: 'sonnet', maxTier: 'standard' };
-  const policy = (host: string) => vm.runInNewContext(`${stripTypeScriptTypes(code)}; presetPolicy('economy', preset, '')`, { host, preset: economy }) as string;
+  const policy = (host: string) => vm.runInNewContext(`${stripTypeScriptTypes(code)}; presetPolicy('economy', preset, '')`, { host, preset: economy, TIER_FAMILIES, workerInfo: (agent: string) => ({ name: ({ codex: 'Codex', antigravity: 'Antigravity', claude: 'Claude' } as Record<string, string>)[agent] }) }) as string;
   assert.match(policy('claude'), /crew:self-reviewer\) with model "haiku", or "sonnet"/);
-  assert.doesNotMatch(policy('codex'), /haiku|sonnet/);
-  assert.match(policy('codex'), /Your own subagents stay on your model\. Worker models are capped at the standard tier/);
+  assert.doesNotMatch(policy('codex'), /"haiku"|"sonnet"/);
+  assert.match(policy('codex'), /Your own subagents stay on your model\. Worker models are capped at Sol for Codex, Hydrogen for Antigravity, Sonnet for Claude:/);
 });
 
 test('concurrent mission reports without a session id resume the same title', async (t) => {

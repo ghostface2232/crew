@@ -653,7 +653,6 @@ export const ko: Record<string, string> = {
   '{role} {agent} reasoning effort': '{role} {agent} 추론 강도',
   '{running} running · {done} done': '실행 중 {running}개 · 완료 {done}개',
   '{score} out of 10': '10점 만점에 {score}점',
-  '{tier} tier': '{tier} 티어',
   '{title}, page {page} of {count}': '{title}, {count}페이지 중 {page}페이지',
   '{tokens} tokens in 24h': '24시간 동안 토큰 {tokens}개',
   '{used} of {size} ({percent}%)': '{size} 중 {used}({percent}%)',

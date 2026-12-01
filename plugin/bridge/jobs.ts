@@ -21,7 +21,7 @@ import { sharedInstructions, type SharedScope } from './instructions.ts';
 import { clip } from './text.ts';
 import { buildPrompt } from './prompts.ts';
 import { findSkills } from './skills.ts';
-import { defaultTier, familyTier, modelId, tierEffort, tierModel, tierOf, TIERS } from './tiers.ts';
+import { defaultTier, familyAgent, families, familyTier, modelId, TIER_FAMILIES, tierModel, tierOf, TIERS } from './tiers.ts';
 import type { Tier } from './tiers.ts';
 import { DIFFICULTIES } from './notes.ts';
 import type { Difficulty } from './notes.ts';
@@ -84,8 +84,6 @@ export interface JobSpec {
   review?: { target: ReviewTarget; mode: 'adversarial' | 'standard' };
   model?: string;
   effort?: string;
-  /** How demanding the job is; the bridge turns it into the model (see tiers.ts). An explicit model wins. */
-  tier?: Tier;
   /** delegate: how hard the work is, for its build line in the model notes. Set here so its review cannot change it. */
   difficulty?: Difficulty;
   /** Mission the job is part of, if the lead started it while carrying out one. */
@@ -280,7 +278,7 @@ export interface Job {
   targets: string[];
   model?: string;
   effort?: string;
-  /** The tier the model was picked by; absent when a model was named or configured, and on older jobs. */
+  /** The tier the model was picked by, from a family name or the default; absent for an exact or configured model, and on older jobs. */
   tier?: Tier;
   /** How hard the lead said the work was when it handed it out; see JobSpec.difficulty. */
   difficulty?: Difficulty;
@@ -557,29 +555,33 @@ export function resolveRole(spec: JobSpec): Role {
 }
 
 /**
- * Model for a new job, in this order: what the lead named for the job, the tier the lead named, what the user
- * configured (role, preset, or the agent's own setting in config.json), and last the default tier. Effort differs:
- * a role's or preset's effort holds over a named tier's.
+ * Model for a new job, in this order: what the lead named for the job, what the user configured (role, preset, or
+ * the agent's own setting in config.json), and last the default tier. Effort is picked apart from the model.
+ * Notes go to the job, so the lead sees when a preset changed what it asked for.
  */
-function pickModel(agent: Agent, spec: JobSpec, role: { model?: string; effort?: string; ownModel?: boolean }, config: Config, preset: PresetName | null): { model?: string; effort?: string; tier?: Tier; agentDefault?: boolean } {
+function pickModel(agent: Agent, spec: JobSpec, role: { model?: string; effort?: string; ownModel?: boolean }, config: Config, preset: PresetName | null, notes: string[]): { model?: string; effort?: string; tier?: Tier; agentDefault?: boolean } {
   const configured = { model: role.model ?? config[agent].model, effort: role.effort ?? (agent === 'antigravity' ? undefined : config[agent].effort) };
   const cap = preset ? config.presets[preset].maxTier : undefined;
-  // A family name passed as the model is that family's tier, so it resolves, caps and sets effort like one.
+  // A family name passed as the model is that family's tier, so it resolves and caps like one.
   const family = spec.model ? familyTier(agent, spec.model) : undefined;
   const exact = spec.model && !family ? modelId(agent, spec.model) : undefined;
-  const wanted = family ?? spec.tier ?? (configured.model ? undefined : defaultTier(spec));
+  const wanted = family ?? (configured.model ? undefined : defaultTier(spec));
   const tier = wanted && cap && TIERS.indexOf(wanted) > TIERS.indexOf(cap) ? cap : wanted;
   let model = exact ?? (tier ? tierModel(agent, tier) : undefined) ?? configured.model;
   // The cap holds for a model named outright too; effort stays the lead's to choose. A model set on the role is the
-  // user's own choice for that work and overrides the preset, cap included, unless the lead named a tier or a model.
+  // user's own choice for that work and overrides the preset, cap included, unless the lead named a model.
   const roleModel = role.ownModel && !exact && !tier;
   const named = model && !roleModel ? tierOf(agent, model) : undefined;
   const capped = Boolean(cap && named && TIERS.indexOf(named) > TIERS.indexOf(cap));
   if (capped) model = tierModel(agent, cap!);
   // With no model of the capped tier to name, the configured fallback could be the very model the cap refused.
   const agentDefault = capped && !model ? true : undefined;
-  // A role's or preset's effort is the user's choice and holds over the tier's; the agent-wide setting does not.
-  const effort = spec.effort ?? role.effort ?? (spec.tier || family || !configured.effort ? (agent === 'codex' ? tierEffort(tier ?? defaultTier(spec)) : undefined) : configured.effort);
+  // The lead names families, not tiers, so the notes name the family a cap allows.
+  const top = cap && TIER_FAMILIES[agent][cap].replace(/^./, (c) => c.toUpperCase());
+  if (spec.model && (capped || (family && tier !== family))) notes.push(`${spec.model} was asked for, but the ${preset} preset caps ${workerInfo(agent).name} at ${top}, so this job runs ${model ?? 'the agent\'s default model'}.`);
+  else if (exact && cap && !tierOf(agent, exact)) notes.push(`Crew cannot rank ${exact}, so the ${preset} preset's cap at ${top} was not applied to it.`);
+  // A model never sets the effort: the lead's, the role's or preset's, the agent's setting, and for Codex medium.
+  const effort = spec.effort ?? configured.effort ?? (agent === 'codex' ? 'medium' : undefined);
   const shown = capped ? cap : !exact ? tier : undefined;
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(shown ? { tier: shown } : {}), ...(agentDefault ? { agentDefault } : {}) };
 }
@@ -746,6 +748,9 @@ export class Jobs {
     if (picked === LEAD && !claudeWorker) throw new Error(`${roleName} is held by Claude, which runs no worker here: start it from a lead session. Claude Code does the work itself or in a subagent, and a Codex lead starts a Claude worker.`);
     const role = effectiveRole(config, roleName, preset, picked, codexLead ? 'codex' : LEAD);
     const { agent } = role;
+    // A family never picks the holder, so `route`'s choice stands; Claude is a worker only under a Codex lead.
+    const owner = spec.model && !familyTier(agent, spec.model) ? familyAgent(spec.model) : undefined;
+    if (owner) throw new Error(`${spec.model} is ${workerInfo(owner).name}'s model family; ${workerInfo(agent).name} offers ${families(agent).join(', ')}. Name one of those${owner !== LEAD || codexLead ? `, or pass agent: "${owner}" if it holds the role` : ''}.`);
     if (spec.runsApp && spec.kind === 'polish') throw new Error('A polish job cannot run the app: an editor only changes wording. Drop runs_app.');
     if (spec.runsApp && spec.kind === 'review' && !workerInfo(agent).reviewerRunsGit) {
       throw new Error(`${roleName} is assigned to ${workerInfo(agent).name}, which cannot run commands as a reviewer, so it cannot run the app. Assign verify to an agent that can in the settings, or run the app in your own review.`);
@@ -765,7 +770,6 @@ export class Jobs {
       throw new Error(spec.ask ? 'An ask job is read-only and cannot use plugins. Drop plugins.' : 'A read-only review cannot use plugins. Add runs_app, or drop plugins.');
     }
     if (spec.plugins?.length && spec.kind === 'polish') throw new Error('A polish job cannot use plugins: an editor only changes wording. Drop plugins.');
-    if (spec.tier !== undefined && !TIERS.includes(spec.tier)) throw new Error(`tier must be one of: ${TIERS.join(', ')}.`);
     if (spec.difficulty !== undefined && (!DIFFICULTIES.includes(spec.difficulty) || spec.kind !== 'delegate' || spec.ask)) {
       throw new Error(`difficulty is for work handed out with delegate, and one of: ${DIFFICULTIES.join(', ')}.`);
     }
@@ -913,7 +917,7 @@ export class Jobs {
         reviewTarget: spec.review?.target,
         targets: spec.targets ?? [],
         check: spec.check?.trim() || undefined,
-        ...pickModel(agent, spec, { ...role, ownModel: Boolean(config.roles[roleName][agent]?.model) }, config, preset),
+        ...pickModel(agent, spec, { ...role, ownModel: Boolean(config.roles[roleName][agent]?.model) }, config, preset, notes),
         sessionId: null,
         createdAt: now,
         turnStartedAt: now,
@@ -1565,6 +1569,23 @@ export class Jobs {
 
   workerAuthorized(id: string, token: unknown): boolean {
     return typeof token === 'string' && token.length > 0 && this.workerTokens.get(id) === token;
+  }
+
+  /**
+   * Other jobs whose branches still exist and change files this job's branch also changes. Merging both branches
+   * conflicts at worst, but taking one branch's copy of such a file drops the other's edits.
+   */
+  sameFiles(job: Job): { job: string; branch: string; files: string[] }[] {
+    // The main working tree, so jobs started from different linked worktrees of one repository still meet.
+    const repoOf = (j: Job) => j.root ?? j.repo;
+    if (!job.worktree || !repoOf(job) || !job.result?.files.length) return [];
+    const mine = new Set(job.result.files);
+    return this.list().flatMap((other) => {
+      // Cleanup is pending only after a discard: whatever of its branch is left is not work to merge.
+      if (other.id === job.id || repoOf(other) !== repoOf(job) || !other.worktree || other.cleanupPending || other.kind === 'review' || !other.result) return [];
+      const files = other.result.files.filter((file) => mine.has(file));
+      return files.length ? [{ job: other.id, branch: other.worktree.branch, files }] : [];
+    });
   }
 
   siblings(id: string) {

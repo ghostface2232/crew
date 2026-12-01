@@ -75,7 +75,7 @@ A Codex lead asks with `lead=codex`. "The lead" in the table means that session,
 
 `subagentModel` and `subagentMax` name Claude models, so a Codex lead is told to keep its subagents on its own model under every preset.
 
-Under `economy`, `maxTier: "standard"` caps worker models at the `standard` tier (Sol for Codex, Hydrogen for Antigravity, Sonnet for Claude): a higher tier or larger named model is lowered to it, while the lead may still set a custom effort per job.
+Under `economy`, `maxTier: "standard"` caps worker models at the `standard` tier (Sol for Codex, Hydrogen for Antigravity, Sonnet for Claude): a larger model the lead names is lowered to it, while the lead may still set a custom effort per job.
 
 Built-in presets name no worker models because account availability differs. Customize a preset's `codex`, `claude`, or `antigravity` `model` and `effort` under `presets`:
 
@@ -94,19 +94,21 @@ The preset belongs to the work, not the card. Stopping tracking on the board kee
 
 ### Tiers
 
-A job can name its difficulty via `tier` (`delegate`, `review`, `polish`, `debate`), and the bridge maps it to a model family ([tiers.ts](../plugin/bridge/tiers.ts)). Jobs without a tier use the default (`light` for read-only questions, `standard` otherwise).
+The lead sets `model` and `effort` separately on a job (`delegate`, `review`, `polish`, `debate`), within the agent picked by `route` or `agent`. Tiers are internal: they rank model families for a preset's `maxTier` cap and choose the default model when neither the lead nor the user set one (`light` for read-only questions, `standard` otherwise) ([tiers.ts](../plugin/bridge/tiers.ts)).
 
-| Tier | Use | Codex | Antigravity | Claude worker | Codex effort |
-| --- | --- | --- | --- | --- | --- |
-| `fast` | Plain searches and lookups | Luna | Hydrogen | `haiku` | `medium` |
-| `light` | Simple, well-specified tasks; default for a question | Terra | Hydrogen | `haiku` | `medium` |
-| `standard` | Most work, including most UI changes; the default | Sol | Hydrogen | `sonnet` | `medium` |
-| `frontier` | Especially hard/complex work, a UI rebuilt from scratch, or literary/very complex documents | Astra | Neon | `opus` | `high` |
+| Tier | Codex | Antigravity | Claude worker |
+| --- | --- | --- | --- |
+| `fast` | Luna | Hydrogen | `haiku` |
+| `light` | Terra | Hydrogen | `haiku` |
+| `standard` | Sol | Hydrogen | `sonnet` |
+| `frontier` | Astra | Neon | `opus` |
+
+A family name passed as `model` must be the full family name in any case (`"Astra"`); it runs that family's newest model and is capped at its tier. Passing another agent's family is refused with a list of this agent's families. Any other value is treated as an exact model ID. When a preset cap lowers a named model, or lets an exact ID through because it cannot rank it, the job's notes say so.
 
 Tiers name model families, not versions. For Codex, Crew picks the newest unhidden model in that family from `$CODEX_HOME/models_cache.json` (falling back to Codex's default). For Antigravity, Crew matches the session's offered model list (skipping orchestrators) and falls back to the agent's default. Because Antigravity element names do not encode rank, families are mapped manually. `Neon` holds `frontier`. The displaced `Argon` stays recorded in `FORMER_FAMILIES` so explicit Argon models still run and preset caps still lower them.
 
-- **Model precedence:** explicit job `model` (a versionless family name such as `"Astra"` resolves as its tier), job `tier`, configured model (role, preset, or `codex.model`/`antigravity.model`/`claude.model`), then default tier.
-- **Effort precedence:** job `effort`, role or preset `effort`, then for Codex a named tier effort, `codex.effort`, or default tier effort, and for a Claude worker `claude.effort` when no tier is named. Under `economy`, jobs stay `low` unless the lead overrides `effort`. Antigravity accepts `effort` only from the job, role, or preset (mapped to `thought_level`).
+- **Model precedence:** job `model`, configured model (role, preset, or `codex.model`/`antigravity.model`/`claude.model`), then the default tier.
+- **Effort precedence:** job `effort`, role or preset `effort`, the agent's own setting (`codex.effort`, `claude.effort`), then `medium` for Codex. The model never sets effort. Under `economy`, jobs stay `low` unless the lead overrides `effort`. Antigravity takes `effort` only from the job, role, or preset (mapped to `thought_level`).
 
 ## Tests
 
@@ -114,4 +116,5 @@ Tiers name model families, not versions. For Codex, Crew picks the newest unhidd
 
 ## History
 
+- 2026-12-01: Dropped `tier` from the lead's job tools; the lead now names `model` and `effort` separately, keeping tiers internal for preset caps and default models. A lead mixed up tier, family name, and exact ID (it asked for Astra with `tier: "standard"` and got Sol), and naming a family raised effort with it. A family name does not pick the holder, so `route`'s usage-based choice holds, and an exact ID the cap cannot rank still runs, with a note, instead of being refused.
 - 2026-11-16: Added Windows Gauge usage files as part of bridge parity, verified on Windows 11 with Codex CLI 0.166.0 and Git for Windows 2.53.

@@ -898,8 +898,7 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; }
 .peek-stats > span[data-state] svg { color: var(--tone); }
 .peek-line { color: var(--secondary); font-size: 12px; }
 .peek-mission { padding: 7px 10px; border-radius: var(--inset-radius); background: var(--surface-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A project's icon choices, beside the sidebar where the preview opens: groups of ten a row, in a list that scrolls under a
-   search field and a row of category buttons. */
+/* A project's icon choices, beside the sidebar where the preview opens. */
 dialog.icon-picker {
   position: fixed;
   inset: auto;
@@ -924,15 +923,27 @@ dialog.icon-picker {
 .icon-picker-tile svg { width: 20px; height: 20px; }
 .icon-picker-title { display: grid; gap: 2px; min-width: 0; }
 .icon-picker-search { flex: none; min-width: 0; }
-.icon-picker-categories { display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
-.icon-picker-categories > button { width: 30px; min-height: 28px; padding: 0; border-radius: var(--inset-radius); corner-shape: var(--smooth); background: none; color: var(--secondary); }
-.icon-picker-categories > button svg { width: 16px; height: 16px; }
-@media (hover: hover) { .icon-picker-categories > button:hover { background: var(--fill); color: var(--label); } }
-.icon-picker-categories > button[aria-current="true"] { background: var(--fill-strong); color: var(--label); }
 /* About six rows show; the next is cut so the list reads as one that scrolls. Labels stay on top while their group passes. */
-.icon-picker-groups { position: relative; display: grid; align-content: start; gap: 12px; height: 300px; margin-top: -4px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 28px; }
+.icon-picker-list { position: relative; margin-top: -4px; }
+.icon-picker-groups { position: relative; display: grid; align-content: start; gap: 12px; height: 300px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 48px 0 28px; }
+/* Blur and fade the rows in the edge strips, beneath the sticky labels' stacking level. */
+.icon-picker-list:has(> [data-scroll-top])::before,
+.icon-picker-list:has(> [data-scroll-bottom])::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(var(--fade-direction), #000 var(--fade-start, 0), transparent);
+  mask-image: linear-gradient(var(--fade-direction), #000 var(--fade-start, 0), transparent);
+}
+.icon-picker-list::before { inset-block-start: 0; height: 48px; --fade-direction: to bottom; --fade-start: 20px; }
+.icon-picker-list::after { inset-block-end: 0; height: 28px; --fade-direction: to top; }
 .icon-picker-group { display: grid; }
-.icon-picker-label { position: sticky; top: 0; z-index: 1; padding: 4px 10px 6px; background: var(--surface); color: var(--secondary); font-size: 11px; font-weight: 600; }
+.icon-picker-label { position: sticky; top: 0; z-index: 2; padding: 4px 10px 6px; background: var(--surface); color: var(--secondary); font-size: 11px; font-weight: 600; }
 .icon-picker-grid { display: grid; grid-template-columns: repeat(10, 40px); }
 .icon-picker-grid > button { width: 40px; min-height: 40px; padding: 0; border-radius: var(--inset-radius); corner-shape: var(--smooth); background: none; color: var(--secondary); }
 .icon-picker-grid > button svg { width: 20px; height: 20px; }

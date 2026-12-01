@@ -237,7 +237,7 @@ export async function worktreeIncludeHint(root: string, project: string, home: s
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return null;
     throw err;
   }
-  return `Git ignores ${names.join(', ')}. You can list them in .worktreeinclude if this job needs them.`;
+  return `Git ignores ${names.join(', ')}. You can list them in .worktreeinclude if this job needs them: on macOS (APFS) a listed directory is cloned copy-on-write, taking about half a second even for a large node_modules and using almost no disk until files change. Without it, both the worker's worktree and the base-commit comparison of a check run without those files.`;
 }
 
 /** A check can leave links, files and read-only attributes in this checkout even when it fails. */

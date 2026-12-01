@@ -101,7 +101,7 @@ ${roleLines()}
 \`delegate\` takes role delegate, refactor, release, or fix; \`review\` uses review, or verify with runs_app. With multiple holders, pick one with \`agent\`. Picking yourself (\`${host}\`) starts no worker: do it here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
 
 Rules:
-- A delegate or polish job runs in its own git worktree and branch (crew-<job id>) from HEAD: commit what it needs first; gitignored files are copied only if in .worktreeinclude. Read its diff, then merge or reject (reject work beyond the task). Nothing reaches your branch unless you merge it.
+- A delegate or polish job runs in its own git worktree and branch (crew-<job id>) from HEAD: commit what it needs first; gitignored files are copied only if in .worktreeinclude. Workers cannot commit and each finished turn becomes one commit on the job's branch; for separate commits (e.g. one per finding), send each piece as its own turn with \`reply\`. Read its diff, then merge or reject (reject work beyond the task). Nothing reaches your branch unless you merge it.
 - Job calls return at once. Do your part and end your turn: you are woken when a job ends, needs a decision, or asks a question. Do not sit in \`wait\` on a running job; the user cannot talk to you then.
 - Acknowledge a receipt only by passing its id as \`ack\` on your next Crew call.
 - Approval is the user's; never approve on your own. Decline requests clearly outside the task or role with \`reply\`; otherwise call \`wait\` so the user is asked, or relay their prior answer. A result with a REFUSED action says how to send it back if the user's request covers it; never run it yourself. Answer worker questions (ask_lead) yourself with \`answer\`.

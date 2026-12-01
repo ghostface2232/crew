@@ -70,7 +70,7 @@ test('preflight names only existing ignored root paths and remembers the hint fo
   assert.equal(await worktreeIncludeHint(repo, repo, home), null);
   fs.unlinkSync(path.join(repo, '.worktreeinclude'));
   const hints = (await Promise.all([1, 2].map(() => worktreeIncludeHint(repo, repo, home)))).filter(Boolean);
-  assert.deepEqual(hints, ['Git ignores node_modules, .env. You can list them in .worktreeinclude if this job needs them.']);
+  assert.deepEqual(hints, ['Git ignores node_modules, .env. You can list them in .worktreeinclude if this job needs them: on macOS (APFS) a listed directory is cloned copy-on-write, taking about half a second even for a large node_modules and using almost no disk until files change. Without it, both the worker\'s worktree and the base-commit comparison of a check run without those files.']);
   assert.equal(await worktreeIncludeHint(repo, path.join(repo, '.'), home), null);
   assert.deepEqual(await worktreeIncludeHint(repo, path.join(repo, 'another-project'), home), hints[0]);
 });

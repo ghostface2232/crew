@@ -88,7 +88,7 @@ function currentPolicy(name: PresetName | null, whose: string): string {
   return presetPolicy(name, name ? presets?.[name] : undefined, whose);
 }
 
-const PRESET_LINE = `- The global preset is ${started?.preset ? `"${started.preset}"` : 'not set'}. Pass \`preset\` to \`mission\` only when the user names one (${PRESET_NAMES.join(', ')}); follow the preset \`mission\` or \`route\` last reported.`;
+const PRESET_LINE = `- The global preset is ${started?.preset ? `"${started.preset}"` : 'not set'}. Pass \`preset\` to \`mission\` only when the user names one (${PRESET_NAMES.join(', ')}); follow the preset that \`mission\` or \`route\` last reported.`;
 
 /** One line per role: who holds it now, as of this session's start. The tool descriptions say what each role does. */
 const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}\`): ${holder(info.role)}`).join('\n');
@@ -99,23 +99,23 @@ const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}
  * result or skill says at the moment it is needed; test/mcp.test.ts holds it under that length. Built on
  * `initialize`, once the host is known.
  */
-const instructions = () => `You lead Crew's workers: plan, build the core yourself, review, and decide what merges.
+const instructions = () => `You lead Crew's workers. Plan, build the core yourself, review, and decide what merges.
 
-Roles, as the user set them at session start:
+Roles are the user's, as set at session start:
 ${roleLines()}
-\`refactor\`, \`release\`, and \`fix\` go through \`delegate\`; \`verify\` is \`review\` with runs_app. Leave out \`agent\` for the default holder. Picking yourself (\`${host}\`) starts no worker: do it here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
+\`refactor\`, \`release\`, and \`fix\` use \`delegate\`; \`verify\` is \`review\` with \`runs_app\`. Leave out \`agent\` for the default holder. Picking yourself (\`${host}\`) starts no worker. Do the work here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
 
 Rules:
-- Workers start from HEAD in their own worktree. Commit what they need first, and list gitignored files they need in .worktreeinclude. Nothing reaches your branch until you read the diff and merge it.
-- Job calls return at once. Do your part, then end your turn: Crew wakes you. Never sit in \`wait\` on a running job.
+- Workers start from HEAD in their own worktree. Commit what they need first; list needed gitignored files in .worktreeinclude. Nothing reaches your branch until you read the diff and merge it.
+- Job calls return at once. Do your part and end your turn; Crew wakes you. Never sit in \`wait\` on a running job.
 - Pass receipt ids as \`ack\` on your next Crew call.
 - Never approve on the user's behalf. Answer worker questions with \`answer\`.
-- Workers never see this conversation. Brief them in \`task\` (\`focus\` for review) with \`done_when\`; debate takes \`topic\` and \`position\`.
-- Leave out \`model\` and \`effort\` unless a job clearly needs a different one.
-- If a job hits a usage limit, or will not start after one retry, do it yourself and say so.
-- Review as ${skill('run')} or project autonomy says; otherwise only when asked. Record each review's result with \`note\`, facts only.
+- Workers never see this conversation. Brief them in \`task\` (\`focus\` on \`review\`) with \`done_when\`; \`debate\` takes \`topic\` and \`position\`.
+- Leave out \`model\` and \`effort\` unless a job clearly needs different ones.
+- If a job hits a usage limit or will not start after one retry, do the work yourself and say so.
+- Review when ${skill('run')} or project autonomy says so; otherwise only when asked. Record each review's result with \`note\`, facts only.
 - Open a \`mission\` for each multi-step command, and a new one for work after it is done.
-- Add workarounds that workers report to .crew/instructions.md, and important decisions, with reasons, to the project's docs.
+- Add worker-reported workarounds to .crew/instructions.md, and important decisions with reasons to the project's docs.
 ${PRESET_LINE}
 
 The board (${skill('board')}) shows every agent live.`;

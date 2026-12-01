@@ -2418,11 +2418,12 @@ test('a finished-looking mission is marked done from its menu, and a dropped one
   await expect(card.locator('.track > li[data-current]')).toHaveCount(1);
 });
 
-test('a job\'s facts name its tier, and a long note is cut with what was left out', async ({ page, request }) => {
+test('a job\'s facts name its model, and a long note is cut with what was left out', async ({ page, request }) => {
   await request.post('/__push', { data: { type: 'job', data: { id: 'cx-build', tier: 'standard', model: 'sol', notes: [`${'a'.repeat(2000)}\nsecond\nthird`] } } });
   await page.locator('button[data-job="cx-build"]').click();
   const panel = page.getByRole('dialog');
-  await expect(panel.locator('.facts')).toContainText('Codex · sol · standard tier');
+  await expect(panel.locator('.facts')).toContainText('Codex · sol');
+  await expect(panel.locator('.facts')).not.toContainText('tier');
   await expect(panel.getByRole('region', { name: 'Notes' })).toContainText('… and 3 more lines');
 });
 

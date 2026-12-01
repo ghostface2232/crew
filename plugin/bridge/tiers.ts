@@ -4,12 +4,8 @@ import path from 'node:path';
 import type { JobAgent } from './config.ts';
 
 /**
- * How demanding a job is. The lead picks one per job; the bridge turns it into a model, so the same rule
- * holds for every job whoever starts it (the lead, the board, or a preset-free install).
- * - fast: plain searches and lookups
- * - light: simple, well-specified tasks
- * - standard: most work, including most UI changes
- * - frontier: especially hard or complex work, or a UI rebuilt from scratch / a very large UI change
+ * The rank of a model family, kept inside Crew: a preset's cap and the default model use it. The lead names
+ * families or exact models, never tiers.
  */
 export const TIERS = ['fast', 'light', 'standard', 'frontier'] as const;
 export type Tier = (typeof TIERS)[number];

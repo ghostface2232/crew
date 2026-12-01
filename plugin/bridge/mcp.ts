@@ -69,10 +69,13 @@ function presetPolicy(name: PresetName | null, preset: Preset | undefined, whose
     ? `Start your own subagents (including crew:self-reviewer) with model "${preset.subagentModel}"${preset.subagentMax ? `, or "${preset.subagentMax}" when the work needs more, and never a larger model,` : ''} unless the user asks otherwise.`
     : 'Your own subagents stay on your model.';
   // The lead names models, not tiers: the cap is the family each agent may run at most.
-  const top = preset.maxTier && (['codex', 'antigravity'] as const).map((agent) => `${TIER_FAMILIES[agent][preset.maxTier!]} for ${workerInfo(agent).name}`).join(', ');
+  const top = preset.maxTier && (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const).map((agent) => `${capital(TIER_FAMILIES[agent][preset.maxTier!])} for ${workerInfo(agent).name}`).join(', ');
   const cap = top ? ` Worker models are capped at ${top}: a larger model you name is lowered to it. Leave effort out to keep the preset's, or name one when a job needs it.` : '';
   return `The "${name}" preset is in effect${whose}. Workers get its model and effort when their job starts. ${subagents}${cap}`;
 }
+
+/** A family name as it reads in a sentence ("Sol"). */
+const capital = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`;
 
 /** The preset policy as the config on disk has it now; the session's starting copy may be out of date. */
 function currentPolicy(name: PresetName | null, whose: string): string {
@@ -149,7 +152,7 @@ const agentProp = () => ({
 });
 /** Each agent's families as the lead names them, lowest first, with the default one marked. */
 const familyList = () => (['codex', 'antigravity', ...(host === 'codex' ? ['claude' as const] : [])] as const)
-  .map((agent) => `${workerInfo(agent).name}: ${families(agent).map((f) => `${f[0].toUpperCase()}${f.slice(1)}${f === TIER_FAMILIES[agent].standard ? ' (default)' : ''}`).join(', ')}`).join('; ');
+  .map((agent) => `${workerInfo(agent).name}: ${families(agent).map((f) => `${capital(f)}${f === TIER_FAMILIES[agent].standard ? ' (default)' : ''}`).join(', ')}`).join('; ');
 const modelProps = {
   model: { type: 'string', description: `The model for this job, within the agent that takes it. Leave it out for ordinary work, so the model the user set for the role or preset applies; naming one overrides it. A family name runs that family's newest model. Families, lowest first: ${familyList()}. Take a higher one for especially hard work or a UI rebuilt from scratch, a lower one for simple, well-specified tasks or lookups; Neon only for literary or very complex documents. An exact model ID, as the notes list it, is taken too.` },
   effort: { type: 'string', description: 'How hard the worker thinks, apart from the model. Leave it out to keep the effort the user set for the role or preset, or the agent\'s own setting; with none, Codex runs at medium. Codex takes the levels its model offers (low to xhigh); Antigravity sets its thinking level only when an effort is named, using the nearest lower level its session offers, and keeps the session default if none fits.' },

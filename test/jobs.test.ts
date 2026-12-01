@@ -1672,7 +1672,9 @@ test('a job\'s model comes from the lead\'s model, then the user\'s configuratio
   const named = await start({ model: 'exact', effort: 'high' });
   assert.deepEqual([named.tier, named.model, named.effort], [undefined, 'exact', 'high']);
   // Another agent's family is refused, naming this agent's.
-  await assert.rejects(start({ model: 'neon' }), /neon is Antigravity's model family; Codex offers luna, terra, sol, astra/);
+  await assert.rejects(start({ model: 'neon' }), /neon is Antigravity's model family; Codex offers luna, terra, sol, astra\. Name one of those, or pass agent: "antigravity"/);
+  // Under a Claude lead, agent claude starts no worker, so it is not offered.
+  await assert.rejects(start({ model: 'opus' }), /opus is Claude's model family; Codex offers luna, terra, sol, astra\. Name one of those\.$/);
 
   // A model the user configured is kept unless the lead names a model for this job.
   current = resolveConfig({ roles: { delegate: { model: 'mine', effort: 'high' } } });
@@ -1697,14 +1699,14 @@ test('a job\'s model comes from the lead\'s model, then the user\'s configuratio
   assert.equal((await start({ model: 'terra' })).effort, 'low');
   const lowered = await start({ model: 'astra', effort: 'high' });
   assert.deepEqual([lowered.tier, lowered.model, lowered.effort], ['standard', tierModel('codex', 'standard'), 'high']);
-  assert.match(lowered.notes.join('\n'), /astra was asked for, but the economy preset caps workers at the standard tier, so this job runs/);
+  assert.match(lowered.notes.join('\n'), /astra was asked for, but the economy preset caps Codex at Sol, so this job runs/);
   const astra = await start({ model: 'gpt-6-astra' });
   assert.deepEqual([astra.tier, astra.model], ['standard', tierModel('codex', 'standard')]);
   assert.match(astra.notes.join('\n'), /gpt-6-astra was asked for/);
   // A model Crew cannot rank passes the cap, and the lead is told.
   const other = await start({ model: 'some-unknown-model' });
   assert.deepEqual([other.tier, other.model], [undefined, 'some-unknown-model']);
-  assert.match(other.notes.join('\n'), /Crew cannot rank some-unknown-model, so the economy preset's standard cap was not applied to it/);
+  assert.match(other.notes.join('\n'), /Crew cannot rank some-unknown-model, so the economy preset's cap at Sol was not applied to it/);
   assert.doesNotMatch(cheap.notes.join('\n'), /asked for|cannot rank/);
   // A model set on the role is the user's own choice and overrides the preset, its cap included; a model the lead names is still capped.
   current = resolveConfig({ preset: 'economy', roles: { delegate: { agents: ['codex'], codex: { model: 'gpt-6-astra' } } } });

@@ -21,7 +21,7 @@ import { sharedInstructions, type SharedScope } from './instructions.ts';
 import { clip } from './text.ts';
 import { buildPrompt } from './prompts.ts';
 import { findSkills } from './skills.ts';
-import { defaultTier, familyAgent, families, familyTier, modelId, tierModel, tierOf, TIERS } from './tiers.ts';
+import { defaultTier, familyAgent, families, familyTier, modelId, TIER_FAMILIES, tierModel, tierOf, TIERS } from './tiers.ts';
 import type { Tier } from './tiers.ts';
 import { DIFFICULTIES } from './notes.ts';
 import type { Difficulty } from './notes.ts';
@@ -278,7 +278,7 @@ export interface Job {
   targets: string[];
   model?: string;
   effort?: string;
-  /** The tier the model was picked by; absent when a model was named or configured, and on older jobs. */
+  /** The tier the model was picked by, from a family name or the default; absent for an exact or configured model, and on older jobs. */
   tier?: Tier;
   /** How hard the lead said the work was when it handed it out; see JobSpec.difficulty. */
   difficulty?: Difficulty;
@@ -564,8 +564,6 @@ function pickModel(agent: Agent, spec: JobSpec, role: { model?: string; effort?:
   const cap = preset ? config.presets[preset].maxTier : undefined;
   // A family name passed as the model is that family's tier, so it resolves and caps like one.
   const family = spec.model ? familyTier(agent, spec.model) : undefined;
-  const owner = spec.model && !family ? familyAgent(spec.model) : undefined;
-  if (owner) throw new Error(`${spec.model} is ${workerInfo(owner).name}'s model family; ${workerInfo(agent).name} offers ${families(agent).join(', ')}. Name one of those, or pass agent: "${owner}" where it holds the role.`);
   const exact = spec.model && !family ? modelId(agent, spec.model) : undefined;
   const wanted = family ?? (configured.model ? undefined : defaultTier(spec));
   const tier = wanted && cap && TIERS.indexOf(wanted) > TIERS.indexOf(cap) ? cap : wanted;
@@ -578,8 +576,10 @@ function pickModel(agent: Agent, spec: JobSpec, role: { model?: string; effort?:
   if (capped) model = tierModel(agent, cap!);
   // With no model of the capped tier to name, the configured fallback could be the very model the cap refused.
   const agentDefault = capped && !model ? true : undefined;
-  if (spec.model && (capped || (family && tier !== family))) notes.push(`${spec.model} was asked for, but the ${preset} preset caps workers at the ${cap} tier, so this job runs ${model ?? 'the agent\'s default model'}.`);
-  else if (exact && cap && !tierOf(agent, exact)) notes.push(`Crew cannot rank ${exact}, so the ${preset} preset's ${cap} cap was not applied to it.`);
+  // The lead names families, not tiers, so the notes name the family a cap allows.
+  const top = cap && TIER_FAMILIES[agent][cap].replace(/^./, (c) => c.toUpperCase());
+  if (spec.model && (capped || (family && tier !== family))) notes.push(`${spec.model} was asked for, but the ${preset} preset caps ${workerInfo(agent).name} at ${top}, so this job runs ${model ?? 'the agent\'s default model'}.`);
+  else if (exact && cap && !tierOf(agent, exact)) notes.push(`Crew cannot rank ${exact}, so the ${preset} preset's cap at ${top} was not applied to it.`);
   // A model never sets the effort: the lead's, the role's or preset's, the agent's setting, and for Codex medium.
   const effort = spec.effort ?? configured.effort ?? (agent === 'codex' ? 'medium' : undefined);
   const shown = capped ? cap : !exact ? tier : undefined;
@@ -748,6 +748,9 @@ export class Jobs {
     if (picked === LEAD && !claudeWorker) throw new Error(`${roleName} is held by Claude, which runs no worker here: start it from a lead session. Claude Code does the work itself or in a subagent, and a Codex lead starts a Claude worker.`);
     const role = effectiveRole(config, roleName, preset, picked, codexLead ? 'codex' : LEAD);
     const { agent } = role;
+    // A family never picks the holder, so `route`'s choice stands; Claude is a worker only under a Codex lead.
+    const owner = spec.model && !familyTier(agent, spec.model) ? familyAgent(spec.model) : undefined;
+    if (owner) throw new Error(`${spec.model} is ${workerInfo(owner).name}'s model family; ${workerInfo(agent).name} offers ${families(agent).join(', ')}. Name one of those${owner !== LEAD || codexLead ? `, or pass agent: "${owner}" where it holds the role` : ''}.`);
     if (spec.runsApp && spec.kind === 'polish') throw new Error('A polish job cannot run the app: an editor only changes wording. Drop runs_app.');
     if (spec.runsApp && spec.kind === 'review' && !workerInfo(agent).reviewerRunsGit) {
       throw new Error(`${roleName} is assigned to ${workerInfo(agent).name}, which cannot run commands as a reviewer, so it cannot run the app. Assign verify to an agent that can in the settings, or run the app in your own review.`);

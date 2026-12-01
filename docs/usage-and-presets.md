@@ -75,7 +75,7 @@ A Codex lead asks with `lead=codex`. "The lead" in the table means that session,
 
 `subagentModel` and `subagentMax` name Claude models, so a Codex lead is told to keep its subagents on its own model under every preset.
 
-Under `economy`, `maxTier: "standard"` caps worker models at the `standard` tier (Sol for Codex, Hydrogen for Antigravity, Sonnet for Claude): a higher tier or larger named model is lowered to it, while the lead may still set a custom effort per job.
+Under `economy`, `maxTier: "standard"` caps worker models at the `standard` tier (Sol for Codex, Hydrogen for Antigravity, Sonnet for Claude): a larger model the lead names is lowered to it, while the lead may still set a custom effort per job.
 
 Built-in presets name no worker models because account availability differs. Customize a preset's `codex`, `claude`, or `antigravity` `model` and `effort` under `presets`:
 

@@ -1567,6 +1567,20 @@ export class Jobs {
     return typeof token === 'string' && token.length > 0 && this.workerTokens.get(id) === token;
   }
 
+  /**
+   * Other jobs whose branches still exist and change files this job's branch also changes. Merging both branches
+   * conflicts at worst, but taking one branch's copy of such a file drops the other's edits.
+   */
+  sameFiles(job: Job): { job: string; branch: string; files: string[] }[] {
+    if (!job.worktree || !job.repo || !job.result?.files.length) return [];
+    const mine = new Set(job.result.files);
+    return this.list().flatMap((other) => {
+      if (other.id === job.id || other.repo !== job.repo || !other.worktree || other.kind === 'review' || !other.result) return [];
+      const files = other.result.files.filter((file) => mine.has(file));
+      return files.length ? [{ job: other.id, branch: other.worktree.branch, files }] : [];
+    });
+  }
+
   siblings(id: string) {
     const job = this.get(id);
     return this.list().filter((other) => other.id !== id && !isTerminal(other) &&

@@ -816,6 +816,22 @@ test('a file under a nested target directory is in scope, in a worktree or in pl
   assert.deepEqual(inPlace.result?.outOfScope, []);
 });
 
+test('a result names other branches that change the same files', async () => {
+  const repo = tempRepo();
+  const { jobs } = harness((ctl) => {
+    fs.writeFileSync(path.join(ctl.job.cwd, 'shared.js'), `export const by = '${ctl.job.title}';\n`);
+    fs.writeFileSync(path.join(ctl.job.cwd, `${ctl.job.title}.js`), 'export {};\n');
+    ctl.done('done');
+  });
+  const a = await settled(jobs, await jobs.create({ kind: 'delegate', cwd: repo, title: 'a', task: 'a' }));
+  const b = await settled(jobs, await jobs.create({ kind: 'delegate', cwd: repo, title: 'b', task: 'b' }));
+  assert.deepEqual(jobs.sameFiles(b), [{ job: a.id, branch: a.worktree!.branch, files: ['shared.js'] }]);
+  assert.match(describe({ ...b, sameFiles: jobs.sameFiles(b) }), new RegExp(`^SAME FILES as ${a.id} \\(branch ${a.worktree!.branch}\\): shared\\.js — `, 'm'));
+  // Once a branch is discarded, nothing of it can be copied over the other.
+  await jobs.discard(a.id);
+  assert.deepEqual(jobs.sameFiles(b), []);
+});
+
 test('a target saved with backslashes still covers the files under it', () => {
   assert.deepEqual(outOfScope(['docs/guide/a.md', 'src/b.ts'], [['docs', 'guide'].join(path.sep)]), ['src/b.ts']);
 });

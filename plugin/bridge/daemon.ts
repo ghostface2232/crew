@@ -207,7 +207,8 @@ function broadcastJob(job: Job) {
 /** Full detail for single-job replies. The GET route also returns the original task and instructions. */
 function view(job: Job) {
   const { prompt, instructions, ...rest } = job;
-  return { ...rest, ...sealed(job), outcomeContradiction: outcomeContradiction(job), ...(resumesAfterLimit(job) ? { resumesAfterLimit: true as const } : {}) };
+  const sameFiles = jobs.sameFiles(job);
+  return { ...rest, ...sealed(job), outcomeContradiction: outcomeContradiction(job), ...(resumesAfterLimit(job) ? { resumesAfterLimit: true as const } : {}), ...(sameFiles.length ? { sameFiles } : {}) };
 }
 
 /**

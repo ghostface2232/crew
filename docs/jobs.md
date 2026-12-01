@@ -101,6 +101,8 @@ The finished review view shows the reviewer's verdict and finding counts by seve
 
 When the finished job view offers a squash merge, Crew checks the branch against the originating checkout's committed `HEAD`. It reports either a clean merge or the conflicting paths. Because the check only tests committed `HEAD`, uncommitted changes can still block the squash merge. Git may write merge objects during the check, while the index, worktree, and refs stay untouched. If Git cannot determine the result, the view omits the check line.
 
+A job's view also names every other job in the same repository whose branch still exists and changes any of the same files, with those files (`sameFiles`, as `SAME FILES as <job>`). Merging both branches at worst conflicts, but taking one branch's copy of a shared file drops the other's edits. The overlap is worked out when the view is read, so a job that finishes later shows on both; a discarded branch drops out.
+
 If the bridge cannot collect a finished turn's result (the transport commit or the diff fails), the job fails with `could not collect the result: …` and still keeps the worker's report, so the lead reads what the worker did beside the failure; when an earlier turn's result is on record, the message says the listed changes are that turn's. A turn that was cancelled and followed by another cannot fail its successor: a start or send that fails after the job has moved on is dropped.
 
 Before staging a turn's changes, the bridge verifies that the worktree path is not a symbolic link and is still on the job's own branch. If either check fails, it leaves the worktree untouched and fails the job with the reason.

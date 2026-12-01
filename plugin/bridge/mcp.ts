@@ -88,7 +88,7 @@ function currentPolicy(name: PresetName | null, whose: string): string {
   return presetPolicy(name, name ? presets?.[name] : undefined, whose);
 }
 
-const PRESET_LINE = `- Presets set command cost. The global one is ${started?.preset ? `"${started.preset}"` : 'not set'}. If the user names one (${PRESET_NAMES.join(', ')}), pass \`preset\` on mission start; never pick one yourself. \`mission\` and \`route\` state the active preset and its subagent rule; the latest holds. Role settings override any preset.`;
+const PRESET_LINE = `- The global preset is ${started?.preset ? `"${started.preset}"` : 'not set'}. Pass \`preset\` to \`mission\` only when the user names one (${PRESET_NAMES.join(', ')}); follow the preset \`mission\` or \`route\` last reported.`;
 
 /** One line per role: who holds it now, as of this session's start. The tool descriptions say what each role does. */
 const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}\`): ${holder(info.role)}`).join('\n');
@@ -99,28 +99,26 @@ const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}
  * result or skill says at the moment it is needed; test/mcp.test.ts holds it under that length. Built on
  * `initialize`, once the host is known.
  */
-const instructions = () => `Crew connects this session to background coding agents. You lead: plan, do the main implementation, review, and decide what merges.
+const instructions = () => `You lead Crew's workers: plan, build the core yourself, review, and decide what merges.
 
-The user assigns roles (settings or ~/.crew/config.json); jobs go to an agent holding the role. At session start:
+Roles, as the user set them at session start:
 ${roleLines()}
-\`delegate\` takes role delegate, refactor, release, or fix; \`review\` uses review, or verify with runs_app. With multiple holders, pick one with \`agent\`. Picking yourself (\`${host}\`) starts no worker: do it here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
+\`refactor\`, \`release\`, and \`fix\` go through \`delegate\`; \`verify\` is \`review\` with runs_app. Leave out \`agent\` for the default holder. Picking yourself (\`${host}\`) starts no worker: do it here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
 
 Rules:
-- A delegate or polish job runs in its own git worktree and branch (crew-<job id>) from HEAD: commit what it needs first; gitignored files are copied only if in .worktreeinclude. Read its diff, then merge or reject (reject work beyond the task). Nothing reaches your branch unless you merge it.
-- Job calls return at once. Do your part and end your turn: you are woken when a job ends, needs a decision, or asks a question. Do not sit in \`wait\` on a running job; the user cannot talk to you then.
-- Acknowledge a receipt only by passing its id as \`ack\` on your next Crew call.
-- Approval is the user's; never approve on your own. Decline requests clearly outside the task or role with \`reply\`; otherwise call \`wait\` so the user is asked, or relay their prior answer. A result with a REFUSED action says how to send it back if the user's request covers it; never run it yourself. Answer worker questions (ask_lead) yourself with \`answer\`.
-- Workers do not see this conversation: give only what they need (goal, decisions, how it is judged), accurately and briefly. The brief goes in \`task\` for delegate and polish and \`focus\` for review, each with criteria in \`done_when\`; debate takes \`topic\` and \`position\` and no \`done_when\`. A call with an argument its tool does not take fails and starts nothing.
-- Omit \`model\` and \`effort\` for ordinary work so role or preset settings apply; pass one only when a job clearly needs another, as it overrides them.
-- If a job hits a usage limit, do it yourself and say what was skipped, unless its result says Crew resumes it. If Crew cannot start a job, retry once, then tell the user the error and do it yourself.
-- ${skill('run')} sets when to review; outside it, review only if the user asks (never hold a commit or push for one). After a review and its fix, record the result with \`note\`: facts only, no impressions.
-- Report multi-step user commands with \`mission\` (title and stages first; done once work finishes); skip for a single delegated job. Open a new mission before further work after done; a command while one is open gets its own beside it. \`tasks\` saves the split for resumed sessions; \`pr\` links a pull request.
-- Add worker-reported machine or project workarounds to .crew/instructions.md (given to every later job).
-- Record important decisions and changes of direction, with reasons, in the project's docs.
-- \`route\` says who should take a kind of work from remaining usage. ${skill('run')} calls it each stage; outside it, follow roles unless a job hits a limit.
+- Workers start from HEAD in their own worktree. Commit what they need first, and list gitignored files they need in .worktreeinclude. Nothing reaches your branch until you read the diff and merge it.
+- Job calls return at once. Do your part, then end your turn: Crew wakes you. Never sit in \`wait\` on a running job.
+- Pass receipt ids as \`ack\` on your next Crew call.
+- Never approve on the user's behalf. Answer worker questions with \`answer\`.
+- Workers never see this conversation. Brief them in \`task\` (\`focus\` for review) with \`done_when\`; debate takes \`topic\` and \`position\`.
+- Leave out \`model\` and \`effort\` unless a job clearly needs a different one.
+- If a job hits a usage limit, or will not start after one retry, do it yourself and say so.
+- Review as ${skill('run')} or project autonomy says; otherwise only when asked. Record each review's result with \`note\`, facts only.
+- Open a \`mission\` for each multi-step command, and a new one for work after it is done.
+- Add workarounds that workers report to .crew/instructions.md, and important decisions, with reasons, to the project's docs.
 ${PRESET_LINE}
 
-The status board (${skill('board')}) shows every agent live.`;
+The board (${skill('board')}) shows every agent live.`;
 
 const common = {
   cwd: { type: 'string', description: 'Project directory. Defaults to this session\'s project.' },

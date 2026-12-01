@@ -145,6 +145,8 @@ struct ProjectIconPicker: View {
     static let tileGlyph = Font.system(size: 20)
     /// The list under the search field, its pinned label included, sized so a row is cut at the bottom to show it scrolls.
     static let listHeight: CGFloat = 360
+    /// An empty bar along the list's bottom, so rows blur and fade into that edge as they do under the label.
+    static let bottomEdge = Space.xl
     @State private var query = ""
     @State private var scroll = ScrollPosition()
     @State private var offset: CGFloat = 0
@@ -206,6 +208,7 @@ struct ProjectIconPicker: View {
                     }
                     .accessibilityHidden(!groups.isEmpty)
             }
+            .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: Self.bottomEdge) }
             .scrollEdgeEffectStyle(.soft, for: .vertical)
             .scrollPosition($scroll)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, now in offset = now }
@@ -233,7 +236,7 @@ struct ProjectIconPicker: View {
     private func rowsHeight(_ group: ProjectIcons.Group) -> CGFloat {
         CGFloat((group.icons.count + Self.columns - 1) / Self.columns) * Self.cell
     }
-    /// Where each group's first row sits in the list. The first group's label is the one above the list, so only later
+    /// Where each group's first row sits in the list. The first group's label is the list's top bar, so only later
     /// groups have a label in it.
     private func anchors(_ groups: [ProjectIcons.Group]) -> [CGFloat] {
         var y: CGFloat = 0
@@ -243,10 +246,12 @@ struct ProjectIconPicker: View {
             return y
         }
     }
+    /// The height rows show in, between the label and the bottom edge.
+    private var visibleHeight: CGFloat { Self.listHeight - labelHeight - Self.bottomEdge }
     /// The furthest the full list scrolls.
     private func end(_ anchors: [CGFloat]) -> CGFloat {
         guard let last = ProjectIcons.groups.last, let lastAnchor = anchors.last else { return 0 }
-        return max(0, lastAnchor + rowsHeight(last) - (Self.listHeight - labelHeight))
+        return max(0, lastAnchor + rowsHeight(last) - visibleHeight)
     }
     /// Scrolls the full list so the row holding `key` sits in the middle.
     private func reveal(_ key: String) {
@@ -254,7 +259,7 @@ struct ProjectIconPicker: View {
         guard let index = groups.firstIndex(where: { $0.icons.contains { $0.key == key } }),
               let position = groups[index].icons.firstIndex(where: { $0.key == key }) else { return }
         let row = anchors[index] + CGFloat(position / Self.columns) * Self.cell
-        let y = min(max(0, row - (Self.listHeight - labelHeight - Self.cell) / 2), end(anchors))
+        let y = min(max(0, row - (visibleHeight - Self.cell) / 2), end(anchors))
         if y > 0 { scroll.scrollTo(y: y) }
     }
 }

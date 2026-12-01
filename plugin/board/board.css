@@ -925,7 +925,7 @@ dialog.icon-picker {
 .icon-picker-search { flex: none; min-width: 0; }
 /* About six rows show; the next is cut so the list reads as one that scrolls. Labels stay on top while their group passes. */
 .icon-picker-list { position: relative; margin-top: -4px; }
-.icon-picker-groups { position: relative; display: grid; align-content: start; gap: 12px; height: 300px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 28px; }
+.icon-picker-groups { position: relative; display: grid; align-content: start; gap: 12px; height: 300px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 48px 0 28px; }
 /* Blur and fade the rows in the edge strips, beneath the sticky labels' stacking level. */
 .icon-picker-list:has(> [data-scroll-top])::before,
 .icon-picker-list:has(> [data-scroll-bottom])::after {

@@ -1392,8 +1392,19 @@ test('the icon picker moves by rows as drawn and searches by key', async ({ page
   await page.keyboard.press('ArrowDown');
   await expect(icon('Link')).toBeFocused();
 
+  // An edge fades only while there is more to scroll past it.
+  const list = picker.locator('.icon-picker-groups');
+  await list.evaluate((element) => element.scrollTo(0, 0));
+  await expect(list).not.toHaveAttribute('data-scroll-top');
+  await expect(list).toHaveAttribute('data-scroll-bottom');
+  await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(list).toHaveAttribute('data-scroll-top');
+  await expect(list).not.toHaveAttribute('data-scroll-bottom');
+
   const search = picker.getByRole('searchbox', { name: 'Search Icons' });
   await search.fill('bubble');
+  await expect(list).not.toHaveAttribute('data-scroll-top');
+  await expect(list).not.toHaveAttribute('data-scroll-bottom');
   await expect(picker.getByRole('radio')).toHaveText(['', '', '', '', '']);
   await expect(picker.getByRole('radiogroup')).toHaveCount(1);
   await page.keyboard.press('ArrowDown');

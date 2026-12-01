@@ -155,6 +155,7 @@ struct ProjectIconPicker: View {
     @State private var scroll = ScrollPosition()
     @State private var offset: CGFloat = 0
     @State private var moreBelow = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// A group label's height with its gap below, measured; where each group sits in the list is worked out from it.
     @State private var labelHeight: CGFloat = 0
     var body: some View {
@@ -223,7 +224,7 @@ struct ProjectIconPicker: View {
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: Self.bottomFade)
                 }
-                .animation(.easeOut(duration: 0.24), value: moreBelow)
+                .animation(Motion.reduced(Motion.fade, reduceMotion), value: moreBelow)
             }
             .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - 1 } action: { _, now in moreBelow = now }
             .scrollPosition($scroll)

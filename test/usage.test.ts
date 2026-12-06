@@ -496,13 +496,16 @@ test('a lead that shares an implementation role chooses per piece unless short a
       assert.deepEqual([own.assignee, own.fallback], [lead, [worker]]);
       assert.match(own.reason, /For each piece/);
       assert.ok(own.reason.includes(workerName));
-      assert.match(own.reason, /do it yourself, or use a subagent/);
+      assert.match(own.reason, kind === 'release' ? /prepare it yourself \(publishing or deploying nothing\), or use a subagent/ : /do it yourself, or use a subagent/);
       for (const status of ['tight', 'exhausted'] as const) {
         const handoff = route(kind, usageOf({ [lead]: status, [worker]: 'ok' }), shared, [], lead);
         assert.deepEqual([handoff.assignee, handoff.fallback], [worker, [lead]]);
       }
       const tight = route(kind, usageOf({ [lead]: 'tight', [worker]: 'tight' }), shared, [], lead);
       assert.deepEqual([tight.assignee, tight.fallback], [lead, [worker]]);
+      // Out of usage, the lead hands the piece even to a worker that is short.
+      const out = route(kind, usageOf({ [lead]: 'exhausted', [worker]: 'tight' }), shared, [], lead);
+      assert.deepEqual([out.assignee, out.fallback], [worker, [lead]]);
     }
     assert.equal(route(kind, room, CODEX_ROLES).assignee, 'codex');
     const alone = route(kind, room, leadOnly);
@@ -510,6 +513,10 @@ test('a lead that shares an implementation role chooses per piece unless short a
     const disabled = route(kind, room, shared, ['codex']);
     assert.deepEqual([disabled.assignee, disabled.fallback], ['claude', []]);
     assert.equal(disabled.reason, `Codex cannot take ${kind} work now. ${alone.reason}`);
+    // By default Codex also cross-reviews, so a tight Codex is told to keep its usage for that.
+    const keep = route(kind, usageOf({ codex: 'tight', claude: 'ok' }), DEFAULT_ROLES);
+    assert.deepEqual([keep.assignee, keep.fallback], ['claude', ['codex']]);
+    assert.match(keep.reason, /Codex is tight: .*Keep what Codex has left for the cross-review\./);
     const exhausted = route(kind, usageOf({ codex: 'exhausted' }), shared);
     assert.deepEqual([exhausted.assignee, exhausted.fallback], ['claude', []]);
   }

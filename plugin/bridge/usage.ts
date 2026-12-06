@@ -466,7 +466,13 @@ export function route(kind: RouteKind, usage: Usage, roles: Config['roles'], dis
       return { ...plain(you, share, spare), holders: listed };
     }
     if (spare.length) {
-      const reason = `For each piece, choose whether to hand it to ${spare.map(label).join(' or ')}, do it yourself, or use a subagent.`;
+      // A lead out of usage hands the piece over even to a worker that is short itself.
+      if (status(you) === 'exhausted') return { ...plain(spare[0], withResets(`${why(you)} Hand this piece to ${label(spare[0])}.`, [you, spare[0]]), [you]), holders: listed };
+      const own = kind === 'release' ? 'prepare it yourself (publishing or deploying nothing)' : 'do it yourself';
+      // A short worker that also cross-reviews should keep what it has left for that review.
+      const tight = spare.filter(short);
+      const notes = tight.map((agent) => `${why(agent)}${roles.review.agents.includes(agent) ? ` Keep what ${label(agent)} has left for the cross-review.` : ''}`);
+      const reason = withResets([`For each piece, choose whether to hand it to ${spare.map(label).join(' or ')}, ${own}, or use a subagent.`, ...notes].join(' '), tight);
       return { ...plain(you, reason, spare), holders: listed };
     }
   }

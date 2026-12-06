@@ -43,7 +43,9 @@ G2 (`--json` output) and G3 (activity signal and threshold hook) remain open in 
 
 `route` assigns work only to a role's configured holders or the lead. It treats a `tight` window as `ok` when its reset is within 15 minutes or 10% of the window's duration, whichever is longer (15 minutes if no duration is recorded). All applicable `tight` windows must meet their own threshold for the holder to count as `ok`, and the reason includes the reset time.
 
-Among usable holders, routing prefers Antigravity for `polish` and Codex for other roles, placing Claude last among workers and the lead after the workers. Even when a role lists the lead's own agent, routing considers it only when no worker can take the work (because none is listed, enabled, or able to run the app). A `tight` or `exhausted` worker's row in the table below still applies. A holder with room takes precedence over a `tight` or `exhausted` one. Within the same usable status (`ok` or `tight`), a holder drops behind its peers if its longest applicable window has less than half the quota expected under even spending—for example, with 80% of the window's time left, the tie-breaker applies below 40% quota remaining. It never changes the holder's status, and an `unknown` or `stale` reading keeps its place in the preference order.
+Among usable workers, routing prefers Antigravity for `polish` and Codex for other roles, placing Claude last among workers. Cross-checks and wording go to a worker first. For worker selection in the table below, a holder with room takes precedence over a `tight` or `exhausted` one. Within the same usable status (`ok` or `tight`), a holder drops behind its peers if its longest applicable window has less than half the quota expected under even spending—for example, with 80% of the window's time left, the tie-breaker applies below 40% quota remaining. It never changes the holder's status, and an `unknown` or `stale` reading keeps its place in the preference order.
+
+When the lead holds `delegate`, `refactor`, or `release` with enabled, able workers, `route` assigns the lead and lists the workers whose usage is anything other than `exhausted` as alternatives. The lead chooses per piece whether to hand it to a listed worker, do it in the session, or use a subagent. If the lead is `tight` or `exhausted` and a worker has room, `route` assigns that worker. If no worker can take the work, the lead does it itself. A job call that omits `agent` still picks a worker when one is available.
 
 When the lead's own agent holds `fix` (the default, where both Codex and Claude hold it), routing keeps fixing with the lead to triage and decide whether to fix the findings itself or share them with a worker—considering sharing first when there is a lot to fix—and hands the fix to a worker with room only when the lead is short (if none has room, the lead fixes it itself); when only workers hold `fix`, the table below applies.
 
@@ -51,8 +53,9 @@ A `review`, `verify`, or `debate` goes to an available configured holder, includ
 
 | Kind | Holder `tight` | Holder `exhausted` |
 | --- | --- | --- |
-| `delegate`, `refactor`, `fix` | Lead takes the work unless the lead is also short | Lead takes the work (`fix`: lead fixes findings itself) |
+| `delegate`, `refactor` | A lead holding the role chooses per piece. Otherwise, the lead takes the work unless it is also short | Lead takes the work |
 | `release` | As `delegate` | Lead prepares the release itself and publishes/deploys nothing |
+| `fix` | Lead takes the work unless the lead is also short | Lead fixes findings itself |
 | `review` | Still the holder, one round | Lead repeats its self-review; `degraded` |
 | `verify` | Still the holder, one round | Lead runs the app in its own self-review; `degraded` |
 | `debate` | Still the holder, one or two rounds | Lead decides alone and notes debate was skipped; `degraded` |

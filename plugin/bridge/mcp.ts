@@ -99,7 +99,7 @@ const roleLines = () => ROLE_INFO.map((info) => `- ${info.label} (\`${info.role}
  * result or skill says at the moment it is needed; test/mcp.test.ts holds it under that length. Built on
  * `initialize`, once the host is known.
  */
-const instructions = () => `You lead Crew's workers. Plan, build the core yourself, review, and decide what merges.
+const instructions = () => `You lead Crew's workers. Plan, brief, review, and decide what merges; build yourself only what a brief cannot carry.
 
 Roles are the user's, as set at session start:
 ${roleLines()}
@@ -163,7 +163,7 @@ const buildTools = () => [
   {
     name: 'delegate',
     title: 'Delegate work',
-    description: `Hand a separable piece of work to the agent holding its role: implementation (${holder('delegate')}), refactoring (${holder('refactor')}), release preparation (${holder('release')}), or fixing review findings (${holder('fix')}). It works in its own git worktree and reports back; its changes land on a crew-<job id> branch for you to review and merge.`,
+    description: `Hand work to the agent holding its role, a whole change or one piece of it: implementation (${holder('delegate')}), refactoring (${holder('refactor')}), release preparation (${holder('release')}), or fixing review findings (${holder('fix')}). It works in its own git worktree and reports back; its changes land on a crew-<job id> branch for you to review and merge.`,
     inputSchema: {
       type: 'object',
       properties: {

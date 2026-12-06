@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run a task through the full Crew pipeline — you lead and self-review, a supporting engineer implements separable pieces, a cross-reviewer reviews, and an editor polishes wording (by default Codex under a Claude Code lead or Claude under a Codex lead builds and reviews, and Antigravity polishes). Use when the user asks to do something "with the crew", or invokes /crew:run.
+description: Run a task through the full Crew pipeline — you lead, brief, and self-review, an engineer implements, a cross-reviewer reviews, and an editor polishes wording (by default Codex under a Claude Code lead or Claude under a Codex lead builds and reviews, and Antigravity polishes). Use when the user asks to do something "with the crew", or invokes /crew:run.
 argument-hint: <task>
 ---
 
@@ -24,16 +24,16 @@ You are the lead. Take the task through the steps below, using the `crew` MCP to
 
 **Presets.** If the user names a preset for this command (economy, balanced, or best), pass it as `preset` when you start the mission; never choose one yourself. Follow the latest preset and subagent model policy returned by `mission` or `route`.
 
-Skip a step only when it has nothing to act on, such as no separable piece to delegate or no user-facing text to polish, and say that you skipped it.
+Skip a step only when it has nothing to act on, such as no user-facing text to polish, and say that you skipped it.
 
 ## 1. Plan (you)
 
 Read the relevant code first, decide the change, and split it:
 
-- **Yours**: the core of the change and anything needing this conversation's context. The user finds Claude's UI results better: a Claude lead keeps most UI work, and a Codex lead gives it to a Claude worker where Claude holds the role.
-- **The engineer's**: pieces that can be specified completely in writing without touching files you will edit, such as a self-contained module, tests for an agreed interface, or a migration.
+- **The engineer's** (the default): the implementation. When a piece needs this conversation's context, write that context into the brief instead of keeping the piece. A change that does not split cleanly goes whole to one job.
+- **Yours** (the exceptions): edits so small that the brief would be as long as the diff, and parts you settle back and forth with the user. The user finds Claude's UI results better: a Claude lead keeps most UI work, and a Codex lead gives it to a Claude worker where Claude holds the role.
 
-If nothing separates cleanly, do it all yourself; do not invent work to delegate. Run pieces that wait for nothing and touch different files in parallel.
+Do not invent work to delegate, and do not split a change only to keep part of it. Run pieces that wait for nothing and touch different files in parallel.
 
 For several independent pieces (separate apps, folders, or problems), keep this conversation for planning, checking, and reporting, and give each of your own pieces to its own subagent instead of building them one after another here, because every later call rereads everything earlier in the conversation.
 

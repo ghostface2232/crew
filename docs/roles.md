@@ -21,7 +21,7 @@ A role is a kind of work the user assigns to one or more holders (`ROLE_INFO` in
 
 ## Role assignments
 
-Each tool maps to one or more roles, and `roles` in `~/.crew/config.json` names which agents hold each role. Without `roles`, defaults apply (implementation/review/refactor/release/debate/verify/fixing to Codex and Claude, wording to Antigravity). Both are listed so either lead hands building and reviewing to the other agent first, keeping the lead only as a fallback; for fixing, the lead decides whether to fix the findings itself or share them.
+Each tool maps to one or more roles, and `roles` in `~/.crew/config.json` names which agents hold each role. Without `roles`, defaults apply (implementation/review/refactor/release/debate/verify/fixing to Codex and Claude, wording to Antigravity). Either lead chooses per piece whether to do implementation itself, use a subagent, or share it with the other agent. The other agent handles the cross-review, and the lead decides whether to fix the findings itself or share them. See [routing](usage-and-presets.md#routing) for how usage affects these choices.
 
 ```json
 {
@@ -155,6 +155,7 @@ Shared instructions were verified with markers across Codex, Antigravity, and he
 ## History
 
 - 2026-11-26: Default holders for `delegate` and `review` (and the roles that follow them: `refactor`, `release`, `debate`, `verify`) changed from Codex alone to both Codex and Claude, and `fix` changed from Claude alone to both, while `polish` stayed with Antigravity. Because Codex can now lead too, a Codex-only default left a Codex lead doing building and reviewing itself, and a Claude-only default for `fix` sent a Codex lead's fixes to a Claude worker while meaning "the lead fixes"; naming both lets either lead hand building and reviewing to the other agent first, while for `fix` the lead decides whether to fix the findings itself or share them (considering sharing first when there is a lot, and handing the fix over when short if the other agent has room).
+- 2026-12-07: A lead that shares `delegate`, `refactor`, or `release` now chooses who does each piece, so both configured holders are options. Routing assigns a worker with room when the lead is short. Cross-reviews still go to the other agent.
 - 2026-11-25: Correctness ratings of routine work were capped like routine lines, after gemini-4-hydrogen's eleven fives on wording jobs lifted its score above its build score.
 - 2026-11-25: Builders start at the reference 7.0 rather than at the other models' pooled rate, at the user's request: under the pooled start a model that had done one clean documentation job began at about 8.4, the average of the others, without having shown anything.
 - 2026-11-25: Correctness anchors moved from 5 = "found nothing" and 3 = "real bugs in edge cases" to the scale above, and the lead was given the same anchors, which it previously lacked. Under the old scale, nearly every cross-review rated 3 while the unanchored lead rated its workers 4 to 5. Ratings given before this date keep their old meaning; rater centering absorbs part of the shift.

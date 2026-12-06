@@ -332,7 +332,7 @@ test('only remaining quota and time in the longest applicable window break holde
 
 test('with room everywhere, and with stale or unknown readings, the roles are followed', () => {
   for (const usage of [usageOf({}), usageOf({ codex: 'stale', antigravity: 'unknown', claude: 'stale' })]) {
-    assert.equal(route('delegate', usage, DEFAULT_ROLES).assignee, 'codex');
+    assert.equal(route('delegate', usage, DEFAULT_ROLES).assignee, 'claude');
     assert.equal(route('review', usage, DEFAULT_ROLES).assignee, 'codex');
     assert.equal(route('polish', usage, DEFAULT_ROLES).assignee, 'antigravity');
     assert.equal(route('lead', usage, DEFAULT_ROLES).assignee, 'claude');
@@ -346,7 +346,7 @@ test('with room everywhere, and with stale or unknown readings, the roles are fo
 
 test('a tight engineer keeps its usage for the review, and an exhausted one loses the cross-review', () => {
   const tight = usageOf({ codex: 'tight' });
-  const implement = route('delegate', tight, DEFAULT_ROLES);
+  const implement = route('delegate', tight, CODEX_ROLES);
   assert.equal(implement.assignee, 'claude');
   assert.match(implement.reason, /keep what Codex has left for the cross-review/);
   assert.deepEqual(implement.fallback, ['codex']);
@@ -475,10 +475,6 @@ test('a Codex lead does the roles Codex holds itself, and a role Claude holds go
   // A role Codex holds is the Codex lead's own work, as a role Claude holds is a Claude lead's.
   const build = route('delegate', usageOf({ codex: 'tight' }), CODEX_ROLES, [], 'codex');
   assert.deepEqual([build.assignee, build.reason], ['codex', 'Codex holds the role: do the work yourself, or in a subagent.']);
-  // Held by both, the role goes to the other agent's worker first, as it does under a Claude lead.
-  const shared = { ...CODEX_ROLES, delegate: { agents: ['codex' as const, 'claude' as const] } };
-  assert.equal(route('delegate', usageOf({ codex: 'ok', claude: 'ok' }), shared, [], 'codex').assignee, 'claude');
-  assert.equal(route('delegate', usageOf({ codex: 'tight', claude: 'ok' }), shared).assignee, 'claude');
   // Fixing held by Claude alone goes to a Claude worker under a Codex lead.
   const claudeFix = { ...CODEX_ROLES, fix: { agents: ['claude' as const] } };
   const fix = route('fix', usageOf({}), claudeFix, [], 'codex');
@@ -488,6 +484,35 @@ test('a Codex lead does the roles Codex holds itself, and a role Claude holds go
   const tight = route('fix', usageOf({ claude: 'tight', codex: 'ok' }), claudeFix, [], 'codex');
   assert.deepEqual([tight.assignee, tight.fallback], ['codex', ['claude']]);
   assert.match(tight.reason, /^Claude is tight: .*Take this work yourself or in subagents/);
+});
+
+test('a lead that shares an implementation role chooses per piece unless short and a worker has room', () => {
+  const shared = resolveConfig({ roles: { delegate: { agents: ['codex', 'claude'] } } }).roles;
+  const leadOnly = resolveConfig({ roles: { delegate: { agents: ['claude'] } } }).roles;
+  const room = usageOf({ codex: 'ok', claude: 'ok' });
+  for (const kind of ['delegate', 'refactor', 'release'] as const) {
+    for (const [lead, worker, workerName] of [['claude', 'codex', 'Codex'], ['codex', 'claude', 'Claude']] as const) {
+      const own = route(kind, room, shared, [], lead);
+      assert.deepEqual([own.assignee, own.fallback], [lead, [worker]]);
+      assert.match(own.reason, /For each piece/);
+      assert.ok(own.reason.includes(workerName));
+      assert.match(own.reason, /do it yourself, or use a subagent/);
+      for (const status of ['tight', 'exhausted'] as const) {
+        const handoff = route(kind, usageOf({ [lead]: status, [worker]: 'ok' }), shared, [], lead);
+        assert.deepEqual([handoff.assignee, handoff.fallback], [worker, [lead]]);
+      }
+      const tight = route(kind, usageOf({ [lead]: 'tight', [worker]: 'tight' }), shared, [], lead);
+      assert.deepEqual([tight.assignee, tight.fallback], [lead, [worker]]);
+    }
+    assert.equal(route(kind, room, CODEX_ROLES).assignee, 'codex');
+    const alone = route(kind, room, leadOnly);
+    assert.deepEqual([alone.assignee, alone.fallback], ['claude', []]);
+    const disabled = route(kind, room, shared, ['codex']);
+    assert.deepEqual([disabled.assignee, disabled.fallback], ['claude', []]);
+    assert.equal(disabled.reason, `Codex cannot take ${kind} work now. ${alone.reason}`);
+    const exhausted = route(kind, usageOf({ codex: 'exhausted' }), shared);
+    assert.deepEqual([exhausted.assignee, exhausted.fallback], ['claude', []]);
+  }
 });
 
 test('the history database is opened read-only and read per window', async () => {
@@ -631,7 +656,7 @@ test('with no holder named, wording goes to Antigravity and other work to Codex,
   assert.deepEqual(route('polish', usageOf({}), roles).holders?.map((h) => h.agent), ['antigravity', 'codex', 'claude']);
 });
 
-test('by default Codex and Claude both build, review and fix; either lead hands building and reviewing to the other first and decides how to fix', () => {
+test('by default Codex and Claude both build, review and fix; either lead decides how to build and fix and hands the review to the other', () => {
   assert.deepEqual([DEFAULT_ROLES.delegate.agents, DEFAULT_ROLES.review.agents, DEFAULT_ROLES.fix.agents, DEFAULT_ROLES.polish.agents],
     [['codex', 'claude'], ['codex', 'claude'], ['codex', 'claude'], ['antigravity']]);
   // Fixing follows the lead's triage: the lead decides whether to share it, and shares it when its own usage is short.
@@ -644,12 +669,11 @@ test('by default Codex and Claude both build, review and fix; either lead hands 
   assert.equal(route('fix', usageOf({ claude: 'tight', codex: 'ok' }), DEFAULT_ROLES).assignee, 'codex');
   assert.equal(route('fix', usageOf({ codex: 'exhausted' }), DEFAULT_ROLES).reason, 'Fix the findings yourself.');
   const room = usageOf({});
-  // A Claude lead hands building and reviewing to Codex, and takes them over only when Codex is short.
-  assert.equal(route('delegate', room, DEFAULT_ROLES).assignee, 'codex');
+  assert.equal(route('delegate', room, DEFAULT_ROLES).assignee, 'claude');
   assert.equal(route('review', room, DEFAULT_ROLES).assignee, 'codex');
   const out = route('delegate', usageOf({ codex: 'exhausted' }), DEFAULT_ROLES);
   assert.deepEqual([out.assignee, out.degraded], ['claude', false]);
-  // The lead is a fallback, not a peer: a short Codex keeps each role's own policy.
+  // A short Codex keeps each cross-check's own policy.
   const tight = usageOf({ codex: 'tight' });
   assert.match(route('review', tight, DEFAULT_ROLES).reason, /The cross-review still goes to it; keep it to one round/);
   assert.equal(route('verify', tight, DEFAULT_ROLES).assignee, 'codex');
@@ -660,8 +684,7 @@ test('by default Codex and Claude both build, review and fix; either lead hands 
   // Under a Codex lead the same holds for its Claude worker.
   const claudeOut = route('review', usageOf({ claude: 'exhausted' }), DEFAULT_ROLES, [], 'codex');
   assert.deepEqual([claudeOut.assignee, claudeOut.degraded], ['codex', true]);
-  // A Codex lead hands them to a Claude worker.
-  assert.equal(route('delegate', room, DEFAULT_ROLES, [], 'codex').assignee, 'claude');
+  assert.equal(route('delegate', room, DEFAULT_ROLES, [], 'codex').assignee, 'codex');
   assert.equal(route('review', room, DEFAULT_ROLES, [], 'codex').assignee, 'claude');
   // And a Codex lead out of usage is told Claude can carry the work on.
   assert.match(route('lead', usageOf({ codex: 'exhausted' }), DEFAULT_ROLES, [], 'codex').reason, /Finish the step you are on/);

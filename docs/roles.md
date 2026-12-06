@@ -21,7 +21,7 @@ A role is a kind of work the user assigns to one or more holders (`ROLE_INFO` in
 
 ## Role assignments
 
-Each tool maps to one or more roles, and `roles` in `~/.crew/config.json` names which agents hold each role. Without `roles`, defaults apply (implementation/review/refactor/release/debate/verify/fixing to Codex and Claude, wording to Antigravity). Either lead chooses per piece whether to do implementation itself, use a subagent, or share it with the other agent. The other agent handles the cross-review, and the lead decides whether to fix the findings itself or share them. See [routing](usage-and-presets.md#routing) for how usage affects these choices.
+Each tool maps to one or more roles, and `roles` in `~/.crew/config.json` names which agents hold each role. Without `roles`, defaults apply (implementation/review/refactor/release/debate/verify/fixing to Codex and Claude, wording to Antigravity). Under those defaults, either lead chooses per piece for implementation (`delegate`, `refactor`, `release`) whether to do it itself, use a subagent, or hand it to the other agent. Cross-reviews go to the other agent first, and the lead decides whether to fix findings itself or share them. See [routing](usage-and-presets.md#routing) for how usage affects these choices.
 
 ```json
 {
@@ -154,7 +154,7 @@ Shared instructions were verified with markers across Codex, Antigravity, and he
 
 ## History
 
-- 2026-12-07: A lead that shares `delegate`, `refactor`, or `release` now chooses who does each piece, so both configured holders are options. Routing assigns a worker with room when the lead is short. Cross-reviews still go to the other agent.
+- 2026-12-07: When the lead holds `delegate`, `refactor`, or `release` together with a worker, it now chooses per piece whether to hand it to the worker, do it itself, or use a subagent (previously the worker always went first and the lead was only a fallback). Routing hands the piece to a worker with room when the lead is tight or exhausted, and an exhausted lead hands it even to a tight worker. Cross-reviews still go to the other agent first.
 - 2026-11-26: Default holders for `delegate` and `review` (and the roles that follow them: `refactor`, `release`, `debate`, `verify`) changed from Codex alone to both Codex and Claude, and `fix` changed from Claude alone to both, while `polish` stayed with Antigravity. Because Codex can now lead too, a Codex-only default left a Codex lead doing building and reviewing itself, and a Claude-only default for `fix` sent a Codex lead's fixes to a Claude worker while meaning "the lead fixes"; naming both lets either lead hand building and reviewing to the other agent first, while for `fix` the lead decides whether to fix the findings itself or share them (considering sharing first when there is a lot, and handing the fix over when short if the other agent has room).
 - 2026-11-25: Correctness ratings of routine work were capped like routine lines, after gemini-4-hydrogen's eleven fives on wording jobs lifted its score above its build score.
 - 2026-11-25: Builders start at the reference 7.0 rather than at the other models' pooled rate, at the user's request: under the pooled start a model that had done one clean documentation job began at about 8.4, the average of the others, without having shown anything.

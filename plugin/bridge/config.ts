@@ -311,8 +311,9 @@ export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
 export const isPresetName = (value: unknown): value is PresetName => PRESET_NAMES.includes(value as PresetName);
 
 /**
- * Holders of the roles that have no parent, when the user names none. Building, reviewing and fixing name both Codex
- * and Claude. Either lead can share building and fixing with the other agent, who handles the cross-review.
+ * Default holders for root roles when the user names none. Building, reviewing, and fixing list both Codex and
+ * Claude: either lead chooses per piece for building and whether to share fixes, while cross-reviews go to the
+ * other agent first.
  */
 const BASE_HOLDERS: Partial<Record<Role, Holder[]>> = { delegate: ['codex', LEAD], review: ['codex', LEAD], fix: ['codex', LEAD], polish: ['antigravity'] };
 const sortHolders = (agents: Holder[]) => HOLDERS.filter((holder) => agents.includes(holder));

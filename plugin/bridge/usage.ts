@@ -448,7 +448,7 @@ export function route(kind: RouteKind, usage: Usage, roles: Config['roles'], dis
   const holders = [...workersFor(kind, roles[kind], [], you), ...roles[kind].agents.filter((agent) => agent === you || (agent !== LEAD && roleInfo(kind).unable?.includes(agent)))];
   const listed = holders.map((agent) => ({ agent, status: status(agent) }));
   // A holder that cannot do this kind of work is never suggested: a disabled agent, or one that cannot run the app for verify.
-  // Keep the lead out of worker selection so cross-checks stay independent.
+  // Exclude the lead from worker selection so cross-checks stay independent.
   const usable: Agent[] = workersFor(kind, roles[kind], disabled, you);
   if (!usable.length && roles[kind].agents.includes(you)) usable.push(you);
   const able = (agent: Agent) => usable.includes(agent);
@@ -466,10 +466,10 @@ export function route(kind: RouteKind, usage: Usage, roles: Config['roles'], dis
       return { ...plain(you, share, spare), holders: listed };
     }
     if (spare.length) {
-      // A lead out of usage hands the piece over even to a worker that is short itself.
+      // An exhausted lead hands the piece over even to a tight worker.
       if (status(you) === 'exhausted') return { ...plain(spare[0], withResets(`${why(you)} Hand this piece to ${label(spare[0])}.`, [you, spare[0]]), [you]), holders: listed };
       const own = kind === 'release' ? 'prepare it yourself (publishing or deploying nothing)' : 'do it yourself';
-      // A short worker that also cross-reviews should keep what it has left for that review.
+      // Note tight workers, and advise keeping a cross-reviewer's remaining usage for review.
       const tight = spare.filter(short);
       const notes = tight.map((agent) => `${why(agent)}${roles.review.agents.includes(agent) ? ` Keep what ${label(agent)} has left for the cross-review.` : ''}`);
       const reason = withResets([`For each piece, choose whether to hand it to ${spare.map(label).join(' or ')}, ${own}, or use a subagent.`, ...notes].join(' '), tight);

@@ -16,7 +16,7 @@ IDs R1 to R16 keep the meanings other documents refer to.
 | --- | --- | --- |
 | R1 | Agents may be connected by any background mechanism, but the user-facing surface stays clean and uncluttered | Required |
 | R2 | Claude Desktop as the lead's app is the primary mode. Crew's own screen grows out of the status board alongside it | Required |
-| R3 | Each role has a default agent: the session the user starts in leads and self-reviews, whether Claude Code or Codex; both Codex and Claude hold building and review by default, so the agent other than the lead (Codex under a Claude Code lead, Claude under a Codex lead) cross-reviews ahead of the lead, and the lead chooses per piece whether it or the other agent implements; Antigravity checks UX copy and tidies comments and docs. The user can reassign any role, including Antigravity's | Required |
+| R3 | Each role has a default agent: the session the user starts in leads and self-reviews, whether Claude Code or Codex; both Codex and Claude hold building and review by default, so the agent other than the lead (Codex under a Claude Code lead, Claude under a Codex lead) cross-reviews first, ahead of the lead, while for implementation the lead chooses per piece whether it or the other agent builds; Antigravity checks UX copy and tidies comments and docs. The user can reassign any role, including Antigravity's | Required |
 | R4 | In Claude Desktop lead mode, the services' own features stay usable: subagents, inter-session messaging, Remote Control, computer use, built-in and headless browsers, Chrome, side chat, MCP, compaction | Required |
 | R5 | Each agent's activity is visible in near real time, including stalls, exhausted usage limits, and error stops | Required |
 | R6 | Sessions started through Crew also appear in each service's desktop app where the service allows it | Nice to have |
@@ -32,7 +32,7 @@ IDs R1 to R16 keep the meanings other documents refer to.
 | R16 | The Mac app uses SwiftUI and AppKit with Swift 6, supports macOS 26+, and preserves the TypeScript daemon and existing workflows. Its modern native design uses Liquid Glass, SF Symbols, and supplied service marks | Required |
 
 Current implementation notes:
-- **Roles (R3)**: `plugin/bridge/config.ts` expands the three initial roles into eight (`delegate`, `refactor`, `release`, `debate`, `review`, `verify`, `fix`, `polish`); `fix`, like `delegate` and `review`, defaults to Codex and Claude, and child roles inherit from `delegate` or `review`.
+- **Roles (R3)**: `plugin/bridge/config.ts` expands the three initial roles into eight (`delegate`, `refactor`, `release`, `debate`, `review`, `verify`, `fix`, `polish`); `fix`, like `delegate` and `review`, defaults to both Codex and Claude, and child roles inherit from `delegate` or `review`.
 - **Usage handoff (R8)**: `plugin/bridge/usage.ts` reads AgentGauge snapshots and routes work, but automatic pre-exhaustion handoff is not built (`route` with `lead` advises shifting implementation when `tight` and stopping to tell the user when `exhausted`).
 - **Model and effort (R11)**: `config.ts` supports service-level `model` and `effort` for Codex, and service-level `model` for Antigravity (Antigravity `effort` is set per role or preset and mapped to `thought_level`).
 - **Cursor and standalone mode (R12, R13)**: Cursor is not yet implemented (`config.ts`). Single worker jobs can be dispatched from the board and desktop apps (`POST /api/jobs`), while starting missions with another lead or executing merges from the UI remains open.

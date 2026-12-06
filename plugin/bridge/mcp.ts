@@ -103,7 +103,7 @@ const instructions = () => `You lead Crew's workers: plan, write briefs, review,
 
 Roles are the user's, as set at session start:
 ${roleLines()}
-\`refactor\`, \`release\`, and \`fix\` use \`delegate\`; \`verify\` is \`review\` with \`runs_app\`. Leave out \`agent\` to pick the default holder, a worker ahead of you. Picking yourself (\`${host}\`) starts no worker: do the work here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
+\`refactor\`, \`release\`, and \`fix\` use \`delegate\`; \`verify\` is \`review\` with \`runs_app\`. Leave out \`agent\` to start the first worker holding the role; when you hold it too, choose per piece. Picking yourself (\`${host}\`) starts no worker: do the work here or in a subagent${host === 'codex' ? '; a role held by Claude runs as a Claude worker' : ''}.
 
 Rules:
 - Only \`delegate\` and \`polish\` jobs start from HEAD in their own worktree; a static \`review\` or \`debate\` reads your tree as-is. Commit what a worktree job needs first; gitignored files reach it only if listed in .worktreeinclude. Nothing reaches your branch until you read the diff and merge; reject work beyond the task.

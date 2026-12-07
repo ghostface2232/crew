@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run a task through the full Crew pipeline — you lead, write briefs, and self-review, an engineer implements the work, a cross-reviewer reviews, and an editor polishes wording (by default you choose per piece who builds, the other agent (Codex under a Claude Code lead, Claude under a Codex lead) cross-reviews, and Antigravity polishes). Use when the user asks to do something "with the crew", or invokes /crew:run.
+description: Run a task through the full Crew pipeline — you lead, write briefs, and self-review, an engineer implements the work, a cross-reviewer reviews, and an editor polishes wording. By default you choose per piece who builds, the other agent (Codex under a Claude Code lead, Claude under a Codex lead) cross-reviews, and Antigravity polishes. Use when the user asks to do something "with the crew", or invokes /crew:run.
 argument-hint: <task>
 ---
 

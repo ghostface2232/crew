@@ -51,7 +51,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `rowGap` | 4 | Between rows in a list of one kind, such as a mission's jobs or the list cards (Recently finished, Other jobs, Lead sessions). The hairline between two rows runs through its middle |
 | `rowMarkGap` | 8 | Between a row's mark and its title, so the title starts where a mission's title does after its lead mark |
 | `rowBleed` | 8 | How far a selected or hovered row's fill extends past each side of the row, keeping its corners concentric with the card's |
-| `rowFillReach` | 3 | How far the selected row's fill extends above and below the row, covering the hairlines in the gaps around it |
+| `rowFillReach` | 3 | How far a selected or hovered row's fill extends above and below the row, covering the hairlines in the gaps around it |
 | `rowListTrim` | 5 | A list of rows ends this much short of its last row, applied with `rowListEnd()`. A filled last row then sits as far from the card's bottom edge (or from a block `Space.xl` below) as `rowBleed` leaves it from the card's sides |
 | `insetPadding` | 12 | Padding inside the gray inset (`inset()`) that holds a detail section's contents |
 | `iconColumn` | 20 | The column a row's icon or mark sits in, so titles line up |

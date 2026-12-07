@@ -113,6 +113,11 @@ enum WorkspaceStyle {
     /// A selected row's fill reaches this far past the row on each side, which leaves it `rowRadius` corners
     /// concentric with the card's.
     static let rowBleed = Space.m
+    /// A filled row reaches this far above and below the row, enough to cover the hairlines in the gaps around it.
+    static let rowFillReach = rowGap / 2 + 1
+    /// A list of rows ends this much short of its last row, so that row's fill sits as far from the card's bottom, or
+    /// the block below, as from the card's sides.
+    static let rowListTrim = rowBleed - rowFillReach
     /// The gray inset that holds a section's contents.
     static let insetPadding = Space.l
     /// The column a row's leading icon or mark sits in, so titles line up.

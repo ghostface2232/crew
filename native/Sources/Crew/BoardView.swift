@@ -251,15 +251,15 @@ struct BoardView: View {
                     MissionPanel(store: store, mission: mission, jobs: missionJobs(mission))
                 case .loose:
                     ContentPanel(title: history ? String(localized: "Jobs") : String(localized: "Other jobs"), symbol: "rectangle.stack") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(loose) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == loose.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(loose) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == loose.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }.rowListEnd()
                     }
                 case .finished:
                     ContentPanel(title: String(localized: "Recently finished"), symbol: "checkmark.circle") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(recentJobs) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == recentJobs.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(recentJobs) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: job.id == recentJobs.first?.id, store: store) { store.toggleJob(job.id) }.transition(.card) } }.rowListEnd()
                     }
                 case .sessions:
                     ContentPanel(title: String(localized: "Lead sessions"), symbol: "bubble.left.and.bubble.right") {
-                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(sessions) { session in SessionRow(session: session, selected: store.selectedSession == session.id, first: session.id == sessions.first?.id, store: store) { store.toggleSession(session.id) }.transition(.card) } }
+                        VStack(spacing: WorkspaceStyle.rowGap) { ForEach(sessions) { session in SessionRow(session: session, selected: store.selectedSession == session.id, first: session.id == sessions.first?.id, store: store) { store.toggleSession(session.id) }.transition(.card) } }.rowListEnd()
                     }
                 }
             }
@@ -330,10 +330,16 @@ struct AgentOverview: View {
                         StatusLabel(state: activity.mark, title: activity.title, spins: activity.mark == "working")
                     }
                     if let usage = store.usage, usage.source != "none" { AgentUsageView(store: store, agent: agent) }
-                }.padding(.horizontal, WorkspaceStyle.cardPadding).padding(.vertical, Space.l)
-                if agent != agents.last { Divider().padding(.leading, WorkspaceStyle.cardPadding + MarkSize.list + Space.ml) }
+                }.padding(.horizontal, WorkspaceStyle.cardPadding + WorkspaceStyle.rowTitleInset).padding(.vertical, Space.l)
+                if agent != agents.last {
+                    Divider().padding(.leading, WorkspaceStyle.cardPadding + WorkspaceStyle.rowTitleInset + MarkSize.list + Space.ml)
+                        .padding(.trailing, WorkspaceStyle.cardPadding + WorkspaceStyle.rowTitleInset)
+                }
             }
-        }.card(padding: 0)
+        }
+        // With the rows' own padding, `cardPadding` above the first row and below the last.
+        .padding(.vertical, WorkspaceStyle.cardPadding - Space.l)
+        .card(padding: 0)
     }
 }
 
@@ -411,7 +417,7 @@ private struct AgentCard: View {
                 // Set apart from the activity line above, which is about the work, not the account.
                 AgentUsageView(store: store, agent: agent).padding(.top, Space.m).frame(maxHeight: .infinity, alignment: .bottom)
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).card()
+        }.padding(.leading, WorkspaceStyle.rowTitleInset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).card()
     }
 }
 
@@ -482,11 +488,15 @@ struct MissionPanel: View {
                     }
                     // Left out when empty, so it adds no second gap above the outcome.
                     if !shown.isEmpty {
+                        let rows = { (index: Int) in (jobs: jobs.filter { mission.jobStep($0) == index }, lead: index == mission.step ? leadRow : nil) }
+                        let isOpen = { (index: Int) in
+                            let (mine, lead) = rows(index)
+                            return !foldsStages || store.isStageOpen(mission, index, jobs: mine, hasLead: lead != nil)
+                        }
                         VStack(spacing: WorkspaceStyle.rowGap) {
                             ForEach(shown, id: \.self) { index in
-                                let mine = jobs.filter { mission.jobStep($0) == index }
-                                let lead = index == mission.step ? leadRow : nil
-                                let open = !foldsStages || store.isStageOpen(mission, index, jobs: mine, hasLead: lead != nil)
+                                let (mine, lead) = rows(index)
+                                let open = isOpen(index)
                                 // The first stage sits as far under the track as the track sits under the title.
                                 // Room under the name for the fill a hovered or selected first row draws past its edge.
                                 stageLabel(index, count: mine.count, open: open)
@@ -500,6 +510,8 @@ struct MissionPanel: View {
                                 }
                             }
                         }
+                        // Only when rows end it; a folded last stage ends on its name.
+                        .rowListEnd(isOpen(shown.last!))
                     }
                     outcome
                 }
@@ -509,8 +521,8 @@ struct MissionPanel: View {
                     removal: .modifier(active: Reveal(shown: false), identity: Reveal(shown: true)).animation(Motion.leave)))
             }
             // Its menu holds Mark Done, so the card only says so.
-            if finished { Text("Looks finished").font(Typeface.caption).foregroundStyle(.secondary) }
-            ActionMessage(state: store.actions[mission.actionKey])
+            if finished { Text("Looks finished").font(Typeface.caption).foregroundStyle(.secondary).padding(.leading, WorkspaceStyle.rowTitleInset) }
+            ActionMessage(state: store.actions[mission.actionKey]).padding(.leading, WorkspaceStyle.rowTitleInset)
             if !pulls.isEmpty {
                 // Pull requests sit in a band across the card's foot, below a hairline that runs to the card's edges, whether
                 // the card is open or closed. The negative padding runs the hairline out over the card's side padding; the
@@ -870,7 +882,7 @@ struct ProjectSidebar: View {
                         }
                         .font(Typeface.bodyStrong)
                         .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
-                        .background(Palette.chip(Palette.accent), in: RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius))
+                        .background(Palette.chip(Palette.accent), in: RoundedRectangle(cornerRadius: RowMenu.radius, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(.tint)

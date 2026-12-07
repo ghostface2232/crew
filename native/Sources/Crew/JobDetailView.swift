@@ -391,7 +391,7 @@ private struct DetailHeader<Status: View>: View {
                 Text(subtitle).font(Typeface.callout).foregroundStyle(.secondary).lineLimit(2).help(subtitle)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, WorkspaceStyle.panelPadding).padding(.top, Space.xxl).padding(.bottom, Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, WorkspaceStyle.panelPadding).padding(.top, WorkspaceStyle.panelPadding).padding(.bottom, Space.l)
         // Scrolled details show through gradually: solid at the panel's top edge, then a veil of the panel color
         // over a blur that both thin out past the header, so the heading stays legible without a hard band.
         .background(alignment: .top) {
@@ -441,11 +441,13 @@ struct SessionDetailView: View {
     }
     @ViewBuilder private func contents(_ session: ClaudeSession) -> some View {
         if session.state == "waiting" {
-            VStack(alignment: .leading, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.xl) {
                 Text(session.waitingFor.map(withCode) ?? AttributedString(String(localized: "\(agentName(session.agent)) needs your input."))).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, WorkspaceStyle.rowTitleInset)
                 ClaudeAskView(session: session)
-                if OpenInAgentButton.availableURL(for: session) == nil { Text("Answer in \(agentName(session.agent)).").font(Typeface.callout).foregroundStyle(.secondary) }
+                if OpenInAgentButton.availableURL(for: session) == nil {
+                    Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)
+                }
             }
             // The session is answered in its own app, not from this panel.
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1177,7 +1179,7 @@ private struct EvidenceChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             ZStack {
-                RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius - Space.xs, style: .continuous).fill(WorkspaceStyle.rowFill)
+                RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius - Space.s, style: .continuous).fill(WorkspaceStyle.rowFill)
                 if let thumbnail {
                     Image(nsImage: thumbnail).resizable().scaledToFit()
                 } else {
@@ -1185,7 +1187,7 @@ private struct EvidenceChoice: View {
                 }
             }
             .aspectRatio(4 / 3, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius - Space.xs, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: WorkspaceStyle.rowRadius - Space.s, style: .continuous))
             Text(item.turnLabel(of: turns)).font(Typeface.caption).lineLimit(1)
             Text(item.file).font(Typeface.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }

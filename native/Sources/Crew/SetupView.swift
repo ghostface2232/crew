@@ -44,8 +44,9 @@ struct SetupCard: View {
                             }
                         }
                     }
+                    .padding(.leading, WorkspaceStyle.rowTitleInset)
                     if let message = error ?? setup.registration.flatMap({ $0.ok ? nil : $0.detail }) {
-                        ErrorLabel(message: message).font(Typeface.caption)
+                        ErrorLabel(message: message).font(Typeface.caption).padding(.leading, WorkspaceStyle.rowTitleInset)
                     }
                     // The card's actions end it at the trailing edge, as a section's do.
                     ActionRow {
@@ -150,6 +151,7 @@ private struct IssueCard: View {
                     Text(verbatim: (["#\(issue.number)"] + issue.labels.prefix(3).map { $0.prefix(1).uppercased() + $0.dropFirst() }).joined(separator: " · "))
                         .font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated()
                 }
+                .padding(.leading, WorkspaceStyle.rowTitleInset)
                 Spacer(minLength: WorkspaceStyle.rowSpacer)
                 Button { Task { await store.dismissIssue(issue.url, project: project) } } label: {
                     Image(systemName: "xmark").font(Symbol.control)
@@ -159,7 +161,7 @@ private struct IssueCard: View {
                 .accessibilityLabel(String(localized: "Dismiss #\(issue.number)"))
                 .help("Dismiss. This issue is not suggested again.")
             }
-            if let error = store.actions[key]?.error { ErrorLabel(message: error).font(Typeface.callout) }
+            if let error = store.actions[key]?.error { ErrorLabel(message: error).font(Typeface.callout).padding(.leading, WorkspaceStyle.rowTitleInset) }
             HStack(spacing: Space.m) {
                 if let url = URL(string: issue.url) {
                     Button { openURL(url) } label: { Label("Open Issue", systemImage: "arrow.up.right").frame(maxWidth: .infinity) }

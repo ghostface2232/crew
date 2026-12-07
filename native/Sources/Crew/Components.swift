@@ -528,7 +528,7 @@ struct ListRow: ViewModifier {
                         // The neutral tint alone is too faint to find under Increase Contrast.
                         if selected && contrast == .increased { shape.strokeBorder(Palette.contrastStroke) }
                     }
-                    .padding(.horizontal, -WorkspaceStyle.rowBleed).padding(.vertical, -(WorkspaceStyle.rowGap / 2 + 1))
+                    .padding(.horizontal, -WorkspaceStyle.rowBleed).padding(.vertical, -WorkspaceStyle.rowFillReach)
                 }
             }
             .overlay(alignment: .top) {
@@ -549,6 +549,9 @@ extension View {
     /// Goes on the whole row, around its button when it is one. `first` leaves out the hairline above the row that
     /// starts a list; `clickable` lets the pointer over the row show that it opens something.
     func listRow(selected: Bool = false, first: Bool, clickable: Bool = true) -> some View { modifier(ListRow(selected: selected, first: first, clickable: clickable)) }
+    /// Goes on a list of rows that ends a card or comes `Space.xl` before another block (`rowListTrim`), while `ends`
+    /// says rows end it.
+    func rowListEnd(_ ends: Bool = true) -> some View { padding(.bottom, ends ? -WorkspaceStyle.rowListTrim : 0) }
     /// A list row's contents: the insets, and the whole of that area as what a click lands on.
     func listRowContents() -> some View { padding(WorkspaceStyle.rowInsets).contentShape(Rectangle()) }
 }

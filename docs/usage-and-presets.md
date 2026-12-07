@@ -35,7 +35,7 @@ Codex's live `account/rateLimits/read` and `account/rateLimits/updated` readings
 
 Both AgentGauge files open read-only. Crew holds no credentials and makes no provider requests. Two cache formats are supported: macOS (version 1 in `~/Library/Application Support/AgentGauge`) and Windows (version 4 in `%APPDATA%\Gauge`). Windows PascalCase tool names and ID-less window names (`Claude`, `Weekly`) normalize to macOS spelling, and SQLite history queries ignore case (`COLLATE NOCASE`) so Codex readings match on both platforms. Signed-out tools are skipped. On unsupported platforms or unknown versions, agents report `unknown` and roles run as assigned.
 
-Stale and unknown readings never move work: `route` keeps the assigned holder and notes that usage is unknown.
+Stale and unknown readings never move work: `route` keeps the assigned holder and, when a worker keeps the work, notes that usage is unknown.
 
 G2 (`--json` output) and G3 (activity signal and threshold hook) remain open in AgentGauge. Until G3 lands, AgentGauge slows polling during unattended runs, so Claude usage can go `stale`. Codex has its live supplement, and Claude and Antigravity fall back to limit failures. See the [AgentGauge integration notes](../research/agentgauge-integration.md).
 

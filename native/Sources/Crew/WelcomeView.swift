@@ -178,7 +178,7 @@ private struct CommandArt: View {
                     }
                 }
                 .frame(width: Welcome.artCard)
-                .card(padding: Space.xl, fill: WorkspaceStyle.surface)
+                .card(fill: WorkspaceStyle.surface)
                 .shadow(color: Welcome.cardShadow, radius: Welcome.shadowRadius, y: Welcome.shadowOffset)
             }
         }
@@ -193,8 +193,8 @@ private struct NeedsArt: View {
                 AgentMark(agent: "claude", size: MarkSize.list)
                 Spacer()
             }
-            .frame(width: Welcome.artCard - 2 * Space.xl)
-            .card(padding: Space.xl, fill: WorkspaceStyle.surface)
+            .frame(width: Welcome.artCard - 2 * WorkspaceStyle.cardPadding)
+            .card(fill: WorkspaceStyle.surface)
             .scaleEffect(Welcome.behindScale, anchor: .top).opacity(Welcome.behindOpacity)
             VStack(alignment: .leading, spacing: Space.l) {
                 // As a Needs You card's head: the mark before the title and its meta line.
@@ -213,8 +213,8 @@ private struct NeedsArt: View {
                     Button("Approve") {}.glassPillButton()
                 }
             }
-            .frame(width: Welcome.artCard - 2 * Space.xl)
-            .card(padding: Space.xl, fill: WorkspaceStyle.surface)
+            .frame(width: Welcome.artCard - 2 * WorkspaceStyle.cardPadding)
+            .card(fill: WorkspaceStyle.surface)
             .shadow(color: Welcome.cardShadow, radius: Welcome.shadowRadius, y: Welcome.shadowOffset)
             // Positioned low enough that the waiting session's header shows above it.
             .padding(.top, Space.x6l)
@@ -246,7 +246,7 @@ private struct SetupArt: View {
             HStack { Spacer(); Button("Check Again") {}.pillButton() }
         }
         .frame(width: Welcome.artCard)
-        .card(padding: Space.xl, fill: WorkspaceStyle.surface)
+        .card(fill: WorkspaceStyle.surface)
         .shadow(color: Welcome.cardShadow, radius: Welcome.shadowRadius, y: Welcome.shadowOffset)
     }
 }

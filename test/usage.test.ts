@@ -522,6 +522,26 @@ test('a lead that shares an implementation role chooses per piece unless short a
   }
 });
 
+test('a lead handing off an implementation piece ranks workers by usage and keeps the others as alternatives', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const roles = resolveConfig({ roles: { delegate: { agents: ['codex', 'antigravity', 'claude'] } } }).roles;
+  for (const [lead, workers] of [['tight', 'ok'], ['exhausted', 'tight']] as const) {
+    const usage = usageOf({ claude: lead, codex: workers, antigravity: workers });
+    // Two hours of a five-hour window left: Codex, with 15% left, is below the even-spend line; Antigravity is not.
+    for (const p of usage.providers) p.windows[0].resetTime = NOW + 120 * MIN;
+    usage.providers.find((p) => p.agent === 'codex')!.windows[0].usedRatio = 0.85;
+    const handoff = route('delegate', usage, roles);
+    assert.deepEqual([handoff.assignee, handoff.fallback], ['antigravity', ['claude', 'codex']]);
+  }
+  // A worker whose tight window resets soon counts as having room, and the reason says when.
+  const usage = usageOf({ codex: 'tight' });
+  const window = usage.providers.find((p) => p.agent === 'codex')!.windows[0];
+  window.resetTime = NOW + 10 * MIN;
+  const own = route('delegate', usage, DEFAULT_ROLES);
+  assert.deepEqual([own.assignee, own.fallback], ['claude', ['codex']]);
+  assert.ok(own.reason.includes(iso(window.resetTime)));
+});
+
 test('the history database is opened read-only and read per window', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-usage-'));
   assert.equal(await openHistory(dir), null);

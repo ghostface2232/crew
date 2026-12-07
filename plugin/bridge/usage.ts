@@ -452,39 +452,37 @@ export function route(kind: RouteKind, usage: Usage, roles: Config['roles'], dis
   const usable: Agent[] = workersFor(kind, roles[kind], disabled, you);
   if (!usable.length && roles[kind].agents.includes(you)) usable.push(you);
   const able = (agent: Agent) => usable.includes(agent);
+  // Preserve the slots of holders with no reading, and compare only holders with the same usable status.
+  for (const tier of ['ok', 'tight'] as const) {
+    const slots = usable.flatMap((agent, i) => status(agent) === tier ? [i] : []);
+    const ranked = slots.map((i) => usable[i]).sort((a, b) => Number(readings.get(a)!.belowLine) - Number(readings.get(b)!.belowLine));
+    slots.forEach((slot, i) => { usable[slot] = ranked[i]; });
+  }
   if ((kind === 'delegate' || kind === 'refactor' || kind === 'release' || kind === 'fix') && roles[kind].agents.includes(you)) {
     const spare = usable.filter((agent) => agent !== you && status(agent) !== 'exhausted');
     const roomy = spare.find((agent) => !short(agent));
-    if (short(you) && roomy) {
-      const reason = kind === 'fix'
-        ? withResets(`${why(you)} Hand the fix to ${label(roomy)}.`, [you])
-        : withResets(`${why(you)} Hand this piece to ${label(roomy)}.`, [you, roomy]);
-      return { ...plain(roomy, reason, [you]), holders: listed };
-    }
+    // A handed-off piece keeps the lead and the other workers as alternatives.
+    const handTo = (agent: Agent, what: string) =>
+      ({ ...plain(agent, withResets(`${why(you)} Hand ${what} to ${label(agent)}.`, [you, agent]), [you, ...spare.filter((other) => other !== agent)]), holders: listed });
+    if (short(you) && roomy) return handTo(roomy, kind === 'fix' ? 'the fix' : 'this piece');
     if (kind === 'fix') {
       const share = spare.length ? `Decide whether to fix it yourself or share it with ${spare.map(label).join(' or ')}; when there is a lot to fix, consider sharing it first.` : 'Fix the findings yourself.';
-      return { ...plain(you, share, spare), holders: listed };
+      return { ...plain(you, withResets(share, [you, ...spare]), spare), holders: listed };
     }
     if (spare.length) {
       // An exhausted lead hands the piece over even to a tight worker.
-      if (status(you) === 'exhausted') return { ...plain(spare[0], withResets(`${why(you)} Hand this piece to ${label(spare[0])}.`, [you, spare[0]]), [you]), holders: listed };
+      if (status(you) === 'exhausted') return handTo(spare[0], 'this piece');
       const own = kind === 'release' ? 'prepare it yourself (publishing or deploying nothing)' : 'do it yourself';
       // Note tight workers, and advise keeping a cross-reviewer's remaining usage for review.
       const tight = spare.filter(short);
       const notes = tight.map((agent) => `${why(agent)}${roles.review.agents.includes(agent) ? ` Keep what ${label(agent)} has left for the cross-review.` : ''}`);
-      const reason = withResets([`For each piece, choose whether to hand it to ${spare.map(label).join(' or ')}, ${own}, or use a subagent.`, ...notes].join(' '), tight);
+      const reason = withResets([`For each piece, choose whether to hand it to ${spare.map(label).join(' or ')}, ${own}, or use a subagent.`, ...notes].join(' '), [you, ...spare]);
       return { ...plain(you, reason, spare), holders: listed };
     }
   }
   if (!usable.length) {
     const who = holders.map(name).join(' and ');
     return { kind, assignee: you, reason: `${who} cannot take ${kind} work now (disabled, or unable to run the app). Do it yourself, and say that the cross-check was skipped.`, fallback: [], degraded: true, deferUntil: null, holders: listed };
-  }
-  // Preserve the slots of holders with no reading, and compare only holders with the same usable status.
-  for (const tier of ['ok', 'tight'] as const) {
-    const slots = usable.flatMap((agent, i) => status(agent) === tier ? [i] : []);
-    const ranked = slots.map((i) => usable[i]).sort((a, b) => Number(readings.get(a)!.belowLine) - Number(readings.get(b)!.belowLine));
-    slots.forEach((slot, i) => { usable[slot] = ranked[i]; });
   }
   const crossCheck = kind === 'review' || kind === 'verify' || kind === 'debate';
   const holder = usable.find((agent) => !short(agent))

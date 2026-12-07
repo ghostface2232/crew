@@ -247,6 +247,9 @@ export function useFold(names: unknown): [Fold, boolean, (element: HTMLElement |
   }, []);
   useLayoutEffect(() => {
     if (!measuring || !bar) return;
+    // A fold still animating holds its controls at in-between widths (on Windows, web fonts finish loading inside one),
+    // so it ends here and the measure reads the controls' real widths.
+    for (const control of controls(bar)) for (const animation of control.getAnimations()) if (animation.id === 'fold') animation.cancel();
     const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
     const full = [...bar.children].reduce((sum, child) => sum + (child as HTMLElement).offsetWidth + gap, -gap) + DRAG_ROOM;
     // When folded, each button shrinks to a circle equal to its height.

@@ -7,8 +7,8 @@ struct ProjectIconsTests {
     @Test func theTableHasFiveGroupsOfDrawableIcons() {
         #expect(ProjectIcons.groups.map(\.id) == ["General", "Development", "Creative", "People & Communication", "Life & Places"])
         let keys = ProjectIcons.groups.flatMap(\.icons).map(\.key)
-        #expect(Set(keys).count == 150)
-        #expect(keys.count == 150)
+        #expect(Set(keys).count == 161)
+        #expect(keys.count == 161)
         #expect(keys.first == ProjectIcons.folder)
         for key in keys {
             #expect(NSImage(systemSymbolName: key, accessibilityDescription: nil) != nil, "No symbol named \(key)")

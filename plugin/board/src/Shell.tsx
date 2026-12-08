@@ -29,10 +29,12 @@ export interface NavItem {
  * to rest on nothing when the pointer leaves, as the reference menus behave. Items that name a group sit under its
  * heading, as the app's sidebar sections do; a list without groups is flat.
  */
-export const NavList = memo(function NavList({ label, items, current, onSelect, onHover, onMenu }: {
+export const NavList = memo(function NavList({ label, items, current, held, onSelect, onHover, onMenu }: {
   label: string;
   items: NavItem[];
   current: string;
+  /** The item whose menu or picker is open: the highlight rests on it, whatever the pointer does, until that closes. */
+  held?: string;
   onSelect: (id: string) => void;
   onHover?: (id: string, element: HTMLElement | null) => void;
   /** Asks for an item's context menu: at the pointer from a right-click, or beside the item from the keyboard. */
@@ -41,14 +43,15 @@ export const NavList = memo(function NavList({ label, items, current, onSelect, 
   const list = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [glide, setGlide] = useState<{ top: number; height: number; moving: boolean } | null>(null);
+  const target = held ?? hovered;
   useLayoutEffect(() => {
-    if (hovered === null) return setGlide(null);
-    const element = list.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(hovered)}"]`);
+    if (target === null) return setGlide(null);
+    const element = list.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(target)}"]`);
     if (!element) return;
     // The first item hovered fades in where it is; later ones are reached by sliding.
     setGlide((previous) => ({ top: element.offsetTop, height: element.offsetHeight, moving: previous !== null }));
     // Measured again whenever the items change: one that changes group moves the others without changing their number.
-  }, [hovered, items]);
+  }, [target, items]);
   // An item that changes group mounts again there; the one that had focus takes it back.
   const moved = useRef<string | null>(null);
   const keepFocus = useCallback((element: HTMLButtonElement | null) => {
@@ -82,6 +85,7 @@ export const NavList = memo(function NavList({ label, items, current, onSelect, 
       // The dot's state is said apart from the name, so the item is still found by its name.
       aria-description={item.dot === 'waiting' ? t('Needs you') : item.dot === 'working' ? t('Working') : undefined}
       aria-current={current === item.id || undefined}
+      data-held={held === item.id || undefined}
       onPointerEnter={(event) => {
         setHovered(item.id);
         onHover?.(item.id, event.currentTarget);
@@ -109,6 +113,7 @@ export const NavList = memo(function NavList({ label, items, current, onSelect, 
         className="nav-list"
         ref={list}
         data-hovering={hovered !== null || undefined}
+        data-holding={held !== undefined || undefined}
         onPointerLeave={() => {
           setHovered(null);
           onHover?.('', null);
@@ -351,11 +356,6 @@ export function ProjectPeek({ dir, name, top, state }: { dir: string; name: stri
 /** The grid's row length: a group wraps onto further rows of this many. */
 const ICON_COLUMNS = 10;
 
-function updateIconScrollEdges(list: HTMLDivElement) {
-  const { scrollTop, scrollHeight, clientHeight } = list;
-  list.toggleAttribute('data-scroll-top', scrollTop > 0);
-  list.toggleAttribute('data-scroll-bottom', scrollHeight - clientHeight - scrollTop > 0.5);
-}
 
 /**
  * A project's icon choices beside the sidebar, as the app's popover offers them. A pick is saved at once and the sidebar
@@ -411,9 +411,7 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
   // A new search starts at the top of what it found.
   const searchFor = (value: string) => {
     flushSync(() => setQuery(value));
-    const element = list.current!;
-    element.scrollTop = 0;
-    updateIconScrollEdges(element);
+    list.current!.scrollTop = 0;
   };
   useLayoutEffect(() => {
     const element = ref.current!;
@@ -425,7 +423,6 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
     const selected = element.querySelector<HTMLElement>('[tabindex="0"]');
     if (selected) list.current!.scrollTop = selected.offsetTop - (list.current!.clientHeight - selected.offsetHeight) / 2;
     selected?.focus({ preventScroll: true });
-    updateIconScrollEdges(list.current!);
   }, [anchor]);
   useEffect(() => {
     const away = (event: PointerEvent) => {
@@ -501,7 +498,6 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
         <div
           className="icon-picker-groups"
           ref={list}
-          onScroll={(event) => updateIconScrollEdges(event.currentTarget)}
           onKeyDown={move}
         >
           {groups.map((group, index) => (
@@ -539,7 +535,6 @@ export function ProjectIconPicker({ dir, name, stored, anchor, close }: {
             // The button is disabled once the folder shows, so focus moves to the folder rather than fall to the page.
             flushSync(() => setQuery(''));
             focusIcon(DEFAULT_PROJECT_ICON);
-            updateIconScrollEdges(list.current!);
           }}
         >
           {t('Reset to Folder')}

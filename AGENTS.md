@@ -34,7 +34,7 @@ Crew daemon (plugin/bridge/daemon.ts, http://127.0.0.1:47615)
 | `plugin/skills/`, `plugin/agents/`, `plugin/hooks/` | The `/crew:run`, `/crew:debate`, `/crew:review`, and `/crew:board` skills; the `self-reviewer` subagent; hook registrations | |
 | `native/` | macOS app (Swift 6) | `native/AGENTS.md` |
 | `desktop/` | Windows app (Electron) | `desktop/AGENTS.md` |
-| `scripts/` | Board, desktop, and plugin-bundle builds, packaging, and desktop smoke tests | |
+| `scripts/` | Board, desktop, and plugin-bundle builds, packaging, desktop smoke tests, and measurements | |
 | `test/` | Unit tests (`node --test`) and Playwright board regressions (`test/e2e/`) | |
 | `docs/` | How each part works and why, one topic per file | `docs/AGENTS.md` |
 | `research/` | Earlier plans and surveys, kept for their reasoning; not a description of current behavior | |
@@ -52,6 +52,7 @@ npm run test:native                  # macOS app tests (macOS only)
 npm run test:desktop                 # this platform's desktop app smoke test
 npm run desktop                      # build and open this platform's desktop app
 node scripts/demo-app.mjs            # open the macOS app on made-up projects, missions, and jobs, for screenshots
+node scripts/lead-cost.mjs --since <date> [--until <date>]  # Claude Code leads' own calls and edits per delegation, from local transcripts
 node plugin/bridge/cli.ts install    # register this checkout as the Crew plugin
 ```
 

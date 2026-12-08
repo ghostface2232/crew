@@ -237,7 +237,9 @@ export async function worktreeIncludeHint(root: string, project: string, home: s
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return null;
     throw err;
   }
-  return `Git ignores ${names.join(', ')}. You can list them in .worktreeinclude if this job needs them: on macOS (APFS) a listed directory is cloned copy-on-write, taking about half a second even for a large node_modules and using almost no disk until files change. Without it, both the worker's worktree and the base-commit comparison of a check run without those files.`;
+  // A lead that took the clone for macOS-only once linked node_modules in by hand on Windows, and a worker's
+  // `npm ci` emptied the original through the link: only links Crew makes carry the read-only rule.
+  return `Git ignores ${names.join(', ')}. You can list them in .worktreeinclude if this job needs them; it is read when a job's worktree is made, so this job has started without them. A listed directory is cloned copy-on-write where the disk supports it (on macOS (APFS) about half a second even for a large node_modules, using almost no disk until files change) and is otherwise shared at once through a link the worker can only read. Do not link them into a worktree yourself: such a link has no read-only rule, so a worker's npm ci can empty the original through it. Without them, both the worker's worktree and the base-commit comparison of a check run without those files.`;
 }
 
 /** A check can leave links, files and read-only attributes in this checkout even when it fails. */

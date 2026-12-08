@@ -465,13 +465,13 @@ export function route(kind: RouteKind, usage: Usage, roles: Config['roles'], dis
     const handTo = (agent: Agent, what: string) =>
       ({ ...plain(agent, withResets(`${why(you)} Hand ${what} to ${label(agent)}.`, [you, agent]), [you, ...spare.filter((other) => other !== agent)]), holders: listed });
     if (short(you) && roomy) return handTo(roomy, kind === 'fix' ? 'the fix' : 'this piece');
+    // An exhausted lead hands the piece over even to a tight worker.
+    if (status(you) === 'exhausted' && spare.length) return handTo(spare[0], kind === 'fix' ? 'the fix' : 'this piece');
     if (kind === 'fix') {
       const share = spare.length ? `Decide whether to fix it yourself or share it with ${spare.map(label).join(' or ')}; when there is a lot to fix, consider sharing it first.` : 'Fix the findings yourself.';
       return { ...plain(you, withResets(share, [you, ...spare]), spare), holders: listed };
     }
     if (spare.length) {
-      // An exhausted lead hands the piece over even to a tight worker.
-      if (status(you) === 'exhausted') return handTo(spare[0], 'this piece');
       const own = kind === 'release' ? 'prepare it yourself (publishing or deploying nothing)' : 'do it yourself';
       // Note tight workers, and advise keeping a cross-reviewer's remaining usage for review.
       const tight = spare.filter(short);
@@ -485,8 +485,9 @@ export function route(kind: RouteKind, usage: Usage, roles: Config['roles'], dis
     return { kind, assignee: you, reason: `${who} cannot take ${kind} work now (disabled, or unable to run the app). Do it yourself, and say that the cross-check was skipped.`, fallback: [], degraded: true, deferUntil: null, holders: listed };
   }
   const crossCheck = kind === 'review' || kind === 'verify' || kind === 'debate';
+  // A tight holder comes before an exhausted one, so a holder with usage left is judged by its own policy.
   const holder = usable.find((agent) => !short(agent))
-    ?? (crossCheck ? usable.find((agent) => status(agent) !== 'exhausted') : undefined)
+    ?? usable.find((agent) => status(agent) !== 'exhausted')
     ?? usable[0];
   const moved = holder === holders[0] ? '' : !able(holders[0]) ? `${label(holders[0])} cannot take ${kind} work now. `
     : readings.get(holders[0])?.belowLine && status(holders[0]) === status(holder)

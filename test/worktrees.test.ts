@@ -70,7 +70,7 @@ test('preflight names only existing ignored root paths and remembers the hint fo
   assert.equal(await worktreeIncludeHint(repo, repo, home), null);
   fs.unlinkSync(path.join(repo, '.worktreeinclude'));
   const hints = (await Promise.all([1, 2].map(() => worktreeIncludeHint(repo, repo, home)))).filter(Boolean);
-  assert.deepEqual(hints, ['Git ignores node_modules, .env. You can list them in .worktreeinclude if this job needs them: on macOS (APFS) a listed directory is cloned copy-on-write, taking about half a second even for a large node_modules and using almost no disk until files change. Without it, both the worker\'s worktree and the base-commit comparison of a check run without those files.']);
+  assert.deepEqual(hints, ['Git ignores node_modules, .env. You can list them in .worktreeinclude if this job needs them; it is read when a job\'s worktree is made, so this job has started without them. A listed directory is cloned copy-on-write where the disk supports it (on macOS (APFS) about half a second even for a large node_modules, using almost no disk until files change) and is otherwise shared at once through a link the worker can only read. Do not link them into a worktree yourself: such a link has no read-only rule, so a worker\'s npm ci can empty the original through it. Without them, both the worker\'s worktree and the base-commit comparison of a check run without those files.']);
   assert.equal(await worktreeIncludeHint(repo, path.join(repo, '.'), home), null);
   assert.deepEqual(await worktreeIncludeHint(repo, path.join(repo, 'another-project'), home), hints[0]);
 });

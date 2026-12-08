@@ -43,7 +43,7 @@ When a decision is hard or risky (uncertain failure modes, a risky migration, an
 
 ## 2. Implement (you and the engineer, in parallel)
 
-Workers start from `HEAD` in their own worktree, so commit what they need first and mention it in one line the first time. Outside a git repository, pass `isolation: "in_place"` with each piece's own folder instead of creating a repository just for worktrees, leave out `check` (it needs a worktree), and run that check yourself. Gitignored files such as `node_modules` and `.env` are copied in only if `.worktreeinclude` lists them; if a worker cannot run tests for lack of dependencies, tell the user to add them there.
+Workers start from `HEAD` in their own worktree, so commit what they need first and mention it in one line the first time. Outside a git repository, pass `isolation: "in_place"` with each piece's own folder instead of creating a repository just for worktrees, leave out `check` (it needs a worktree), and run that check yourself. Gitignored files such as `node_modules` and `.env` reach a worktree only if `.worktreeinclude` lists them (cloned, or shared read-only where cloning is not supported); if a worker cannot run tests for lack of dependencies, tell the user to add them there. Never link them into a worktree by hand: a worker can delete the original through a link Crew did not make.
 
 Call `delegate` for each piece with its `difficulty` and a brief written as below, then do your own part. When nothing is left for you to do, end your turn with a one-line status: Crew wakes you when a job finishes or needs you, whereas sitting in `wait` blocks the user from talking to you.
 

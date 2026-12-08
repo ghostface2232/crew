@@ -405,6 +405,14 @@ test('every role has its own policy when its holder runs out', () => {
   const out = route('fix', gone, given);
   assert.equal(out.assignee, 'claude');
   assert.match(out.reason, /Fix the findings yourself\.$/);
+  // An exhausted first holder gives way to a tight one, which is then judged by the build policy.
+  const two = { ...CODEX_ROLES, fix: { agents: ['codex' as const, 'antigravity' as const] } };
+  const shortLead = route('fix', usageOf({ claude: 'tight', codex: 'exhausted', antigravity: 'tight' }), two);
+  assert.deepEqual([shortLead.assignee, shortLead.fallback], ['antigravity', ['claude']]);
+  assert.match(shortLead.reason, /^Codex is exhausted: .*Claude is short too, so the assignment is followed\./);
+  const roomyLead = route('fix', usageOf({ codex: 'exhausted', antigravity: 'tight' }), two);
+  assert.deepEqual([roomyLead.assignee, roomyLead.fallback], ['claude', ['antigravity']]);
+  assert.match(roomyLead.reason, /Antigravity is tight: .*Take this work yourself or in subagents/);
   assert.doesNotMatch(route('refactor', usageOf({ codex: 'tight' }), CODEX_ROLES).reason, /Polish/);
 });
 
@@ -695,6 +703,10 @@ test('by default Codex and Claude both build, review and fix; either lead decide
   assert.match(codexLeadFix.reason, /share it with Claude/);
   assert.equal(route('fix', usageOf({ claude: 'tight', codex: 'ok' }), DEFAULT_ROLES).assignee, 'codex');
   assert.equal(route('fix', usageOf({ codex: 'exhausted' }), DEFAULT_ROLES).reason, 'Fix the findings yourself.');
+  // An exhausted lead hands the fix over even to a tight worker.
+  const handed = route('fix', usageOf({ claude: 'exhausted', codex: 'tight' }), DEFAULT_ROLES);
+  assert.deepEqual([handed.assignee, handed.fallback], ['codex', ['claude']]);
+  assert.match(handed.reason, /Hand the fix to Codex\./);
   const room = usageOf({});
   assert.equal(route('delegate', room, DEFAULT_ROLES).assignee, 'claude');
   assert.equal(route('review', room, DEFAULT_ROLES).assignee, 'codex');

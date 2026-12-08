@@ -839,7 +839,11 @@ html:has(.app), html:has(.app) body { height: 100%; overflow: hidden; }
 }
 .nav-item[aria-current="true"]::before { height: 14px; }
 /* The others dim while the pointer rests on one, as the reference menus do. */
-.nav-list[data-hovering] .nav-item:not(:hover):not([aria-current="true"]) { opacity: 0.55; }
+.nav-list[data-hovering]:not([data-holding]) .nav-item:not(:hover):not([aria-current="true"]) { opacity: 0.55; }
+/* While a project's menu or icon picker is open, its row keeps the highlight and the rest dim, so it is plain which
+   project is being changed; the app fills the row the same way while its menu is open. */
+.nav-list[data-holding] .nav-item:not([data-held]):not([aria-current="true"]) { opacity: 0.55; }
+.nav-item[data-held] { color: var(--label); }
 @media (hover: hover) { .nav-item:hover { color: var(--label); } }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--tone); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 18%, transparent); }
 .nav-count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; corner-shape: round; background: var(--orange); color: var(--on-orange); font-size: 10.5px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-bead); animation: swap 360ms var(--ease-out); }
@@ -903,7 +907,10 @@ dialog.icon-picker {
   position: fixed;
   inset: auto;
   z-index: 9;
-  display: grid;
+  /* A column whose list gives up height in a short window, so the sheet itself never scrolls: on Windows its scrollbar
+     would take the right padding. */
+  display: flex;
+  flex-direction: column;
   gap: 12px;
   width: calc(10 * 40px + 2 * 14px);
   max-height: calc(100dvh - 24px);
@@ -922,28 +929,15 @@ dialog.icon-picker {
 .icon-picker-tile { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--inset-radius); background: var(--surface-2); color: var(--accent); }
 .icon-picker-tile svg { width: 20px; height: 20px; }
 .icon-picker-title { display: grid; gap: 2px; min-width: 0; }
-.icon-picker-search { flex: none; min-width: 0; }
-/* About six rows show; the next is cut so the list reads as one that scrolls. Labels stay on top while their group passes. */
-.icon-picker-list { position: relative; margin-top: -4px; }
-.icon-picker-groups { position: relative; display: grid; align-content: start; gap: 12px; height: 300px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 48px 0 28px; }
-/* Blur and fade the rows in the edge strips, beneath the sticky labels' stacking level. */
-.icon-picker-list:has(> [data-scroll-top])::before,
-.icon-picker-list:has(> [data-scroll-bottom])::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset-inline: 0;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
-  -webkit-mask-image: linear-gradient(var(--fade-direction), #000 var(--fade-start, 0), transparent);
-  mask-image: linear-gradient(var(--fade-direction), #000 var(--fade-start, 0), transparent);
-}
-.icon-picker-list::before { inset-block-start: 0; height: 48px; --fade-direction: to bottom; --fade-start: 20px; }
-.icon-picker-list::after { inset-block-end: 0; height: 28px; --fade-direction: to top; }
+/* Over .filter's basis, which in this column would be a height. */
+.filter.icon-picker-search { flex: none; min-width: 0; }
+/* About six rows show; the next is cut so the list reads as one that scrolls. Labels scroll with their rows and the
+   edges stay plain: pinned labels over blurred rows are the macOS app's design, not the Windows app's.
+   The list reaches into the sheet's right padding, so a Windows scrollbar sits there instead of narrowing the grid. */
+.icon-picker-list { display: flex; flex-direction: column; flex: 0 1 300px; min-height: 0; margin: -4px -14px 0 0; }
+.icon-picker-groups { position: relative; display: grid; flex: 1 1 auto; min-height: 0; align-content: start; gap: 12px; overflow-y: auto; overscroll-behavior: contain; }
 .icon-picker-group { display: grid; }
-.icon-picker-label { position: sticky; top: 0; z-index: 2; padding: 4px 10px 6px; background: var(--surface); color: var(--secondary); font-size: 11px; font-weight: 600; }
+.icon-picker-label { padding: 4px 10px 6px; color: var(--secondary); font-size: 11px; font-weight: 600; }
 .icon-picker-grid { display: grid; grid-template-columns: repeat(10, 40px); }
 .icon-picker-grid > button { width: 40px; min-height: 40px; padding: 0; border-radius: var(--inset-radius); corner-shape: var(--smooth); background: none; color: var(--secondary); }
 .icon-picker-grid > button svg { width: 20px; height: 20px; }

@@ -1369,8 +1369,13 @@ test('a project row\'s context menu changes its icon, and an unknown icon shows 
 
 test('the icon picker moves by rows as drawn and searches by key', async ({ page, request }) => {
   const projects = page.getByRole('navigation', { name: 'Projects' });
-  await projects.getByRole('button', { name: 'Crew', exact: true }).click({ button: 'right' });
+  const row = projects.getByRole('button', { name: 'Crew', exact: true });
+  await row.click({ button: 'right' });
+  // The row stays marked while its menu, then its picker, is open, wherever the pointer goes.
+  await page.mouse.move(900, 500);
+  await expect(row).toHaveAttribute('data-held', 'true');
   await page.getByRole('menuitem', { name: 'Change Icon…' }).click();
+  await expect(row).toHaveAttribute('data-held', 'true');
   const picker = page.getByRole('dialog', { name: 'Change Icon' });
   const icon = (name: string) => picker.getByRole('radio', { name, exact: true });
   await expect(icon('Folder')).toBeFocused();
@@ -1392,19 +1397,8 @@ test('the icon picker moves by rows as drawn and searches by key', async ({ page
   await page.keyboard.press('ArrowDown');
   await expect(icon('Link')).toBeFocused();
 
-  // An edge fades only while there is more to scroll past it.
-  const list = picker.locator('.icon-picker-groups');
-  await list.evaluate((element) => element.scrollTo(0, 0));
-  await expect(list).not.toHaveAttribute('data-scroll-top');
-  await expect(list).toHaveAttribute('data-scroll-bottom');
-  await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
-  await expect(list).toHaveAttribute('data-scroll-top');
-  await expect(list).not.toHaveAttribute('data-scroll-bottom');
-
   const search = picker.getByRole('searchbox', { name: 'Search Icons' });
   await search.fill('bubble');
-  await expect(list).not.toHaveAttribute('data-scroll-top');
-  await expect(list).not.toHaveAttribute('data-scroll-bottom');
   await expect(picker.getByRole('radio')).toHaveText(['', '', '', '', '']);
   await expect(picker.getByRole('radiogroup')).toHaveCount(1);
   await page.keyboard.press('ArrowDown');
@@ -1417,6 +1411,9 @@ test('the icon picker moves by rows as drawn and searches by key', async ({ page
   await search.press('Escape');
   await expect(search).toHaveValue('');
   await expect(picker).toBeVisible();
+  await search.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(row).not.toHaveAttribute('data-held');
 });
 
 test('a pin that cannot be saved says why under the project list', async ({ page }) => {

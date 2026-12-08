@@ -528,6 +528,7 @@ function ProjectNav({ projects, names, project, state, go }: {
         label={t('Projects')}
         items={items}
         current={project}
+        held={picker?.dir ?? menu?.dir}
         onSelect={selectProject}
         onHover={hoverProject}
         onMenu={openMenu}

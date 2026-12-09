@@ -292,7 +292,7 @@ button:hover{text-decoration:underline}
     if (message.method === 'ui/notifications/tool-result') {
       show(message.params);
       // A call that failed has no card data, but a host that declared the card still draws its frame: keep that frame empty.
-      if (!view) post({ method: 'ui/notifications/size-changed', params: { height: 0 } });
+      if (!view) report(0);
       if (active()) poll();
     } else if (message.method === 'ui/notifications/host-context-changed') {
       context(message.params);
@@ -303,9 +303,17 @@ button:hover{text-decoration:underline}
     }
   });
   // The content's height, without the room the frame adds: reporting the frame's own height would keep it from ever shrinking.
-  // Sent once there is content, and after every render, since content shorter than the frame leaves the card's box unchanged.
+  // Measured once there is content, and after every render, since content shorter than the frame leaves the card's box unchanged.
+  // Sent only when it changes: the card's box follows the frame, so each resize the host makes fires the observer, and
+  // answering it with the same height again restarts the host's resize, which shook the card's bottom edge in both hosts.
+  let reported = null;
+  const report = (height) => {
+    if (height === reported) return;
+    reported = height;
+    post({ method: 'ui/notifications/size-changed', params: { height } });
+  };
   const size = () => {
-    if (grow) post({ method: 'ui/notifications/size-changed', params: { height: Math.ceil(card.getBoundingClientRect().height - grow.getBoundingClientRect().height) } });
+    if (grow) report(Math.ceil(card.getBoundingClientRect().height - grow.getBoundingClientRect().height));
   };
   new ResizeObserver(size).observe(card);
   request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'crew-progress', version: '1' }, appCapabilities: {} }).then((result) => {

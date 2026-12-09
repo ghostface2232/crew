@@ -88,7 +88,7 @@
   --inset-radius: 10px;
   --field-radius: 18px;
   --panel-radius: 24px;
-  --stage-radius: 30px;
+  --stage-radius: 20px;
   --window-inset: 8px;
   --sidebar-width: 232px;
   /* One typeface for all text, the bundled Pretendard; the fallbacks only cover the moment before it loads. */

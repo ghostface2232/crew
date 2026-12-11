@@ -1598,6 +1598,7 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     "Select-String -Path src\\*.ts -Pattern 'TODO|FIXME' -Context 2,3 | Measure-Object",
     'Get-ChildItem -Recurse -Filter *.ts | Where-Object { $_.Length -gt 10kb -and $_.Name -notlike \'*.d.ts\' } | Sort-Object Length -Descending | Select-Object -First 5',
     'git status --short && git diff --stat || git log -5 --oneline',
+    "git log --oneline --name-only -- 'src/a b.ts'",
     'Get-Content results.json | ConvertFrom-Json | Format-Table',
   ]) assert.equal(readsOnly(line, work), true, line);
   for (const line of [
@@ -1605,6 +1606,9 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     'Get-Content a.txt | Set-Content b.txt', 'npm test', 'Get-Process node | ForEach-Object Kill', 'Get-Process | Where-Object { $_.Kill() }',
     'Get-Process | Where-Object { Remove-Item x }', 'Get-Content a.txt > b.txt', '& ./run.ps1', 'Get-Content (Invoke-Expression x)',
     'Get-Process | Select-Object @{n=\'x\';e={1}}', '[IO.File]::ReadAllText(\'x\')', 'git commit -m x', 'git diff --output=x', 'git -C .. status',
+    // Quoted, abbreviated or split, an option that writes is still one.
+    "git diff '--output=C:\\outside\\result.txt'", 'git diff "--output" x', 'git diff --out=x', "git diff --out'put=x'", 'git log --ext-diff',
+    'Get-Content -Path=C:\\outside\\x',
     'Get-Content x; Start-Sleep 60',
     // Reaches outside the job's directory, or into what a variable or provider names.
     'Get-Content ~\\.crew\\token', 'Get-Content ..\\..\\secret', 'Get-ChildItem env:', 'Get-Content $env:USERPROFILE\\x', 'Get-Content "$HOME\\x"',

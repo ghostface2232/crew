@@ -1247,8 +1247,15 @@ const READING_CMDLETS = new Set([
   'convertfrom-json', 'convertto-json', 'get-unique', 'gu', 'compare-object',
 ]);
 const READING_GIT = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame', 'grep']);
-/** Options that make one of those git commands write a file, run a program, or work on another repository. */
-const GIT_ACTING = /^(?:-c|-C|-O)$|^--(?:output|open-files-in-pager|ext-diff|exec-path|git-dir|work-tree|no-index)/;
+/** Long options that make one of those git commands write a file, run a program, or work on another repository. */
+const GIT_ACTING = ['output', 'open-files-in-pager', 'ext-diff', 'exec-path', 'git-dir', 'work-tree', 'no-index'];
+
+/** Whether a git argument, quoted or not, is one of those options, an extension of one, or an abbreviation git accepts. */
+function gitActs(arg: string): boolean {
+  if (/^-[cCO]$/.test(arg)) return true;
+  const name = /^--([^=]+)/.exec(arg)?.[1];
+  return name !== undefined && GIT_ACTING.some((option) => name.startsWith(option) || option.startsWith(name));
+}
 const COMPARISONS = /^-(?:not|and|or|xor|[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin))$/i;
 
 /**
@@ -1258,12 +1265,13 @@ const COMPARISONS = /^-(?:not|and|or|xor|[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|
 function testsOnly(body: string): boolean {
   const rest = body.replace(/\$(?:_|PSItem)(?:\.[A-Za-z_]\w*)*|\$(?:true|false|null)\b/gi, ' V ');
   if (/[$()=;|]/.test(rest)) return false;
-  return rest.split(/\s+/).filter(Boolean).every((token) => token === 'V' || token === 'Q' || COMPARISONS.test(token) || /^\d+(?:\.\d+)?(?:[kmgtp]b)?$/i.test(token));
+  return rest.split(/\s+/).filter(Boolean).every((token) => token === 'V' || /^Q\d+$/.test(token) || COMPARISONS.test(token) || /^\d+(?:\.\d+)?(?:[kmgtp]b)?$/i.test(token));
 }
 
 /** Whether a literal argument, path or not, can only name something inside the job's directory. */
 function staysInside(word: string, cwd: string): boolean {
-  const value = word.replace(/^-\w+:/, '');
+  // A PowerShell `-Name:value` or a program's `--name=value` names its value.
+  const value = word.replace(/^-\w+:|^--?[\w-]+=/, '');
   if (!value) return true;
   if (value.startsWith('~') || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value)) return false;
   // A network path is refused unresolved: resolving it would connect to that host, signing in as the user.
@@ -1288,7 +1296,7 @@ export function readsOnly(line: string, cwd: string): boolean {
   // Single quotes are literal; double quotes are taken only where they expand nothing.
   let text = chained.replace(/'([^']*)'|"([^"$]*)"/g, (_, single: string | undefined, double: string | undefined) => {
     literals.push(single ?? double ?? '');
-    return ' Q ';
+    return ` Q${literals.length - 1} `;
   });
   if (/['"]/.test(text)) return false;
   text = text.replace(/\$(?:PID|PWD|true|false|null)\b/gi, ' V ');
@@ -1301,10 +1309,12 @@ export function readsOnly(line: string, cwd: string): boolean {
   const parts = text.split(/[|;]/).map((part) => part.trim()).filter(Boolean);
   if (!parts.length) return false;
   for (const part of parts) {
-    const [name, ...args] = part.split(/\s+/);
+    const [name, ...words] = part.split(/\s+/);
     const program = name.toLowerCase();
-    if (program === 'git' ? !READING_GIT.has(args[0]) || args.some((arg) => GIT_ACTING.test(arg)) : !READING_CMDLETS.has(program)) return false;
-    literals.push(...args);
+    // Quoted arguments are checked as the program receives them.
+    const args = words.map((word) => /^Q\d+$/.test(word) ? literals[Number(word.slice(1))] : word);
+    if (program === 'git' ? !READING_GIT.has(args[0]) || args.some(gitActs) : !READING_CMDLETS.has(program)) return false;
+    literals.push(...words.filter((word) => !/^Q\d+$/.test(word)));
   }
   return literals.flatMap((literal) => literal.split(',')).every((word) => staysInside(word.trim(), cwd));
 }

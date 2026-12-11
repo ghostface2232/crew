@@ -103,13 +103,15 @@ struct Job: Codable, Sendable, Identifiable, Equatable {
     var projectPath: String { root ?? project }
     var isActive: Bool { endedAt == nil }
     var status: String {
-        if state == "waiting" { return waiting?.type == "approval" ? String(localized: "Needs approval") : String(localized: "Has a question") }
+        if state == "waiting" { return waiting?.lead == true ? String(localized: "Lead is deciding") : waiting?.type == "approval" ? String(localized: "Needs approval") : String(localized: "Has a question") }
         if stalled { return String(localized: "May be stuck") }
         if error?.limit == true { return String(localized: "Usage limit reached") }
         if error?.budget == true { return String(localized: "Budget reached") }
         return ["running": String(localized: "Working"), "done": String(localized: "Done"), "failed": String(localized: "Failed"), "cancelled": String(localized: "Cancelled")][state] ?? state
     }
     var requestKey: String { "answer:\(id):\(waiting?.id ?? "")" }
+    /// Waiting on the user: an approval the user left to the lead waits on the lead instead.
+    var waitsOnUser: Bool { state == "waiting" && waiting?.lead != true }
 }
 struct TokenUse: Codable, Sendable, Equatable { var input: Int; var cachedInput: Int; var output: Int; var turn: Int }
 struct LiveDiff: Codable, Sendable, Equatable { var turn: Int; var at: Double; var chars: Int }
@@ -180,6 +182,8 @@ struct Waiting: Codable, Sendable, Equatable {
     var type: String; var reason: String; var id: String; var since: Double
     /// What "Allow for This Job" covers; present only on plugin tool approvals that name their target.
     var grant: String?
+    /// The user left this job's approvals to the lead, so the request waits on the lead; an older daemon sends none.
+    var lead: Bool?
 }
 /// Job summaries include only `stat`; remaining fields come from full job responses.
 struct JobResult: Codable, Sendable, Equatable { var files: [String]?; var stat: String; var commit: String?; var outOfScope: [String]? }
@@ -789,7 +793,7 @@ struct BoardState: Codable, Sendable, Equatable {
         for (path, at) in seen where !path.isEmpty { latest[path] = latest[path].map { max($0, at) } ?? at }
         return latest.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
     }
-    var waitingJobs: [Job] { jobs.filter { $0.state == "waiting" }.sorted { ($0.waiting?.since ?? 0) < ($1.waiting?.since ?? 0) } }
+    var waitingJobs: [Job] { jobs.filter(\.waitsOnUser).sorted { ($0.waiting?.since ?? 0) < ($1.waiting?.since ?? 0) } }
     var waitingSessions: [ClaudeSession] { claude.filter { $0.state == "waiting" } }
     var pendingCount: Int { waitingJobs.count + waitingSessions.count }
 

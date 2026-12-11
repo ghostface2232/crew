@@ -34,7 +34,7 @@ struct WorkspaceSummary: View {
     private var metrics: [(String, Int, String, Color)] {
         // Lead sessions count like jobs, as they already do under Needs you.
         [(String(localized: "In progress"), jobs.filter { $0.state == "running" }.count + store.state.claude.filter { $0.state == "working" && (store.project.isEmpty || $0.projectPath == store.project) }.count, StatusLabel(state: "running").symbol, Palette.accent),
-         (String(localized: "Needs you"), jobs.filter { $0.state == "waiting" }.count + store.state.claude.filter { $0.state == "waiting" && (store.project.isEmpty || $0.projectPath == store.project) }.count, "bell.badge", Palette.warning),
+         (String(localized: "Needs you"), jobs.filter(\.waitsOnUser).count + store.state.claude.filter { $0.state == "waiting" && (store.project.isEmpty || $0.projectPath == store.project) }.count, "bell.badge", Palette.warning),
          // Settled jobs stay in the list but leave the totals, which would otherwise only grow.
          (String(localized: "Finished"), jobs.filter { $0.state == "done" && $0.isUnsettled }.count, "checkmark.circle", .secondary),
          (String(localized: "Failed"), jobs.filter { $0.state == "failed" && $0.isUnsettled }.count, "exclamationmark.circle", Palette.danger)]

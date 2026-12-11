@@ -464,7 +464,7 @@ const HOOK_FIELDS = [
   'last_assistant_message',
 ] as const;
 /**
- * Claude Code's hooks for tool calls, sub-agents, prompts the user must answer, and compaction report through this
+ * Claude Code's hooks for tool calls, sub-agents, prompts the user must answer, compaction, and interrupted turns report through this
  * tool (an `mcp_tool` hook) rather than a command, so none of them starts a process. The model is not shown it.
  */
 const HOOK_TOOL = {
@@ -491,7 +491,7 @@ function toolList() {
  * must not offer or acknowledge its news. The session is not checked against this server's, which can be stale after
  * /clear; what is left changes only the board, as a command hook would let anything on this machine do.
  */
-const HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Notification', 'PreCompact']);
+const HOOK_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Notification', 'PreCompact', 'Interrupt']);
 
 /**
  * The hook input as `report.ts` would send it, or null when this call is not one to relay. An mcp_tool hook passes it

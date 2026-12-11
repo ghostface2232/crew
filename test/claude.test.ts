@@ -152,6 +152,27 @@ test('Stop drops sub-agents whose SubagentStop was missed only when its backgrou
   assert.deepEqual(s.agents, []);
 });
 
+test('an interrupted Claude Code turn ends on the board, and a sub-agent still running keeps its call', () => {
+  const { sessions, events, hook } = tracker();
+  hook('UserPromptSubmit', { prompt: 'Go' });
+  hook('SubagentStart', { agent_id: 'a1', agent_type: 'general-purpose' });
+  hook('PreToolUse', { agent_id: 'a1', tool_name: 'Bash', tool_input: { command: 'npm test' } });
+  hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'sleep 30' } });
+  const s = sessions.sessions.get('s1')!;
+  // Claude Code 2.1.341's payload for a turn the user stopped; no Stop follows.
+  hook('Interrupt', { source: 'user', reason: 'stop', via: 'client' });
+  assert.equal(s.phase, 'turn interrupted');
+  assert.equal(s.inTool, false);
+  assert.equal(s.state, 'working');
+  assert.ok(!events.some((e) => e.startsWith('done:')));
+  // The sub-agent goes on, and its prompt still names the call it asks about.
+  hook('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash', agent_id: 'a1' });
+  assert.equal(s.state, 'waiting');
+  assert.ok(s.ask);
+  hook('SubagentStop', { agent_id: 'a1', agent_type: 'general-purpose', last_assistant_message: 'ok' });
+  assert.equal(s.state, 'idle');
+});
+
 test('a sub-agent moving on clears the prompt it raised', () => {
   const { sessions, hook } = tracker();
   hook('SubagentStart', { agent_id: 'a1', agent_type: 'Explore' });

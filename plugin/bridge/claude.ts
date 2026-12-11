@@ -287,14 +287,16 @@ export class ClaudeSessions {
         break;
       }
       case 'Interrupt':
-        // Codex: the user stopped the turn.
+        // The turn was stopped, so no Stop follows: by the user in Codex, and in Claude Code 2.1.335 and later by the
+        // user, another session or the system (`source`). An older Claude Code skips the hook.
         this.resting.add(id);
         this.asked.delete(id);
         s.state = s.agents.length ? 'working' : 'idle';
         s.inTool = false;
         s.waitingFor = null;
         s.phase = 'turn interrupted';
-        this.calls.delete(id);
+        // Only the main loop's call: a background sub-agent goes on after its session's turn is stopped.
+        this.calls.get(id)?.delete('');
         break;
       case 'Stop':
         this.resting.add(id);

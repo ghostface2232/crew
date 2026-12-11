@@ -1245,6 +1245,19 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         store.project = "/workspace/Crew/app"
         #expect(store.scopedEvents.map(\.id) == [5])
     }
+    @Test func approvalsLeftToTheLeadDoNotWaitOnTheUser() throws {
+        let store = try store()
+        var job = try #require(store.state.waitingJobs.first)
+        job.waiting?.lead = true; job.seq += 1
+        store.applyJob(job)
+        #expect(!job.waitsOnUser)
+        #expect(job.status == "Lead is deciding")
+        #expect(store.state.waitingJobs.isEmpty)
+        #expect(store.pendingCount == 0)
+        // An older daemon sends no `lead`, and its requests stay the user's.
+        let decoded = try JSONDecoder().decode(Waiting.self, from: Data(#"{"type":"approval","reason":"r","id":"a","since":1}"#.utf8))
+        #expect(decoded.lead == nil)
+    }
     @Test func pendingCountFollowsEveryChangeToTheState() throws {
         let store = try store()
         #expect(store.pendingCount == 1)

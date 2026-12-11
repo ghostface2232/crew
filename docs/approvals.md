@@ -24,7 +24,7 @@ When the user tells the lead to approve a job's requests ("approve everything fo
 
 From then on, each of the job's approval requests is marked `waiting.lead`: the user gets no desktop notification and no prompt in the lead's app, the board shows the request as "Lead is deciding" without buttons and leaves it out of Needs You, and the lead's status says to decide it. The lead approves what the task needs and declines the rest, and each approval is recorded in the job's activity as the lead's, as the user allowed. Questions still go to the user. `approvals: "user"` on `reply` hands the approvals back, and a request then waiting is put to the user.
 
-Before this, the rule was that the lead never approves, and a lead the user told to approve everything had nowhere to put that: its `reply` raced the user's own answer on the board ("no longer pending") and the user ended up answering every request (2026-12-11). The user's recorded words are what lets the lead decide, not the lead's say-so; the macOS app does not yet show these requests differently.
+Before this, the rule was that the lead never approves, and a lead the user told to approve everything had nowhere to put that: its `reply` raced the user's own answer on the board ("no longer pending") and the user ended up answering every request (2026-12-11). The user's recorded words are what lets the lead decide, not the lead's say-so.
 
 ### Antigravity approvals
 

@@ -90,6 +90,7 @@
 "Allow for This Job" = "이 작업에서 허용";
 "Also allow this job's later requests for %@, without asking" = "이 작업에서 %@ 요청이 다시 들어오면 묻지 않고 허용해요.";
 "Approve" = "승인";
+"The lead decides this request, as you asked." = "요청하신 대로 이 요청은 리드가 결정해요.";
 "Your answer" = "내 답변";
 "Something else" = "직접 입력";
 "Send Answer" = "답변 보내기";
@@ -335,6 +336,7 @@
 "This job has no worktree." = "이 작업에는 워크트리가 없어요.";
 "Needs approval" = "승인 필요";
 "Has a question" = "질문 있음";
+"Lead is deciding" = "리드가 결정 중";
 "Usage limit reached" = "사용량 한도 도달";
 "Done" = "완료";
 "Failed" = "실패";

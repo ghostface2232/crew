@@ -1608,7 +1608,6 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     'Get-Process | Select-Object @{n=\'x\';e={1}}', '[IO.File]::ReadAllText(\'x\')', 'git commit -m x', 'git diff --output=x', 'git -C .. status',
     // Quoted, abbreviated or split, an option that writes is still one.
     "git diff '--output=C:\\outside\\result.txt'", 'git diff "--output" x', 'git diff --out=x', "git diff --out'put=x'", 'git log --ext-diff',
-    'Get-Content -Path=C:\\outside\\x',
     'Get-Content x; Start-Sleep 60',
     // Reaches outside the job's directory, or into what a variable or provider names.
     'Get-Content ~\\.crew\\token', 'Get-Content ..\\..\\secret', 'Get-ChildItem env:', 'Get-Content $env:USERPROFILE\\x', 'Get-Content "$HOME\\x"',
@@ -1617,6 +1616,7 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
   if (process.platform === 'win32') {
     assert.equal(readsOnly('Get-Content C:\\work\\repo\\log.txt -Tail 5', work), true);
     assert.equal(readsOnly('Get-Content -Path:C:\\work\\other\\log.txt', work), false);
+    assert.equal(readsOnly('Get-Content -Path=C:\\outside\\x', work), false);
     assert.equal(readsOnly("Get-Content 'C:\\Users\\me\\.crew\\token'", work), false);
   }
   const read = command('Get-Content log.txt -Tail 15');

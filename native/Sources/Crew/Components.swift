@@ -380,7 +380,11 @@ struct AnswerView: View {
                 // An approval's reason is the raw command it would run, so it stays verbatim, backticks included.
                 Text(waiting.type == "question" ? withCode(waiting.reason) : AttributedString(waiting.reason)).font(Typeface.headline).lineSpacing(Space.xs).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
-                if waiting.type == "question" {
+                if waiting.lead == true {
+                    // The user left this job's approvals to the lead, so the request is shown without the means to settle it here.
+                    Text("The lead decides this request, as you asked.").font(Typeface.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
+                } else if waiting.type == "question" {
                     // Numbered choices, then a row for an answer of one's own, as Claude's question card.
                     VStack(alignment: .leading, spacing: WorkspaceStyle.rowGap) {
                         ChoiceList(options: [String(localized: "Yes"), String(localized: "No")], disabled: locked) { index in

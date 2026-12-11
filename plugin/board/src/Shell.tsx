@@ -4,7 +4,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertBadgeRegular, FlagRegular, SearchRegular, SpinnerIosRegular } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import type { ProjectSettings, Snapshot } from './types.ts';
-import { projectOf, relativeDuration } from './model.ts';
+import { projectOf, relativeDuration, waitsOnUser } from './model.ts';
 import { EASE_OUT, Icon, useFade, useClock, WordReveal } from './ui.tsx';
 import { t } from './i18n.ts';
 import { board } from './store.ts';
@@ -326,7 +326,7 @@ export function ProjectPeek({ dir, name, top, state }: { dir: string; name: stri
   const jobs = state.jobs.filter((job) => projectOf(job) === dir);
   const sessions = state.claude.filter((session) => projectOf(session) === dir);
   const running = jobs.filter((job) => job.state === 'running').length + sessions.filter((session) => session.state === 'working').length;
-  const waiting = jobs.filter((job) => job.state === 'waiting').length + sessions.filter((session) => session.state === 'waiting').length;
+  const waiting = jobs.filter(waitsOnUser).length + sessions.filter((session) => session.state === 'waiting').length;
   const missions = state.missions.filter((mission) => projectOf(mission) === dir && mission.state === 'active');
   const last = Math.max(0, ...jobs.map((job) => job.activeAt ?? job.createdAt), ...sessions.map((session) => session.activeAt));
   const quiet = useClock((now) => last ? t('Quiet for {duration}', { duration: relativeDuration(now - last) }) : t('No work yet'), !running && !waiting && Boolean(last));

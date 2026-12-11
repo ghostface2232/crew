@@ -11,7 +11,7 @@ import { board } from './store.ts';
 import { request } from './api.ts';
 import type { ProjectSettings } from './types.ts';
 import { formatDate, longDay } from './dates.ts';
-import { detailFromFragment, eventsIn, isNewJobKey, knownProjects, projectNames, projectOf, searchShortcut } from './model.ts';
+import { detailFromFragment, eventsIn, isNewJobKey, knownProjects, projectNames, projectOf, searchShortcut, waitsOnUser } from './model.ts';
 import { AskHost, ClockProvider, ContextMenu, CopyMenu, Icon, tNodes, LeavingContext, PANEL_EXIT_MS, RollingNumber, SHEET_EXIT_MS, useClock, useLanguage, useLinger, useStableItems } from './ui.tsx';
 import appIcon from './icons/CrewAppIcon.png';
 import { Activity, History, Workspace } from './Overview.tsx';
@@ -89,7 +89,7 @@ export function App() {
   const known = useMemo(() => knownProjects({ jobs, claude, missions }), [jobs, claude, missions]);
   const projects = useStableItems(project && !known.includes(project) ? [...known, project].sort() : known);
   const names = useMemo(() => projectNames(projects), [projects]);
-  const waitingJobs = useMemo(() => jobs.filter((job) => job.state === 'waiting')
+  const waitingJobs = useMemo(() => jobs.filter(waitsOnUser)
     .sort((a, b) => (a.waiting?.since ?? 0) - (b.waiting?.since ?? 0)), [jobs]);
   const waitingSessions = useMemo(() => claude.filter((session) => session.state === 'waiting'), [claude]);
   // The tab title counts every project's requests; the page and its tabs count only those in view.
@@ -454,7 +454,7 @@ function ProjectNav({ projects, names, project, state, go }: {
     const dots = new Map<string, 'waiting' | 'working'>();
     for (const item of [...jobs, ...claude]) {
       const dir = projectOf(item);
-      if (item.state === 'waiting') dots.set(dir, 'waiting');
+      if ('kind' in item ? waitsOnUser(item) : item.state === 'waiting') dots.set(dir, 'waiting');
       else if ((item.state === 'running' || item.state === 'working') && !dots.has(dir)) dots.set(dir, 'working');
     }
     return dots;

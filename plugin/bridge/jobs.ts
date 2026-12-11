@@ -114,6 +114,9 @@ export interface JobSpec {
   plugins?: string[];
   /** Images or recordings the lead attaches to the task; copied into the job's evidence directory. */
   attachments?: string[];
+  /** "lead": the job's approvals go to the lead, not the user. Needs approved_by_user, the user's words that say so. */
+  approvals?: 'lead';
+  approved_by_user?: string;
 }
 
 /** One worker turn that changed files, as its own commit on the job branch. */
@@ -302,8 +305,13 @@ export interface Job {
   endedAt: number | null;
   turns: number;
   stalled: boolean;
-  /** grant: what "Allow for this job" would cover; set only for a plugin tool approval that names its target. */
-  waiting: { type: 'approval' | 'question'; reason: string; id: string; since: number; grant?: string } | null;
+  /**
+   * grant: what "Allow for this job" would cover; set only for a plugin tool approval that names its target.
+   * lead: an approval the lead settles, because the user put it in charge of this job's approvals (`approvals`).
+   */
+  waiting: { type: 'approval' | 'question'; reason: string; id: string; since: number; grant?: string; lead?: true } | null;
+  /** The user put the lead in charge of this job's approvals, in the words quoted, which Crew found among their messages. */
+  leadApprovals?: { quote: string; at: number };
   /** The worker's final message for the latest turn. */
   report: string;
   outcome?: 'done' | 'partial' | 'blocked';
@@ -621,6 +629,13 @@ export class Jobs {
   private lastSweepAt = Date.now();
   private budgetStops = new Map<string, { message: string; ended: boolean }>();
   private changingRounds = new Set<string>();
+  /**
+   * Who settled each recent request through a reply, and when, so a late answer to it can be told what happened instead.
+   * A request missing here was withdrawn: the worker stopped waiting on it.
+   */
+  private settled = new Map<string, { how: string; at: number }>();
+  /** By lead session: the user's words, as looseText, that Crew found among their messages and that put the lead in charge of approvals. */
+  private approvalWords = new Map<string, Set<string>>();
   /** Each job's token total when its current turn began, so the turn's own share can be shown. */
   private turnStartTokens = new Map<string, number>();
   private liveDiffs = new Map<string, { turn: number; diff: string; at: number }>();
@@ -697,6 +712,9 @@ export class Jobs {
 
   async create(spec: JobSpec): Promise<Job> {
     if (spec.lead !== undefined) leadSession(spec.lead);
+    if (spec.approved_by_user !== undefined && spec.approvals === undefined) throw new Error('approved_by_user on a new job goes with approvals "lead".');
+    // Checked before anything is made, so a refusal leaves nothing behind.
+    if (spec.approvals !== undefined) this.takeApprovals(spec.approvals, spec.approved_by_user, spec.lead);
     const exclusive = Boolean(spec.exclusive);
     // Checked and reserved before the first await, so concurrent starts see each other.
     this.checkAlone(exclusive);
@@ -926,6 +944,7 @@ export class Jobs {
         turns: 1,
         stalled: false,
         waiting: null,
+        ...(spec.approvals === 'lead' ? { leadApprovals: { quote: spec.approved_by_user!.trim(), at: now } } : {}),
         report: '',
         result: null,
         notes,
@@ -1000,7 +1019,7 @@ export class Jobs {
     }
   }
 
-  async reply(id: string, input: { message?: string; decision?: 'approve' | 'deny' | 'allow_for_job' | 'decline'; request_id?: string; approved_by_user?: string; lead_session?: string; sync?: boolean | string; attachments?: string[] }, automatic?: { kind: 'fix' } | { kind: 'resume'; eligible: () => boolean }): Promise<Job> {
+  async reply(id: string, input: { message?: string; decision?: 'approve' | 'deny' | 'allow_for_job' | 'decline'; request_id?: string; approved_by_user?: string; approvals?: 'lead' | 'user'; lead_session?: string; sync?: boolean | string; attachments?: string[] }, automatic?: { kind: 'fix' } | { kind: 'resume'; eligible: () => boolean }): Promise<Job> {
     if (this.collecting) throw new Error('Crew gc is running. Try again when it finishes.');
     const job = this.get(id);
     if (job.cleanupPending) throw new Error(`Job ${id} has incomplete cleanup. Run crew gc to resolve it before continuing.`);
@@ -1012,8 +1031,30 @@ export class Jobs {
     const ctl = this.ctl(job);
     const adapter = this.adapter(job.agent);
     const attachments = checkAttachments(input.attachments);
+    if (input.approvals !== undefined) {
+      if (input.approvals === 'user') {
+        delete job.leadApprovals;
+        job.seq = this.record(job.agent, job.sessionId, 'progress', "The job's approvals went back to the user", job.id, job.root ?? job.project).seq;
+        if (job.waiting?.lead) {
+          delete job.waiting.lead;
+          this.hooks.onAttention(job, 'waiting', job.waiting.reason);
+        }
+      } else {
+        job.leadApprovals = this.takeApprovals(input.approvals, input.approved_by_user, input.lead_session);
+        job.seq = this.record(job.agent, job.sessionId, 'progress', `The user put the lead in charge of this job's approvals: "${job.leadApprovals.quote}"`, job.id, job.root ?? job.project).seq;
+        if (job.waiting?.type === 'approval') job.waiting.lead = true;
+      }
+      this.changed(job);
+      if (input.message === undefined && input.decision === undefined) return job;
+      // The words were for the approvals, not for an action the automatic reviewer refused.
+      input = { ...input, approvals: undefined, approved_by_user: undefined };
+    }
     if (input.request_id !== undefined && input.request_id !== job.waiting?.id) {
-      throw new Error('That request is no longer pending. Check the current job before answering.');
+      const settled = this.settled.get(input.request_id);
+      const what = settled
+        ? `It was ${settled.how} ${Math.max(0, Math.round((Date.now() - settled.at) / 1000))}s ago.`
+        : 'It was withdrawn unanswered: the worker stopped waiting on it, because its turn moved on, ended or was cancelled, or Crew restarted.';
+      throw new Error(`That request is no longer pending. ${what} Check the current job before answering.`);
     }
     if (input.decision !== undefined && !['approve', 'deny', 'allow_for_job', 'decline'].includes(input.decision)) {
       throw new Error('Pass decision "approve", "deny", "allow_for_job", or "decline".');
@@ -1033,11 +1074,16 @@ export class Jobs {
       const opts = input.decision === 'allow_for_job' ? { forJob: true } : decline ? { by: 'lead' as const } : undefined;
       const request = job.waiting;
       await this.sendWith(job, attachments, (note) => adapter.answer(ctl, !decline && input.decision !== 'deny', note ? `${input.message ?? ''}${note}` : input.message, opts));
+      // The board, the apps and the prompt in the lead's app send no lead_session.
+      const verb = input.decision === 'allow_for_job' ? 'allowed for the whole job' : input.decision === 'deny' ? 'denied' : input.decision ? `${input.decision}d` : 'answered';
+      this.settled.set(request.id, { how: `${verb} by ${input.lead_session ? 'the lead' : 'the user'}`, at: Date.now() });
+      if (this.settled.size > 500) this.settled.delete(this.settled.keys().next().value!);
       // Only the lead's own calls carry lead_session. Crew cannot tell whether the user really made this decision, so the
       // job's activity shows that the lead passed it on, for the user to see.
       if (input.lead_session && request.type === 'approval' && (input.decision === 'approve' || input.decision === 'allow_for_job')) {
         // Recorded only: the turn may have ended meanwhile, and its end has already been handled.
-        job.seq = this.record(job.agent, job.sessionId, 'progress', `The lead passed on an approval${input.decision === 'allow_for_job' ? ' for the whole job' : ''}: ${request.reason}`, job.id, job.root ?? job.project).seq;
+        const how = request.lead ? 'The lead approved, as the user allowed' : 'The lead passed on an approval';
+        job.seq = this.record(job.agent, job.sessionId, 'progress', `${how}${input.decision === 'allow_for_job' ? ' for the whole job' : ''}: ${request.reason}`, job.id, job.root ?? job.project).seq;
       }
       return job;
     }
@@ -1226,6 +1272,25 @@ export class Jobs {
    * translation or a paraphrase, so it is never checked against what the user typed; instead the user's own
    * recent prompts go with it, verbatim, for the worker's automatic reviewer to judge.
    */
+  /**
+   * The lead takes over a job's approvals only in the user's own words: Crew must find them in the user's recent messages
+   * in that lead session, as its hooks recorded them, or among words it already found there, so a standing instruction
+   * covers the session's later jobs after it has scrolled out of the few messages kept.
+   */
+  private takeApprovals(mode: unknown, words: unknown, session?: string): { quote: string; at: number } {
+    if (mode !== 'lead') throw new Error('Pass approvals "lead" to take over the job\'s approvals, or "user" to hand them back.');
+    if (!session) throw new Error('Only the lead session can take over a job\'s approvals.');
+    if (typeof words !== 'string' || !words.trim()) throw new Error('approvals "lead" needs approved_by_user: the user\'s own words in this conversation that put you in charge of approving.');
+    const quote = words.trim();
+    const loose = looseText(quote);
+    const found = this.approvalWords.get(session) ?? new Set<string>();
+    const said = found.has(loose) || (this.hooks.userPrompts?.(session) ?? []).some((prompt) => looseText(prompt.text).includes(loose));
+    if (!loose || !said) throw new Error(`Crew has no record of the user writing "${quote}" in this session; it keeps their last few messages. Quote their words exactly as they wrote them, or ask them.`);
+    found.add(loose);
+    this.approvalWords.set(session, found);
+    return { quote, at: Date.now() };
+  }
+
   private retryRefused(job: Job, words: string, extra?: string, session?: string): { message: string; actions: string[]; approval: Omit<RelayedApproval, 'turn'> } {
     if (typeof words !== 'string' || !words.trim()) throw new Error('approved_by_user must quote what the user said that approves the refused action.');
     if (!isTerminal(job)) throw new Error(`Job ${job.id} is still ${job.state}. Wait for the turn to end before sending a refused action back.`);
@@ -1738,10 +1803,12 @@ export class Jobs {
         this.recordWait(job, now);
         job.state = 'waiting';
         job.stalled = false;
-        job.waiting = { type, reason, id: randomUUID(), since: now, ...(grant ? { grant } : {}) };
+        const lead = type === 'approval' && Boolean(job.leadApprovals);
+        job.waiting = { type, reason, id: randomUUID(), since: now, ...(grant ? { grant } : {}), ...(lead ? { lead: true as const } : {}) };
         job.phase = type === 'approval' ? 'needs approval' : 'has a question';
         this.event(job, 'waiting', reason);
-        this.hooks.onAttention(job, 'waiting', reason);
+        // The lead hears of it through its news; the user is not to be asked.
+        if (!lead) this.hooks.onAttention(job, 'waiting', reason);
       },
       resumed: () => {
         if (job.state !== 'waiting') return;

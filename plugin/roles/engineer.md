@@ -21,6 +21,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
 - Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
 

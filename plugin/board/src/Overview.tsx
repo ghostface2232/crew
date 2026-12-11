@@ -12,7 +12,7 @@ import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } f
 import { request } from './api.ts';
 import {
   dailyCounts, elapsed, endedPerHour, eventsIn, holdersOf, jobLabel, leadMission, limitWindowLabel, NAMES, projectOf, relativeDuration, rolesOf, runningPerHour,
-  sessionAgent, shownWindows, usageWindowName, unsettled,
+  sessionAgent, shownWindows, usageWindowName, unsettled, waitsOnUser,
 } from './model.ts';
 import { AgentMark, Chip, EmptyState, Icon, RollingNumber, StatusIcon, tNodes, useFade, useClock, useLanguage, useStableItems } from './ui.tsx';
 import { JobRow, jobKind, jobStatusState, MissionPanel, SessionRow } from './Missions.tsx';
@@ -172,7 +172,7 @@ export const Kpis = memo(function Kpis({ state, project }: { state: Snapshot; pr
   useLanguage();
   const jobs = useMemo(() => state.jobs.filter((job) => inProject(project, job)), [state.jobs, project]);
   const sessions = state.claude.filter((session) => inProject(project, session));
-  const waiting = jobs.filter((job) => job.state === 'waiting');
+  const waiting = jobs.filter(waitsOnUser);
   const waitingSessions = sessions.filter((session) => session.state === 'waiting');
   const waitingCount = waiting.length + waitingSessions.length;
   const oldest = Math.min(...waiting.map((job) => job.waiting?.since ?? Infinity), ...waitingSessions.map((session) => session.activeAt));

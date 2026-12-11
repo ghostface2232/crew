@@ -935,6 +935,11 @@ test('sub-agent hooks go through the server, which leaves the turn boundaries to
   assert.match((await hook({ hook_event_name: 'SubagentStart', agent_id: 'a3', agent_type: 'general-purpose' })).hookSpecificOutput.additionalContext, /Build with pnpm\./);
   failing = false;
 
+  // A stopped turn gets no Stop; Claude Code 2.1.335 and later report it, and it changes only the board.
+  posts.length = 0;
+  assert.equal(await hook({ hook_event_name: 'Interrupt' }), null);
+  assert.deepEqual(posts.map((post) => [post.route, post.body.hook_event_name]), [['/api/hooks/claude', 'Interrupt']]);
+
   // Turn boundaries offer and acknowledge news, so a call here, which may name any session, relays none of them.
   posts.length = 0;
   for (const hook_event_name of ['UserPromptSubmit', 'Stop', 'SessionStart', 'SessionEnd']) assert.equal(await hook({ hook_event_name }), null);

@@ -1,5 +1,5 @@
 {
-  "description": "Reports this session's activity to the Crew status board, gives the session the user's shared crew instructions, and wakes the lead when a background job ends. Tool calls, sub-agents, prompts the user must answer and compaction report through Crew's own MCP server (mcp_tool hooks), so they start no process; the session's start and end, the turn boundaries news delivery relies on (UserPromptSubmit, Stop) and the background watcher stay commands.",
+  "description": "Reports this session's activity to the Crew status board, gives the session the user's shared crew instructions, and wakes the lead when a background job ends. Tool calls, sub-agents, prompts the user must answer, compaction and interrupted turns report through Crew's own MCP server (mcp_tool hooks), so they start no process; the session's start and end, the turn boundaries news delivery relies on (UserPromptSubmit, Stop) and the background watcher stay commands.",
   "hooks": {
     "SessionStart": [
       {
@@ -338,6 +338,26 @@
               "agent_transcript_path": "${agent_transcript_path}",
               "error": "${error}",
               "error_details": "${error_details}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:crew:crew",
+            "tool": "hook",
+            "input": {
+              "hook_event_name": "${hook_event_name}",
+              "session_id": "${session_id}",
+              "session_title": "${session_title}",
+              "cwd": "${cwd}",
+              "transcript_path": "${transcript_path}",
+              "agent_id": "${agent_id}"
             },
             "timeout": 5
           }

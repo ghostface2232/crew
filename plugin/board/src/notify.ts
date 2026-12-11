@@ -1,4 +1,4 @@
-import { NAMES, sessionAgent } from './model.ts';
+import { NAMES, sessionAgent, waitsOnUser } from './model.ts';
 import { t } from './i18n.ts';
 import type { JobSummary, Snapshot } from './types.ts';
 
@@ -68,7 +68,7 @@ export function planNotifications(previous: PlanMemory, state: Snapshot, options
         show.push({ key, title: t('{agent} finished', { agent: NAMES[job.agent] }), body: job.title, jobId: job.id });
       }
     }
-    if (job.state === 'waiting' && job.waiting) {
+    if (waitsOnUser(job) && job.waiting) {
       request({ key: `${job.id}:${job.waiting.id}`, title: t('{agent} needs your input', { agent: NAMES[job.agent] }), body: job.waiting.reason, jobId: job.id });
     }
   }

@@ -614,7 +614,7 @@ const BOARD_POSTS = [
  * Parts of those requests that only the lead sends: they speak for the user or the lead, or have the daemon read a
  * file or run a command. Unlike the routes, a field is the board's unless it is listed here.
  */
-const LEAD_FIELDS = ['approved_by_user', 'lead_session', 'lead', 'by', 'check', 'attachments', 'summary'];
+const LEAD_FIELDS = ['approved_by_user', 'approvals', 'lead_session', 'lead', 'by', 'check', 'attachments', 'summary'];
 /** A body read to check it before its route runs, kept for the route to read again. */
 const bodies = new WeakMap<http.IncomingMessage, unknown>();
 

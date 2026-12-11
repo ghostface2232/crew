@@ -243,6 +243,11 @@ export interface Config {
     model?: string;
     /** macOS: false keeps every job on a server outside Crew's sandbox, which asks before each of an engineer's commands. */
     sandbox?: boolean;
+    /**
+     * Windows: "worktree" runs an engineer's job in a worktree on a server in Codex's sandbox, which holds its commands'
+     * writes to the job's files, so they run without asking. That sandbox cannot keep them from reading, so it is opt-in.
+     */
+    autoApprove?: 'worktree';
   };
   /** Which worker takes each role, with inheritance resolved. Read when a job starts, so edits apply to the next job. */
   roles: Record<Role, RoleAssignment>;

@@ -56,6 +56,7 @@ export function describe(job: JobView, waitingHint?: string, report = job.report
 
   const effort = job.resolvedEffort ?? (job.agent === 'codex' && !job.nativeReview ? job.effort : undefined);
   lines.push(`model: ${job.resolvedModel ?? job.model ?? 'unknown (agent default)'}${effort ? ` · effort: ${effort}` : ''}${job.preset ? ` · preset: ${job.preset}` : ''}`);
+  if (job.leadApprovals && (job.state === 'running' || job.state === 'waiting')) lines.push(`approvals: yours, as the user said ("${job.leadApprovals.quote}")`);
 
   for (const question of job.questions ?? []) {
     if (question.answer !== undefined) continue;
@@ -78,9 +79,13 @@ export function describe(job: JobView, waitingHint?: string, report = job.report
     const waiting = job.waiting!;
     lines.push(`NEEDS A DECISION:\n${waiting.reason}`);
     const ask = `wait with job id "${job.id}" so the user is asked in the app`;
-    if (waiting.type === 'approval') {
+    if (waiting.type === 'approval' && waiting.lead) {
+      lines.push(`The user put you in charge of this job's approvals ("${job.leadApprovals?.quote ?? ''}"), so they are not asked. Decide it yourself with reply: "approve" what the task needs${waiting.grant ? `, "allow_for_job" to also allow ${waiting.grant} for the rest of this job` : ''}, or "decline" with a message saying why and what to do instead.`);
+      if (!waiting.grant) lines.push('allow_for_job is not offered for this request, so each one like it comes to you again.');
+    } else if (waiting.type === 'approval') {
       lines.push('Approval is the user\'s call. Never approve on your own. If the request is clearly outside the task or role, use reply with decision "decline" and a message saying why and what to do instead.');
       lines.push(waitingHint ?? `Otherwise, call ${ask}, or relay their decision with reply ("approve" or "deny"${waiting.grant ? `, or "allow_for_job" if they allowed ${waiting.grant} for the rest of this job` : ''}).`);
+      if (!waiting.grant) lines.push('allow_for_job is not offered for this request, so each one like it is asked again.');
     } else lines.push(waitingHint ?? `Call ${ask}, or use reply with the answer they gave you.`);
     lines.push(`When settling the request, pass request_id: "${waiting.id}".`);
   }

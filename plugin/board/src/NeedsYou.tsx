@@ -71,6 +71,15 @@ export function Answer({ job }: { job: JobSummary }) {
   const [draft, setDraft] = useDraft(key);
   const live = useSyncExternalStore(board.subscribe, () => board.getSnapshot().connection === 'live');
   if (job.state !== 'waiting' || !waiting) return null;
+  // The user left this job's approvals to the lead, so the request is shown without the means to settle it here.
+  if (waiting.lead) {
+    return (
+      <div className="answer">
+        <p className="headline selectable">{waiting.reason}</p>
+        <p className="callout secondary">{t('The lead decides this request, as you asked.')}</p>
+      </div>
+    );
+  }
   const locked = state.pending || state.accepted || !live;
   const reply = (body: object) => request(`/api/jobs/${job.id}/reply`, { ...body, request_id: waiting.id });
   type Decision = 'approve' | 'deny' | 'allow_for_job';

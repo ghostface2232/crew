@@ -256,8 +256,12 @@ export function elapsed(ms: number) {
 export function unsettled(job: JobSummary): boolean {
   return Boolean(job.worktree) || job.seq > job.delivered;
 }
+/** Waiting on the user: an approval the user left to the lead waits on the lead instead. */
+export function waitsOnUser(job: JobSummary): boolean {
+  return job.state === 'waiting' && !job.waiting?.lead;
+}
 export function jobLabel(job: JobSummary) {
-  if (job.state === 'waiting') return job.waiting?.type === 'approval' ? t('Needs approval') : t('Has a question');
+  if (job.state === 'waiting') return job.waiting?.lead ? t('Lead is deciding') : job.waiting?.type === 'approval' ? t('Needs approval') : t('Has a question');
   if (job.stalled) return t('May be stuck');
   if (job.error?.limit) return t('Usage limit reached');
   if (job.error?.budget) return t('Budget reached');

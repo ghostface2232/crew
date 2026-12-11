@@ -109,7 +109,7 @@ Rules:
 - Only \`delegate\` and \`polish\` jobs start from HEAD in their own worktree; a static \`review\` or \`debate\` reads your tree as-is. Commit what a worktree job needs first; gitignored files reach it only if listed in .worktreeinclude. Nothing reaches your branch until you read the diff and merge; reject work beyond the task.
 - Job calls return at once. Do your part and end your turn; Crew wakes you. Never sit in \`wait\` on a running job.
 - Pass receipt ids as \`ack\` on your next Crew call.
-- Never approve on the user's behalf: decline requests outside the task with \`reply\`, or call \`wait\` so Crew asks the user. Answer worker questions (ask_lead) yourself with \`answer\`.
+- Never approve on the user's behalf: decline requests outside the task with \`reply\`, or call \`wait\` so Crew asks the user. When the user tells you to handle a job's approvals (for example "approve everything for it"), pass \`approvals: "lead"\` with their words in \`approved_by_user\`; then approve what the task needs and decline the rest. Answer worker questions (ask_lead) yourself with \`answer\`.
 - Workers never see this conversation. Brief them in \`task\` (\`focus\` on \`review\`) with \`done_when\`; \`debate\` takes \`topic\` and \`position\`.
 - Leave out \`model\` and \`effort\` unless a job clearly needs different ones.
 - Usage limit: do the work yourself and say what was skipped, unless the job's result says Crew resumes it. If a job will not start, retry once, then tell the user the error and do it yourself.
@@ -143,6 +143,11 @@ const skillsProp = installedSkills.length ? {
 } : {};
 const attachmentsProp = {
   attachments: { type: 'array', items: { type: 'string' }, maxItems: 10, description: 'Absolute paths of images or recordings (PNG, JPEG, GIF, WebP, WebM, MP4) the worker should see, such as a design or a screenshot of the problem. They are copied into the job\'s evidence and shown on the board.' },
+};
+/** The user's own words are the only way the lead takes over approvals; Crew checks them against what the user wrote. */
+const approvalsProp = {
+  approvals: { type: 'string', enum: ['lead', 'user'], description: '"lead" only when the user told you to handle this job\'s approvals: its approval requests then come to you instead of the user, and you approve what the task needs and decline the rest. Needs approved_by_user with their words, which Crew checks against their recent messages. "user" hands them back.' },
+  approved_by_user: { type: 'string', description: 'With approvals "lead": the user\'s own words, as they wrote them in this conversation, that put you in charge of approving.' },
 };
 /** Built with the tools: what naming claude does depends on the host. */
 const agentProp = () => ({
@@ -180,6 +185,8 @@ const buildTools = () => [
         ...attachmentsProp,
         ...aloneProp,
         ...skillsProp,
+        approvals: { ...approvalsProp.approvals, enum: ['lead'] },
+        approved_by_user: approvalsProp.approved_by_user,
         ...common,
       },
       required: ['task'],
@@ -387,7 +394,7 @@ const buildTools = () => [
   {
     name: 'reply',
     title: 'Reply to a worker',
-    description: 'Continue the same worker session, pass on the user\'s answer, or decline an approval clearly outside the task or role with a reason. Never approve on your own. Call wait if the user still needs to decide. With approved_by_user it sends back an action the worker\'s automatic reviewer refused.',
+    description: 'Continue the same worker session, pass on the user\'s answer, or decline an approval clearly outside the task or role with a reason. Never approve on your own unless the user put you in charge of the job\'s approvals (approvals). Call wait if the user still needs to decide. With approved_by_user it sends back an action the worker\'s automatic reviewer refused.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -397,7 +404,8 @@ const buildTools = () => [
         request_id: { type: 'string', description: 'Required to settle a waiting request. Use the request ID shown in the job status.' },
         sync: { type: 'boolean', description: 'For a finished delegate or polish job: first merge your current HEAD into the worker\'s branch, so the next turn sees what you committed since it started (a fix it was waiting for, an interface you changed). Commit first. If the merge conflicts, it is aborted; the message is still sent, naming the conflicting files, and the job\'s result notes the failed sync.' },
         ...attachmentsProp,
-        approved_by_user: { type: 'string', description: 'For a finished job whose result lists a REFUSED action: the user\'s own words from this conversation that cover it. The worker runs the action again and the automatic reviewer judges it with that approval. Use it without asking the user when their request clearly covers the action. A second use on the same job sends each request to the user to answer.' },
+        approved_by_user: { type: 'string', description: 'For a finished job whose result lists a REFUSED action: the user\'s own words from this conversation that cover it. The worker runs the action again and the automatic reviewer judges it with that approval. Use it without asking the user when their request clearly covers the action. A second use on the same job sends each request to the user to answer. With approvals "lead": the user\'s words that put you in charge of approving.' },
+        approvals: approvalsProp.approvals,
         background: common.background,
       },
       required: ['job_id'],
@@ -645,7 +653,8 @@ async function follow(ids: string[], seconds: number, onEvent: (e: CrewEvent) =>
     let after = needsLead(job) ? job.seq : Math.max(job.seq - 1, 0);
     while (!stop && Date.now() < deadline) {
       const key = job.waiting?.id;
-      if (key && canElicit && !dismissed.has(key) && !failed.has(key)) {
+      // A request the user left to the lead is not put to them.
+      if (key && !job.waiting!.lead && canElicit && !dismissed.has(key) && !failed.has(key)) {
         const asked = job;
         if ((await oneAtATime(() => askUser(asked, done.signal))) === 'dismissed') dismissed.add(key);
         job = await api('GET', `/api/jobs/${id}`);
@@ -1078,7 +1087,7 @@ async function followOne(id: string, ctx: CallContext): Promise<string> {
 
 /** `describe`, plus what the lead should do about a waiting job that could not be settled in the app. */
 function render(job: JobView, room?: number): string {
-  if (job.state !== 'waiting') return describePaged(job, undefined, room);
+  if (job.state !== 'waiting' || job.waiting!.lead) return describePaged(job, undefined, room);
   const key = job.waiting!.id;
   const error = failed.get(key);
   let hint: string | undefined;
@@ -1168,7 +1177,7 @@ async function callTool(name: string, args: any, ctx: CallContext): Promise<stri
     case 'debate':
       return runJob({ kind: 'delegate', role: 'debate', cwd, title: args.title ?? `Debate: ${clip(String(args.topic).split('\n')[0], 60)}`, task: `${args.topic}\n\n# The lead's position\n${args.position}`, debate: { rounds: args.rounds ?? 3 }, agent: args.agent, model: args.model, effort: args.effort, taskId: args.task_id }, args.background !== false, ctx, args.mission);
     case 'delegate':
-      return withNotes(await runJob({ kind: 'delegate', role: args.role ?? 'delegate', cwd, title: args.title, task: args.task, done_when: args.done_when, check: args.check, difficulty: args.difficulty, base: args.base, isolation: args.isolation, agent: args.agent, model: args.model, effort: args.effort, exclusive: Boolean(args.exclusive), runsApp: Boolean(args.runs_app), plugins: args.plugins, skills: args.skills, attachments: args.attachments, taskId: args.task_id }, args.background !== false, ctx, args.mission), [args.agent], 2, true);
+      return withNotes(await runJob({ kind: 'delegate', role: args.role ?? 'delegate', cwd, title: args.title, task: args.task, done_when: args.done_when, check: args.check, difficulty: args.difficulty, base: args.base, isolation: args.isolation, agent: args.agent, model: args.model, effort: args.effort, exclusive: Boolean(args.exclusive), runsApp: Boolean(args.runs_app), plugins: args.plugins, skills: args.skills, attachments: args.attachments, taskId: args.task_id, approvals: args.approvals, approved_by_user: args.approved_by_user }, args.background !== false, ctx, args.mission), [args.agent], 2, true);
     case 'review': {
       const kind = args.target ?? 'uncommitted';
       if (kind === 'branch' && !args.base) throw new Error('target "branch" needs base (the branch to compare against, e.g. main).');
@@ -1308,7 +1317,7 @@ async function callTool(name: string, args: any, ctx: CallContext): Promise<stri
     case 'answer':
       return describeJob(await api('POST', `/api/jobs/${args.job_id}/questions/${args.question_id}`, { answer: args.answer, attachments: args.attachments }), ctx);
     case 'reply': {
-      await api('POST', `/api/jobs/${args.job_id}/reply`, { message: args.message, decision: args.decision, request_id: args.request_id, approved_by_user: args.approved_by_user, lead_session: SESSION, sync: args.sync ? true : undefined, attachments: args.attachments });
+      await api('POST', `/api/jobs/${args.job_id}/reply`, { message: args.message, decision: args.decision, request_id: args.request_id, approved_by_user: args.approved_by_user, approvals: args.approvals, lead_session: SESSION, sync: args.sync ? true : undefined, attachments: args.attachments });
       return args.background !== false ? describeJob(await api('GET', `/api/jobs/${args.job_id}`), ctx) : followOne(args.job_id, ctx);
     }
     case 'cancel': {

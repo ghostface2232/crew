@@ -5,7 +5,7 @@ import { BoardStore, mergeEvents } from '../plugin/board/src/store.ts';
 import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } from '../plugin/board/src/dates.ts';
 import { Notifier } from '../plugin/board/src/notify.ts';
 import { setLanguage } from '../plugin/board/src/i18n.ts';
-import { detailFromFragment, elapsed, isComposing, shownWindows, eventsIn, evidenceSide, evidenceTurn, orderEvidence, jobLabel, leadMission, limitWindowLabel, projectNames, unsettled, isNewJobKey, missionStops, missionStep, missionStopPosition, missionJobStep, missionLooksFinished, pullIsStale, pullStatuses, relativeDuration, searchShortcut, usageWindowName, STOP_OF_STAGE } from '../plugin/board/src/model.ts';
+import { detailFromFragment, elapsed, isComposing, shownWindows, eventsIn, evidenceSide, evidenceTurn, orderEvidence, jobLabel, leadMission, limitWindowLabel, projectNames, unsettled, isNewJobKey, missionStops, missionStep, missionStopPosition, missionJobStep, missionLooksFinished, pullIsStale, pullStatuses, relativeDuration, searchShortcut, usageWindowName, waitsOnUser, STOP_OF_STAGE } from '../plugin/board/src/model.ts';
 import type { BoardJob, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission } from '../plugin/board/src/types.ts';
 import type { ProviderUsage } from '../plugin/bridge/usage.ts';
 
@@ -111,6 +111,11 @@ test('elapsed time and project names use the app\'s labels', () => {
   assert.deepEqual([...projectNames(['C:\\a\\app', 'D:\\b\\APP']).values()], ['a\\app', 'b\\APP']);
   assert.equal(jobLabel({ state: 'running', stalled: true } as BoardJob), 'May be stuck');
   assert.equal(jobLabel({ state: 'waiting', stalled: true, waiting: { type: 'approval' } } as BoardJob), 'Needs approval');
+  // An approval the user left to the lead waits on the lead, not in the user's requests.
+  const leads = { state: 'waiting', waiting: { type: 'approval', lead: true } } as BoardJob;
+  assert.equal(jobLabel(leads), 'Lead is deciding');
+  assert.equal(waitsOnUser(leads), false);
+  assert.equal(waitsOnUser({ state: 'waiting', waiting: { type: 'approval' } } as BoardJob), true);
   assert.equal(STOP_OF_STAGE['self-review'], STOP_OF_STAGE['cross-review']);
 });
 

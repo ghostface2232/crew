@@ -372,7 +372,7 @@ test('cancelling an Antigravity job that waits on the user answers the request a
 
 test('a deny uses "reject always" only when it is the only refusal offered, and an approval that cannot be given once is noted', { timeout: 5000 }, async (t) => {
   const h = harness(permissionStub(
-    [{ kind: 'execute', title: 'first', rawInput: 'echo 1' }, { kind: 'execute', title: 'second', rawInput: 'echo 2' }],
+    [{ kind: 'execute', title: 'first', rawInput: 'npm test' }, { kind: 'execute', title: 'second', rawInput: 'npm run lint' }],
     [{ kind: 'allow_always', optionId: 'always' }, { kind: 'reject_always', optionId: 'never' }],
   ), 'antigravity', { delegate: { agent: 'antigravity' } });
   cleanup(t, h);

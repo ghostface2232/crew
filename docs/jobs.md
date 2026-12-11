@@ -19,7 +19,7 @@ Lead tools start and manage work in worker sessions. Writable jobs use isolated 
 | `status` | Return a bounded job summary, a paginated report (`report_offset`, `turn`), or active/recent jobs with agent usage and pending news |
 | `wait` | Wait for jobs to finish or ask a lead question. Prompts the user via MCP elicitation if an approval or user question arrives meanwhile |
 | `answer` | Answer a worker's `ask_lead` question without ending its turn |
-| `reply` | Continue the same worker session (`sync: true` merges `HEAD` first), relay a user decision, decline an out-of-scope approval with a reason, or retry a refusal with `approved_by_user` |
+| `reply` | Continue the same worker session (`sync: true` merges `HEAD` first), relay a user decision, decline an out-of-scope approval with a reason, retry a refusal with `approved_by_user`, or take over or hand back the job's approvals (`approvals`, [approvals the lead handles](approvals.md#approvals-the-lead-handles)) |
 | `cancel` | Stop a running job. With `discard: true`, remove a finished job's worktree and branch |
 
 - On a host that draws MCP Apps, `mission` results also carry a [progress card](#progress-card).

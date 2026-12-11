@@ -129,7 +129,7 @@ Decided 2026-11-25 from independent proposals by Claude, Codex (Astra), and Anti
 
 **Open:**
 
-- **F9. Command grants for Antigravity on Windows.** Remains excluded: no capture yet shows which shell agy uses on Windows or how it passes the working directory ([approvals.md](approvals.md#allow-for-this-job)).
+- **F9. Command grants for Antigravity on Windows.** Remains excluded. A capture (2026-12-11) shows agy runs PowerShell 7 with no working directory field, and mostly sends pipelines and `;` chains, which the POSIX checks do not model ([approvals.md](approvals.md#allow-for-this-job)). An engineer's job in a worktree can run its commands unasked in the opt-in [sandboxed server](sandbox.md#the-sandboxed-server-on-windows) instead.
 - **Not taken now:** recipes and scheduled routines (the user expects their use of Crew to change first); a mission charter of standing grants, project-wide command allow rules, and batched approvals for answering away from the desk (each widens what runs without asking and needs its own decision); a plan check before large work and line-by-line diff review on the board; and resuming a lead session itself after its own limit.
 
 ### G. From the Codex and Claude Code sources

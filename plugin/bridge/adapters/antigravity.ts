@@ -58,6 +58,8 @@ class Turn {
   message = '';
   earlier = '';
   pending: { type: 'approval' | 'question'; reason: string; grant?: Grant; resolve: (answer: Answer | null) => void }[] = [];
+  /** How often each command, or other request, has come to the user this turn: a worker that polls asks again and again. */
+  asked = new Map<string, number>();
   declined: string[] = [];
   /** Turns resent after a role refusal ended one with nothing, carried to each continuation so a repeat cannot loop. */
   refusalResends = 0;
@@ -156,16 +158,38 @@ export class AntigravityAdapter implements Adapter {
   private appendsPrompt = false;
   private lastUsed = Date.now();
   private config: Config;
-  /** The Seatbelt profile the server runs under, when it is confined (`serverProfile`). */
+  /** macOS: the Seatbelt profile the server runs under, when it is confined (`serverProfile`). */
   private profile: string | null;
+  /** Windows: the Codex sandbox one job's server runs in, when the user turned it on (`windowsServer`). */
+  private windows: WindowsServer | null;
+  private idleTimer: NodeJS.Timeout;
 
-  constructor(config: Config, profile: string | null = null) {
+  constructor(config: Config, profile: string | null = null, windows: WindowsServer | null = null) {
     this.config = config;
     this.profile = profile;
-    setInterval(() => {
-      const busy = [...this.sessions.values()].some((session) => session.turn?.alive);
-      if (this.peer && !busy && Date.now() - this.lastUsed > IDLE_SHUTDOWN_MS) this.peer.close();
+    this.windows = windows;
+    this.idleTimer = setInterval(() => {
+      if (this.peer && !this.busy && Date.now() - this.lastUsed > IDLE_SHUTDOWN_MS) this.peer.close();
     }, 60_000).unref();
+  }
+
+  /** The server and the commands it runs are held by a sandbox of Crew's. */
+  private get confined(): boolean {
+    return this.profile !== null || this.windows !== null;
+  }
+
+  private get busy(): boolean {
+    return [...this.sessions.values()].some((session) => session.turn?.alive);
+  }
+
+  /** Nothing is running here, so a server made for one job can be dropped; its session store keeps the session. */
+  get idle(): boolean {
+    return !this.starting && !this.peer?.alive && !this.busy;
+  }
+
+  dispose(): void {
+    clearInterval(this.idleTimer);
+    this.peer?.close();
   }
 
   async start(ctl: JobCtl): Promise<void> {
@@ -182,10 +206,11 @@ export class AntigravityAdapter implements Adapter {
     ctl.capabilities({
       filesystem: ctl.job.sandbox === 'read-only' ? 'read-only; Crew refuses every edit'
         : this.profile ? "edits inside the workspace only; a sandbox holds commands to Crew's worktrees, temp and agy's own state"
-          : 'edits inside the workspace only; Crew refuses the rest',
+          : this.windows ? "edits inside the workspace only; a sandbox holds commands' writes to this job's worktree, temp and agy's own state, and lets them read anywhere"
+            : 'edits inside the workspace only; Crew refuses the rest',
       // A confined engineer's commands run unasked, in a sandbox that leaves the network open.
-      network: this.profile && ctl.job.sandbox !== 'read-only' && ctl.job.kind === 'delegate' ? 'on' : 'agent-managed',
-      ...(this.profile ? { confined: true } : {}),
+      network: this.confined && ctl.job.sandbox !== 'read-only' && ctl.job.kind === 'delegate' ? 'on' : 'agent-managed',
+      ...(this.confined ? { confined: true } : {}),
       plugins: [],
     });
     const session = this.session(res.sessionId);
@@ -238,7 +263,7 @@ export class AntigravityAdapter implements Adapter {
       const peer = await this.ensure();
       await this.begin(peer, session, turn, message, async () => {
         if (session.loaded) return;
-        if (!this.restoreMethod) throw new Error(`This Antigravity server cannot restore sessions. ${this.profile ? 'Start a new job: the Antigravity CLI cannot open a confined session.' : 'Continue it from the Antigravity CLI.'}`);
+        if (!this.restoreMethod) throw new Error(`This Antigravity server cannot restore sessions. ${this.confined ?'Start a new job: the Antigravity CLI cannot open a confined session.' : 'Continue it from the Antigravity CLI.'}`);
         const before = session.mode;
         const res = await turn.control(peer, this.restoreMethod, { sessionId: session.id, cwd: ctl.job.cwd, mcpServers: [crewServer(ctl)], ...this.instructions(ctl) }, (res) => {
           session.loaded = true;
@@ -609,14 +634,27 @@ export class AntigravityAdapter implements Adapter {
   }
 
   private async launch(): Promise<RpcPeer> {
-    const env = this.profile ? confinedEnv(agentEnv()) : agentEnv();
-    const { bin, args, shell } = agentCommand(this.config.antigravity.bin, ['acp'], env);
-    // Confined, the server and every command it runs share one sandbox, and it keeps its state in a folder of its own.
-    // agy's own terminal sandbox cannot start inside another, and its ACP sessions do not let it write the workspace
-    // (agy 1.5.14), so it is turned off here.
-    const child = this.profile
-      ? spawn('/usr/bin/sandbox-exec', ['-p', this.profile, bin, ...(args ?? []), '--sandbox=false', '--app-data-dir', CONFINED_STATE], { env, stdio: ['pipe', 'pipe', 'pipe'] })
-      : spawn(bin, args, { env, shell, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const env = this.confined ? confinedEnv(agentEnv()) : agentEnv();
+    let child;
+    // Codex starts the server as a child of its own, which a kill of Codex alone would leave running.
+    let tree = false;
+    if (this.windows) {
+      // A temp directory of the job's own: Codex sets an inherited ACL on each folder it makes writable, slow on the system's.
+      for (const dir of this.windows.folders) mkdirSync(dir, { recursive: true });
+      const temp = { TEMP: this.windows.temp, TMP: this.windows.temp, TMPDIR: this.windows.temp };
+      const codex = agentCommand(this.config.codex.bin, this.windows.args, { ...env, ...temp });
+      child = spawn(codex.bin, codex.args, { env: { ...env, ...temp }, shell: codex.shell, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      tree = true;
+    } else {
+      const { bin, args, shell } = agentCommand(this.config.antigravity.bin, ['acp'], env);
+      tree = shell;
+      // Confined, the server and every command it runs share one sandbox, and it keeps its state in a folder of its own.
+      // agy's own terminal sandbox cannot start inside another, and its ACP sessions do not let it write the workspace
+      // (agy 1.5.14), so it is turned off here.
+      child = this.profile
+        ? spawn('/usr/bin/sandbox-exec', ['-p', this.profile, bin, ...(args ?? []), '--sandbox=false', '--app-data-dir', CONFINED_STATE], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+        : spawn(bin, args, { env, shell, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    }
     const peer = new RpcPeer(child, {
       onNotification: (method, params) => this.onNotification(method, params),
       onRequest: (method, params) => this.onRequest(method, params),
@@ -625,7 +663,7 @@ export class AntigravityAdapter implements Adapter {
         for (const session of this.sessions.values()) if (session.turn) drop(session.turn);
         this.sessions.clear();
       },
-    }, shell);
+    }, tree);
     this.peer = peer;
     // No fs or terminal capabilities: the agent uses its own tools, gated by request_permission.
     // Declaring forms makes a question arrive as a request that waits for its answer. Without it, agy 1.5.9
@@ -784,7 +822,7 @@ export class AntigravityAdapter implements Adapter {
     }
     // Outside a turn there is nobody to act on an answer, and a queued request would never be settled.
     if (!session || !turn?.alive || turn.phase !== 'working') return cancelled;
-    const verdict = decide(turn.ctl.job.kind, turn.ctl.job.cwd, toolCall, turn.ctl.job.sandbox === 'read-only', this.profile !== null);
+    const verdict = decide(turn.ctl.job.kind, turn.ctl.job.cwd, toolCall, turn.ctl.job.sandbox === 'read-only', this.confined);
 
     let allow = verdict === 'allow';
     if (verdict === 'ask') {
@@ -795,7 +833,10 @@ export class AntigravityAdapter implements Adapter {
         turn.ctl.progress(`allowed for this job: ${grant.label}`);
       } else {
         const reason = describeRequest(toolCall, turn.ctl.job.cwd);
-        const answer = await this.ask(turn, 'approval', reason, key ? grant : undefined);
+        const same = commandLine(toolCall.rawInput)?.trim() || reason;
+        const times = (turn.asked.get(same) ?? 0) + 1;
+        turn.asked.set(same, times);
+        const answer = await this.ask(turn, 'approval', times > 1 ? `${reason}\nAsked ${times} times this turn.` : reason, key ? grant : undefined);
         if (answer === null || !turn.alive) return cancelled;
         allow = answer.approve;
       }
@@ -900,13 +941,67 @@ export function confines(job: Pick<JobCtl['job'], 'sandbox' | 'worktree' | 'sess
 }
 
 /**
+ * How Crew starts one job's agy server inside Codex's Windows sandbox: Codex's arguments, the job's temp directory, and
+ * the folders made before it starts, which the sandbox cannot make inside folders it may only read.
+ */
+export type WindowsServer = { args: string[]; temp: string; folders: string[] };
+
+/**
+ * Windows: the sandbox for one job's agy server, and so for every command it runs, through Codex's sandbox in its
+ * unelevated mode. Writes are held to the job's worktree (its `.git` pointer excepted), its temp and evidence
+ * directories, and the confined state folder. That mode cannot refuse a read, so a command can read anything the user
+ * can, `~/.crew/token` included, and the network stays open; the elevated mode, which can, runs agy as another
+ * account, where agy cannot sign in (agy 1.5.28, Codex 0.175.0, measured 2026-12-11). Null when a path cannot reach
+ * Codex intact through cmd.exe.
+ */
+export function windowsServer(worktree: string, evidence: string | undefined, temp: string, agy: string, user: string = os.homedir()): WindowsServer | null {
+  const both = (file: string) => {
+    try {
+      return [...new Set([file, realpathSync.native(file)])];
+    } catch {
+      return [file];
+    }
+  };
+  const rules = new Map<string, string>([[':root', 'read']]);
+  const state = path.win32.join(user, '.gemini', CONFINED_STATE);
+  for (const dir of [worktree, temp, state, ...(evidence ? [evidence] : [])].flatMap(both)) rules.set(dir, 'write');
+  // Nothing above the worktree is writable, so it cannot be moved aside, and its .git pointer is kept read-only.
+  for (const dir of both(worktree)) rules.set(path.win32.join(dir, '.git'), 'read');
+  if ([...rules.keys(), agy].some((value) => /['"%\r\n]/.test(value))) return null;
+  const table = [...rules].map(([key, value]) => `'${key}'='${value}'`).join(',');
+  return {
+    temp,
+    folders: [temp, state],
+    args: [
+      'sandbox', '-c', 'windows.sandbox=unelevated', '-c', "default_permissions='crew_agy'", '-c', `permissions.crew_agy.filesystem={${table}}`,
+      '-c', 'permissions.crew_agy.network.enabled=true', '--', agy, 'acp', '--sandbox=false', '--app-data-dir', CONFINED_STATE,
+    ],
+  };
+}
+
+/** Whether Codex's unelevated sandbox starts here at all: Codex may be missing, or the daemon itself sandboxed. */
+function windowsSandboxStarts(config: Config): boolean {
+  try {
+    const shell = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
+    const codex = agentCommand(config.codex.bin, ['sandbox', '-c', 'windows.sandbox=unelevated', '-c', "default_permissions='crew_agy'", '-c', "permissions.crew_agy.filesystem={':root'='read'}", '--', shell, '/d', '/c', 'exit 0']);
+    // Once per daemon, and it holds the daemon while it runs: about a second when the sandbox is set up.
+    return spawnSync(codex.bin, codex.args, { shell: codex.shell, windowsHide: true, timeout: 20_000, stdio: 'ignore' }).status === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Antigravity for the daemon. On macOS a job that writes only inside Crew's worktrees, or not at all, goes to a server
- * confined by `serverProfile`, where an engineer's commands need no approval. A job that edits the user's own
- * directory keeps a server without that sandbox, which asks before each command, as every job does elsewhere and
- * wherever the sandbox is turned off (`antigravity.sandbox: false`) or cannot start.
+ * confined by `serverProfile`, where an engineer's commands need no approval. On Windows an engineer's job in a worktree
+ * gets a server of its own in Codex's sandbox (`windowsServer`), where its commands need no approval either, but only
+ * once the user turns that on (`antigravity.autoApprove: "worktree"`), since that sandbox lets them read anything. A job
+ * that edits the user's own directory keeps a server without a sandbox, which asks before each command, as every job
+ * does wherever the sandbox is off (`antigravity.sandbox: false` on macOS) or cannot start.
  */
 export function antigravityAdapter(config: Config, home: string = HOME, user: string = os.homedir()): Adapter {
   const open = new AntigravityAdapter(config);
+  if (process.platform === 'win32') return windowsAdapter(config, open, home);
   if (process.platform !== 'darwin') return open;
   const enabled = config.antigravity.sandbox !== false;
   // Prepared with the first job that needs it, so a machine that never runs one gets no folder and a failure here
@@ -941,6 +1036,59 @@ export function antigravityAdapter(config: Config, home: string = HOME, user: st
     shutdown: () => {
       open.shutdown();
       confined?.shutdown();
+    },
+  };
+}
+
+/**
+ * Windows: one server per engineer's job in a worktree, each sandboxed to that job's files, since Codex's sandbox takes
+ * its writable folders when it starts and cannot keep the folders above a worktree read-only as macOS's profile does.
+ * A server is dropped once idle; its session stays in the confined state folder for the job's next turn.
+ */
+function windowsAdapter(config: Config, open: AntigravityAdapter, home: string): Adapter {
+  const enabled = config.antigravity.autoApprove === 'worktree';
+  // Checked with the first job that needs it. undefined: not tried yet.
+  let starts: boolean | undefined;
+  const servers = new Map<string, AntigravityAdapter>();
+  setInterval(() => {
+    for (const [id, server] of servers) {
+      if (!server.idle) continue;
+      server.dispose();
+      servers.delete(id);
+    }
+  }, 60_000).unref();
+  const pick = ({ job }: JobCtl, turn = false): AntigravityAdapter => {
+    const held = job.sessionId ? job.capabilities?.confined === true
+      : enabled && job.kind === 'delegate' && job.sandbox !== 'read-only' && job.worktree !== null && confines(job, home);
+    if (!held) return open;
+    const running = servers.get(job.id);
+    if (running) return running;
+    if (enabled) starts ??= windowsSandboxStarts(config);
+    let launch: WindowsServer | null = null;
+    if (enabled && starts && job.worktree) {
+      const agy = agentCommand(config.antigravity.bin);
+      // Codex starts the server itself, so it needs the executable, not an npm shim.
+      if (!agy.shell) launch = windowsServer(job.worktree.path, job.evidenceDir, path.join(home, 'scratch', job.id), agy.bin);
+    }
+    if (!launch) {
+      if (!job.sessionId) return open;
+      // A session the sandboxed server opened is in its own store, which the other server does not read.
+      if (!turn) return open;
+      const why = !enabled ? 'is turned off (antigravity.autoApprove). Turn it back on and restart Crew, or start a new job.' : 'could not start. Start a new job.';
+      throw new Error(`Job ${job.id} ran on Antigravity's sandboxed server, whose sessions the other server cannot restore, and that server ${why}`);
+    }
+    const server = new AntigravityAdapter(config, null, launch);
+    servers.set(job.id, server);
+    return server;
+  };
+  return {
+    start: (ctl) => pick(ctl, true).start(ctl),
+    reply: (ctl, message) => pick(ctl, true).reply(ctl, message),
+    answer: (ctl, approve, message, opts) => pick(ctl).answer(ctl, approve, message, opts),
+    cancel: (ctl) => pick(ctl).cancel(ctl),
+    shutdown: () => {
+      open.shutdown();
+      for (const server of servers.values()) server.shutdown();
     },
   };
 }
@@ -1087,6 +1235,80 @@ function commandGrant(toolCall: { kind?: string; rawInput?: unknown; _meta?: { m
   return { program, subcommand, cwd, label: `running "${program} ${subcommand}" in ${cwd ?? 'the job workspace'}` };
 }
 
+/**
+ * PowerShell cmdlets, with the aliases pwsh has for them on Windows, that only read, filter or format. Not ForEach-Object:
+ * given a name, it calls that method on each object (`Get-Process | ForEach-Object Kill`).
+ */
+const READING_CMDLETS = new Set([
+  'get-content', 'gc', 'cat', 'type', 'get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi', 'test-path', 'resolve-path', 'rvpa',
+  'split-path', 'join-path', 'get-location', 'gl', 'pwd', 'select-string', 'sls', 'select-object', 'select', 'where-object', 'where',
+  'sort-object', 'sort', 'measure-object', 'measure', 'group-object', 'group', 'format-table', 'ft', 'format-list', 'fl',
+  'format-wide', 'fw', 'out-string', 'get-process', 'gps', 'ps', 'get-date', 'get-filehash', 'get-command', 'gcm',
+  'convertfrom-json', 'convertto-json', 'get-unique', 'gu', 'compare-object',
+]);
+const READING_GIT = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame', 'grep']);
+/** Options that make one of those git commands write a file, run a program, or work on another repository. */
+const GIT_ACTING = /^(?:-c|-C|-O)$|^--(?:output|open-files-in-pager|ext-diff|exec-path|git-dir|work-tree|no-index)/;
+const COMPARISONS = /^-(?:not|and|or|xor|[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin))$/i;
+
+/**
+ * Whether a script block only tests the object in the pipeline: `$_` and its properties, literals and comparisons. A
+ * bare word in a block is a command, a parenthesis a call, and `=` an assignment, so none passes.
+ */
+function testsOnly(body: string): boolean {
+  const rest = body.replace(/\$(?:_|PSItem)(?:\.[A-Za-z_]\w*)*|\$(?:true|false|null)\b/gi, ' V ');
+  if (/[$()=;|]/.test(rest)) return false;
+  return rest.split(/\s+/).filter(Boolean).every((token) => token === 'V' || token === 'Q' || COMPARISONS.test(token) || /^\d+(?:\.\d+)?(?:[kmgtp]b)?$/i.test(token));
+}
+
+/** Whether a literal argument, path or not, can only name something inside the job's directory. */
+function staysInside(word: string, cwd: string): boolean {
+  const value = word.replace(/^-\w+:/, '');
+  if (!value) return true;
+  if (value.startsWith('~') || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value)) return false;
+  // A network path is refused unresolved: resolving it would connect to that host, signing in as the user.
+  if (/^[\\/]{2}/.test(value)) return false;
+  if (/^[A-Za-z]:[\\/]/.test(value) || /^[\\/]/.test(value)) return isInside(cwd, value);
+  // A provider path (env:, HKLM:, a drive's own current directory as C:file) or a URL.
+  return !/^[A-Za-z][\w-]*:/.test(value);
+}
+
+/**
+ * Windows: whether a PowerShell command line only reads, inside the job's directory, so it needs nobody's approval. Each
+ * part of a pipeline or chain must be a cmdlet that reads, filters or formats, or a git command that only reads, and
+ * every literal in it must stay inside the job's directory. Anything that could run, write, expand or reach elsewhere
+ * (call and redirection operators, subexpressions, variables but a few read-only ones, type literals, splatting, `%`)
+ * fails, and the request goes to the user as before. Measured on agy 1.5.28, which sends most commands this way.
+ */
+export function readsOnly(line: string, cwd: string): boolean {
+  // pwsh 7's chain operators run each side as a pipeline of its own; both are checked below.
+  const chained = line.replace(/&&|\|\|/g, ';');
+  if (/[`&<>@[\]%\r\n\0]|::/.test(chained)) return false;
+  const literals: string[] = [];
+  // Single quotes are literal; double quotes are taken only where they expand nothing.
+  let text = chained.replace(/'([^']*)'|"([^"$]*)"/g, (_, single: string | undefined, double: string | undefined) => {
+    literals.push(single ?? double ?? '');
+    return ' Q ';
+  });
+  if (/['"]/.test(text)) return false;
+  text = text.replace(/\$(?:PID|PWD|true|false|null)\b/gi, ' V ');
+  let blocks = true;
+  text = text.replace(/\{([^{}]*)\}/g, (_, body: string) => {
+    blocks &&= testsOnly(body);
+    return ' B ';
+  });
+  if (!blocks || /[{}$()]/.test(text)) return false;
+  const parts = text.split(/[|;]/).map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  for (const part of parts) {
+    const [name, ...args] = part.split(/\s+/);
+    const program = name.toLowerCase();
+    if (program === 'git' ? !READING_GIT.has(args[0]) || args.some((arg) => GIT_ACTING.test(arg)) : !READING_CMDLETS.has(program)) return false;
+    literals.push(...args);
+  }
+  return literals.flatMap((literal) => literal.split(',')).every((word) => staysInside(word.trim(), cwd));
+}
+
 function commandGrantKey({ program, subcommand, cwd }: Grant): string | undefined {
   if (cwd === undefined) return JSON.stringify([program, subcommand, cwd]);
   try {
@@ -1106,9 +1328,10 @@ function commandGrantKey({ program, subcommand, cwd }: Grant): string | undefine
  * - Anything else (execute, delete, move, fetch, unknown kinds) is refused for a reviewer or editor. For an engineer it is
  *   the user's call, provided the request says exactly what it will do.
  * - An engineer's command is allowed when the server is confined: the sandbox, not the user, then keeps it to the job.
+ *   On Windows, so is one that only reads inside the job's directory (`readsOnly`).
  * - A read-only job changes nothing whatever its role: a question is answered by the engineer, with a reviewer's limits.
  */
-export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly = false, confined = false): 'allow' | 'ask' | { refuse: string } {
+export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly = false, confined = false, platform: NodeJS.Platform = process.platform): 'allow' | 'ask' | { refuse: string } {
   if (toolCall._meta?.mcpServerName === 'crew' && ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'].includes(toolCall._meta.mcpToolName ?? '')) return 'allow';
   const kind = toolCall.kind ?? 'other';
   // The daemon's secret is not a worker's to read, whatever the role. Commands are the user's to approve as before.
@@ -1129,8 +1352,11 @@ export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly 
     if (role !== 'delegate') return { refuse: kind };
     // A command Crew's sandbox holds needs nobody's approval. agy's own tools for the other kinds run in the server
     // itself, with its network, so they stay the user's call, as does a request that names no command.
-    const line = typeof input === 'string' ? input : input !== null && typeof input === 'object' ? COMMAND_FIELDS.map((field) => (input as Record<string, unknown>)[field]).find((value) => typeof value === 'string') : undefined;
-    if (confined && kind === 'execute' && !toolCall._meta?.mcpServerName && !toolCall._meta?.mcpToolName && typeof line === 'string' && line.trim()) return 'allow';
+    const line = commandLine(input);
+    const plain = kind === 'execute' && !toolCall._meta?.mcpServerName && !toolCall._meta?.mcpToolName && typeof line === 'string' && line.trim();
+    if (confined && plain) return 'allow';
+    // Reading inside the job's directory is part of any job: it is not put to the user.
+    if (plain && platform === 'win32' && readsOnly(line, cwd)) return 'allow';
     // A title alone may be a shortened form; the user must not approve what they cannot see in full.
     return toolCall.rawInput == null || toolCall.rawInput === '' ? { refuse: `${kind} request without its input` } : 'ask';
   }
@@ -1140,6 +1366,13 @@ export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly 
   if (paths.length === 0) return { refuse: 'edit without a path' };
   if (!paths.every((f) => isInside(cwd, f))) return { refuse: 'edit outside the workspace' };
   return paths.some((f) => isGitPath(cwd, f)) ? { refuse: 'edit inside .git' } : 'allow';
+}
+
+/** The command a request's input names, in whichever field agy put it. */
+function commandLine(input: unknown): string | undefined {
+  if (typeof input === 'string') return input;
+  if (input === null || typeof input !== 'object') return;
+  return COMMAND_FIELDS.map((field) => (input as Record<string, unknown>)[field]).find((value): value is string => typeof value === 'string');
 }
 
 /**

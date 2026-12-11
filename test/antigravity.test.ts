@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { antigravityAdapter, AntigravityAdapter, confinedEnv, confines, decide, formAnswer, formQuestions, localPath, serverProfile } from '../plugin/bridge/adapters/antigravity.ts';
+import { antigravityAdapter, AntigravityAdapter, confinedEnv, confines, decide, formAnswer, formQuestions, localPath, readsOnly, serverProfile, windowsServer } from '../plugin/bridge/adapters/antigravity.ts';
 import { tokenFile } from '../plugin/bridge/auth.ts';
 import { HOME, resolveConfig } from '../plugin/bridge/config.ts';
 import { Jobs } from '../plugin/bridge/jobs.ts';
@@ -298,7 +298,7 @@ const steerServer = (permission: boolean) => `
     else if (method === 'session/prompt' && promptId === undefined) {
       promptId = id;
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working ' } });
-      ${permission ? `send({ id: 'p', method: 'session/request_permission', params: { sessionId: 's1', toolCall: { toolCallId: 'c1', kind: 'execute', title: 'ls', rawInput: { CommandLine: 'ls' } }, options: [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }] } });` : ''}
+      ${permission ? `send({ id: 'p', method: 'session/request_permission', params: { sessionId: 's1', toolCall: { toolCallId: 'c1', kind: 'execute', title: 'npm test', rawInput: { CommandLine: 'npm test' } }, options: [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }] } });` : ''}
     } else if (method === 'session/prompt') {
       send({ id: promptId, result: { stopReason: 'end_turn' } });
       promptId = id;
@@ -626,7 +626,7 @@ test('a refused close holds a stopped session until its prompt settles', { timeo
 test('an older turn cannot send its lead decline into a follow-up', { timeout: 5000 }, async (t) => {
   const h = await heldSession(t);
   const first = await h.call('prompt');
-  const request = h.acp.onRequest('session/request_permission', { sessionId: 's1', toolCall: { kind: 'execute', title: 'ls', rawInput: 'ls' }, options: [{ kind: 'reject_once', optionId: 'no' }] });
+  const request = h.acp.onRequest('session/request_permission', { sessionId: 's1', toolCall: { kind: 'execute', title: 'npm test', rawInput: 'npm test' }, options: [{ kind: 'reject_once', optionId: 'no' }] });
   await h.jobs.reply(h.job.id, { decision: 'decline', message: 'Use the existing notes', request_id: h.job.waiting!.id });
   await request;
   h.violation();
@@ -706,12 +706,12 @@ test('unasked actions keep the mode in force when each started', { timeout: 5000
   const h = await heldSession(t);
   const first = await h.call('prompt');
   h.mode('auto');
-  const [start, finish] = ranUnasked('one', { kind: 'execute', title: 'first', rawInput: 'ls' });
+  const [start, finish] = ranUnasked('one', { kind: 'execute', title: 'first', rawInput: 'npm test' });
   h.update(start);
   (await h.call('set_mode')).resolve({});
   await tick();
   h.update(finish);
-  for (const update of ranUnasked('two', { kind: 'execute', title: 'second', rawInput: 'ls' })) h.update(update);
+  for (const update of ranUnasked('two', { kind: 'execute', title: 'second', rawInput: 'npm test' })) h.update(update);
   assert.match(h.job.notes[0], /switched to "auto".*first/);
   assert.match(h.job.notes[1], /user's Antigravity settings.*second/);
   first.resolve(endTurn);
@@ -1429,6 +1429,61 @@ test('on Windows no command offers a job grant', { timeout: 5000, skip: process.
   await h.ended(job);
 });
 
+test('a command asked again in the same turn says how often, and a late answer says who settled it', { timeout: 5000 }, async (t) => {
+  const poll = command('node sweep-status.js');
+  const h = harness(t, commandServer([[poll], [poll], [poll]]));
+  const job = await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test' });
+  const first = await h.waiting(job);
+  assert.doesNotMatch(first.reason, /Asked/);
+  await h.jobs.reply(job.id, { decision: 'approve', request_id: first.id });
+  const second = await h.waiting(job);
+  assert.notEqual(second.id, first.id);
+  assert.match(second.reason, /\nAsked 2 times this turn\.$/);
+  await assert.rejects(h.jobs.reply(job.id, { decision: 'approve', request_id: first.id, lead_session: 'lead' }), /no longer pending\. It was approved by the user \d+s ago\./);
+  await h.jobs.reply(job.id, { decision: 'deny', request_id: second.id, lead_session: 'lead' });
+  const third = await h.waiting(job);
+  assert.match(third.reason, /Asked 3 times this turn\./);
+  await assert.rejects(h.jobs.reply(job.id, { decision: 'approve', request_id: second.id }), /It was denied by the lead/);
+  await assert.rejects(h.jobs.reply(job.id, { decision: 'approve', request_id: 'unknown' }), /withdrawn unanswered/);
+  await h.jobs.reply(job.id, { decision: 'approve', request_id: third.id });
+  await h.ended(job);
+});
+
+test('the lead takes over a job\'s approvals only in the user\'s recorded words, and then the user is not asked', { timeout: 10000 }, async (t) => {
+  const h = harness(t, commandServer([[command('npm test')], [command('npm run lint')]]));
+  const hooks = (h.jobs as any).hooks;
+  let prompts = [{ text: 'Neon 요청은 리드가 전부 승인해. 테스트도 돌려도 돼', at: Date.now() }];
+  hooks.userPrompts = (session: string) => session === 'lead-1' ? prompts : [];
+  const attention: string[] = [];
+  hooks.onAttention = (job: Job, kind: string) => attention.push(`${job.id}:${kind}`);
+  const spec = { kind: 'delegate' as const, cwd: h.home, isolation: 'in_place' as const, task: 'test', lead: 'lead-1', approvals: 'lead' as const };
+  await assert.rejects(h.jobs.create({ ...spec, approved_by_user: 'approve everything' }), /no record of the user writing "approve everything"/);
+  await assert.rejects(h.jobs.create({ ...spec, lead: 'lead-2', approved_by_user: '리드가 전부 승인해' }), /no record/);
+  await assert.rejects(h.jobs.create({ ...spec, approvals: undefined, approved_by_user: '리드가 전부 승인해' }), /goes with approvals "lead"/);
+  const job = await h.jobs.create({ ...spec, approved_by_user: '리드가 전부 승인해' });
+  assert.deepEqual(job.leadApprovals?.quote, '리드가 전부 승인해');
+  const first = await h.waiting(job);
+  assert.equal(first.lead, true);
+  assert.deepEqual(attention, []);
+  await h.jobs.reply(job.id, { decision: 'approve', request_id: first.id, lead_session: 'lead-1' });
+  assert.ok(h.jobs.eventsFor(job.id, 0).some((e) => e.detail.startsWith('The lead approved, as the user allowed: execute')));
+  // Handed back, the request in front of the user is put to them.
+  const second = await h.waiting(job);
+  await h.jobs.reply(job.id, { approvals: 'user', lead_session: 'lead-1' });
+  assert.equal(job.leadApprovals, undefined);
+  assert.equal(job.waiting?.lead, undefined);
+  assert.deepEqual(attention, [`${job.id}:waiting`]);
+  await h.jobs.reply(job.id, { decision: 'deny', request_id: second.id });
+  await h.ended(job);
+  // Words found once stand for the session's later jobs, after they have left the few messages kept.
+  prompts = [];
+  const later = await h.jobs.create({ ...spec, approved_by_user: '리드가 전부 승인해' });
+  assert.equal((await h.waiting(later)).lead, true);
+  await h.jobs.reply(later.id, { decision: 'deny', request_id: later.waiting!.id, lead_session: 'lead-1' });
+  await h.jobs.reply(later.id, { decision: 'deny', request_id: (await h.waiting(later)).id, lead_session: 'lead-1' });
+  await h.ended(later);
+});
+
 test('a read-only Antigravity job refuses commands without offering a grant', { timeout: 5000 }, async (t) => {
   const h = harness(t, commandServer([[command('npm test'), command('npm run lint')]]));
   const job = await h.ended(await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test', ask: true }));
@@ -1533,6 +1588,56 @@ test('a job goes to the confined server when its files are Crew\'s to hold, and 
   assert.equal(confines({ ...job, sessionId: 's1' }, home), false);
   assert.equal(confines({ ...job, sessionId: 's1', capabilities: { filesystem: '', network: 'on', plugins: [], confined: true } }, home), true);
   assert.equal(confines({ ...job, sandbox: 'read-only', sessionId: 's1' }, home), false);
+});
+
+test('a PowerShell command that only reads inside the job\'s directory is not put to the user on Windows', () => {
+  const work = process.platform === 'win32' ? 'C:\\work\\repo' : '/work/repo';
+  for (const line of [
+    'Get-Process node -ErrorAction SilentlyContinue | Select-Object Id,CPU,WS; Get-Content log.txt -Tail 15',
+    'Get-Process -Id $PID | Select-Object -Property Id,ProcessName',
+    "Select-String -Path src\\*.ts -Pattern 'TODO|FIXME' -Context 2,3 | Measure-Object",
+    'Get-ChildItem -Recurse -Filter *.ts | Where-Object { $_.Length -gt 10kb -and $_.Name -notlike \'*.d.ts\' } | Sort-Object Length -Descending | Select-Object -First 5',
+    'git status --short && git diff --stat || git log -5 --oneline',
+    'Get-Content results.json | ConvertFrom-Json | Format-Table',
+  ]) assert.equal(readsOnly(line, work), true, line);
+  for (const line of [
+    // Writes, runs, or calls a method.
+    'Get-Content a.txt | Set-Content b.txt', 'npm test', 'Get-Process node | ForEach-Object Kill', 'Get-Process | Where-Object { $_.Kill() }',
+    'Get-Process | Where-Object { Remove-Item x }', 'Get-Content a.txt > b.txt', '& ./run.ps1', 'Get-Content (Invoke-Expression x)',
+    'Get-Process | Select-Object @{n=\'x\';e={1}}', '[IO.File]::ReadAllText(\'x\')', 'git commit -m x', 'git diff --output=x', 'git -C .. status',
+    'Get-Content x; Start-Sleep 60',
+    // Reaches outside the job's directory, or into what a variable or provider names.
+    'Get-Content ~\\.crew\\token', 'Get-Content ..\\..\\secret', 'Get-ChildItem env:', 'Get-Content $env:USERPROFILE\\x', 'Get-Content "$HOME\\x"',
+    'Get-Item HKLM:\\SOFTWARE', 'Get-Content \\\\server\\share\\x',
+  ]) assert.equal(readsOnly(line, work), false, line);
+  if (process.platform === 'win32') {
+    assert.equal(readsOnly('Get-Content C:\\work\\repo\\log.txt -Tail 5', work), true);
+    assert.equal(readsOnly('Get-Content -Path:C:\\work\\other\\log.txt', work), false);
+    assert.equal(readsOnly("Get-Content 'C:\\Users\\me\\.crew\\token'", work), false);
+  }
+  const read = command('Get-Content log.txt -Tail 15');
+  assert.equal(decide('delegate', work, read, false, false, 'win32'), 'allow');
+  // POSIX shells read the same text differently; and only an engineer's job runs commands.
+  assert.equal(decide('delegate', work, read, false, false, 'darwin'), 'ask');
+  assert.deepEqual(decide('polish', work, read, false, false, 'win32'), { refuse: 'execute' });
+  assert.equal(decide('delegate', work, { ...read, _meta: { mcpServerName: 'other' } }, false, false, 'win32'), 'ask');
+});
+
+test('a job\'s Windows server may write only its worktree, temp, evidence and agy\'s confined state, and never the .git pointer', () => {
+  const user = 'C:\\Users\\someone';
+  const worktree = 'C:\\Users\\someone\\.crew\\worktrees\\repo-1234\\ag-1\\repo';
+  const server = windowsServer(worktree, 'C:\\Users\\someone\\.crew\\evidence\\ag-1', 'C:\\Users\\someone\\.crew\\scratch\\ag-1', 'C:\\agy\\agy.exe', user)!;
+  assert.equal(server.temp, 'C:\\Users\\someone\\.crew\\scratch\\ag-1');
+  assert.deepEqual(server.folders, [server.temp, 'C:\\Users\\someone\\.gemini\\antigravity-crew']);
+  const rules = server.args.find((arg) => arg.startsWith('permissions.crew_agy.filesystem='))!;
+  assert.equal(rules, `permissions.crew_agy.filesystem={':root'='read','${worktree}'='write','C:\\Users\\someone\\.crew\\scratch\\ag-1'='write','C:\\Users\\someone\\.gemini\\antigravity-crew'='write','C:\\Users\\someone\\.crew\\evidence\\ag-1'='write','${worktree}\\.git'='read'}`);
+  // The unelevated mode: the elevated one runs agy as another account, where it cannot sign in.
+  assert.deepEqual(server.args.slice(0, 3), ['sandbox', '-c', 'windows.sandbox=unelevated']);
+  assert.ok(server.args.includes('permissions.crew_agy.network.enabled=true'));
+  assert.deepEqual(server.args.slice(server.args.indexOf('--')), ['--', 'C:\\agy\\agy.exe', 'acp', '--sandbox=false', '--app-data-dir', 'antigravity-crew']);
+  // A path cmd.exe or Codex's TOML would read differently.
+  assert.equal(windowsServer("C:\\it's\\repo", undefined, 'C:\\t', 'C:\\agy.exe', user), null);
+  assert.equal(windowsServer('C:\\100%\\repo', undefined, 'C:\\t', 'C:\\agy.exe', user), null);
 });
 
 test('a confined server\'s environment has no secrets and no SSH agent, but keeps agy\'s own sign-in', () => {

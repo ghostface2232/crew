@@ -304,8 +304,8 @@ button:hover{text-decoration:underline}
   });
   // The content's height, without the room the frame adds: reporting the frame's own height would keep it from ever shrinking.
   // Measured once there is content, and after every render, since content shorter than the frame leaves the card's box unchanged.
-  // Sent only when it changes: the card's box follows the frame, so each resize the host makes fires the observer, and
-  // answering it with the same height again restarts the host's resize, which shook the card's bottom edge in both hosts.
+  // Sent only when it changes: the card's box follows the frame, so a resize the host makes can fire the observer with the
+  // height it already has. Those repeats are a suspected, unconfirmed cause of the card's bottom edge shaking in both hosts.
   let reported = null;
   const report = (height) => {
     if (height === reported) return;

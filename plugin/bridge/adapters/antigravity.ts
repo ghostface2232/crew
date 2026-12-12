@@ -1260,9 +1260,9 @@ const TEXT_COMMANDS = new Set(['get-content', 'gc', 'cat', 'type', 'select-strin
 const GIT_ACTING = ['output', 'open-files-in-pager', 'ext-diff', 'exec-path', 'git-dir', 'work-tree', 'no-index'];
 
 /** Whether a git argument, quoted or not, is one of those options, an extension of one, or an abbreviation git accepts. */
-function gitActs(arg: string): boolean {
+function gitActs(arg: string, subcommand: string): boolean {
   // git grep's -O opens the matches in a program named right after it, and can follow other short options (-nO).
-  if (/^-(?:[cC]$|[^-]*O)/.test(arg)) return true;
+  if (/^-[cCO]$/.test(arg) || (subcommand === 'grep' && /^-[^-]*O/.test(arg))) return true;
   const name = /^--([^=]+)/.exec(arg)?.[1];
   return name !== undefined && GIT_ACTING.some((option) => name.startsWith(option) || option.startsWith(name));
 }
@@ -1313,8 +1313,9 @@ export function readsOnly(line: string, cwd: string): boolean {
     return ` Q${literals.length - 1} `;
   });
   if (!apart || /['"]/.test(text)) return false;
-  // Constants only: $PWD can be assigned, through -OutVariable.
-  text = text.replace(/\$(?:PID|true|false|null)\b(?![.:])/gi, ' V ');
+  // Constants only, as $PWD can be assigned through -OutVariable, and standing alone or as a switch's value: PowerShell
+  // joins one to the word it touches too.
+  text = text.replace(/(^|[\s,|;{}]|\s-[a-z]+:)\$(?:PID|true|false|null)(?=$|[\s,|;{}])/gi, '$1 V ');
   let blocks = true;
   text = text.replace(/\{([^{}]*)\}/g, (_, body: string) => {
     blocks &&= testsOnly(body);
@@ -1331,8 +1332,10 @@ export function readsOnly(line: string, cwd: string): boolean {
       const program = name.toLowerCase();
       // Quoted arguments are checked as the program receives them.
       const args = words.map((word) => /^Q\d+$/.test(word) ? literals[Number(word.slice(1))] : word);
-      if (program === 'git' ? !READING_GIT.has(args[0]) || args.some(gitActs) : !READING_CMDLETS.has(program)) return false;
+      if (program === 'git' ? !READING_GIT.has(args[0]) || args.some((arg) => gitActs(arg, args[0])) : !READING_CMDLETS.has(program)) return false;
       if (PATH_CMDLETS.has(program) && !lists || ['select-string', 'sls'].includes(program) && !searchable) return false;
+      // Windows PowerShell 5.1 passes a quote inside an argument on unescaped, and the program splits the argument there.
+      if (program === 'git' && args.some((arg) => /"|\\$/.test(arg))) return false;
       // Select-Object -ExpandProperty, however abbreviated, passes on a property's text instead of the file.
       const listing = LISTING_CMDLETS.has(program) && !(/^select/.test(program) && args.some((arg) => /^-e/i.test(arg)));
       lists &&= listing;

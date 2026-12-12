@@ -49,7 +49,7 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 | `GET /api/leads/:id` | | The lead with `entries` |
 | `POST /api/leads/:id/messages` | `{requestId, text, images?}` | The lead |
 | `POST /api/leads/:id/decide` | `{approvalId, decision: "approve" \| "deny" \| "allow_for_lead", message?}` | The lead. `message` goes with a denial to Claude Code; Codex takes none. 409 when the approval is no longer open |
-| `POST /api/leads/:id/stop` | | Interrupts the turn, denies open approvals, and leaves the lead idle |
+| `POST /api/leads/:id/stop` | | Interrupts the turn, denies open approvals, and leaves the lead idle, or failed if its last turn failed |
 | `POST /api/leads/:id/release` | | `{lead, command}` |
 | `POST /api/lead-default` | `{host, model?, effort?}` | The saved default |
 | `POST /api/projects/open` (secret only) | `{path}` | `{project}`, after which the daemon knows the folder |

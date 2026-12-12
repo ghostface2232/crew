@@ -91,6 +91,8 @@ struct LeadPanelView: View {
             do { fetched = try await store.conversation(id); error = "" }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
+        // Taken over as they arrive, since the log drops old arrivals and what was fetched would then show through.
+        .onChange(of: store.leadLog[id]) { _, log in if let log { fetched = mergeEntries(fetched, log) } }
         .alert("Continue in a terminal?", isPresented: $confirmingRelease) {
             Button("Cancel", role: .cancel) {}
             Button("Continue") { if let lead { Task { await store.releaseLead(lead) } } }

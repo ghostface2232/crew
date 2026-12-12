@@ -1602,6 +1602,7 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     "git log --oneline --name-only -- 'src/a b.ts'",
     'Get-Content results.json | ConvertFrom-Json | Format-Table',
     "Get-ChildItem -Recurse -Filter *.ts | Where-Object Length -gt 10 | Select-Object -First 3 | Get-Content | Select-String 'TODO'",
+    'Get-ChildItem -Recurse:$true | Where-Object { $_.PSIsContainer -eq $false }', 'git log -STODO --oneline', "git grep -n 'TODO'",
     "git diff --stat | Select-String 'src'", "Get-Content 'a.txt','b.txt'; Get-ChildItem src | Get-FileHash",
   ]) assert.equal(readsOnly(line, work), true, line);
   for (const line of [
@@ -1621,6 +1622,10 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     "Get-Content 'a\u2019; Remove-Item x; \u2018b'", 'Get-Content \u201ca\u201d', 'git diff \u2013\u2013output=x', 'Get-Content a\u0085Remove-Item x',
     // A quoted part joined to the word it touches.
     "Get-Content C':\\x'", "Get-Content .'.\\secret'", "Get-ChildItem env':'", "Get-Content 'C''\\x'", 'Get-Content "."".\\x"',
+    // A constant joined to a word, which PowerShell expands to the rest of it.
+    'git log -1 -$null-output=src/a.ts', 'git grep -$null-open-files-in-pager=program x', 'Get-Content C:$null\\x',
+    // A quote or final backslash that Windows PowerShell 5.1 passes on unescaped, splitting the argument.
+    `git grep '-n" "-Oprogram" "x'`, `git log -1 'HEAD" "--output=src/x'`, "git grep 'a b\\' 'c -Oprogram'",
     // A variable's members, and one that can be assigned.
     'Get-ChildItem $PWD.Drive.Root', 'Get-Content list.txt -OutVariable PWD; Get-Content $PWD',
     // Paths that arrive through the pipeline.

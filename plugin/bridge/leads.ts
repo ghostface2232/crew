@@ -357,7 +357,8 @@ export class Leads {
       this.hostTurns.delete(id);
     }
     // A failed lead has no turn to stop, and as an idle one it would send its unread messages again at once.
-    if (record.lead.state !== 'stopped' && record.lead.state !== 'failed') {
+    if (record.lead.state === 'failed') this.update(record, 'Turn failed');
+    else if (record.lead.state !== 'stopped') {
       record.lead.state = 'idle';
       this.update(record, 'Idle');
     }

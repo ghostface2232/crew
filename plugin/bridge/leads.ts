@@ -57,6 +57,7 @@ interface RecordData {
   grants: string[];
   sessionReady?: true;
   turn?: Turn;
+  hostTurn?: true;
   retryAt?: number;
   backoff?: number;
 }
@@ -71,8 +72,13 @@ export interface LeadTurn {
   note(text: string): void;
   approve(request: ApprovalInput, signal?: AbortSignal): Promise<Answer>;
 }
+export interface HostTurn {
+  ctl: LeadTurn;
+  end(error?: Error): void;
+}
 export interface LeadHost {
-  open(session: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean): Promise<void>;
+  open(session: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean,
+    beginHostTurn: () => HostTurn | undefined): Promise<void>;
   turn(input: LeadInput, ctl: LeadTurn): Promise<void>;
   steer?(input: LeadInput): Promise<boolean>;
   close(shutdown?: boolean): Promise<void> | void;
@@ -135,6 +141,7 @@ export class Leads {
   private records = new Map<string, RecordData>();
   private hosts = new Map<string, LeadHost>();
   private active = new Map<string, Active>();
+  private hostTurns = new Map<string, Active>();
   private due = new Map<string, number>();
   private releasing = new Set<string>();
   private stopping = new Map<string, Promise<AppLead>>();
@@ -183,6 +190,10 @@ export class Leads {
       for (const entry of record.entries) if (entry.kind === 'user' && !entry.queued && lead.session) this.hooks.prompt(lead.session, entry.text, entry.at);
       if (!inTurn(lead.state)) continue;
       this.expire(record);
+      if (record.hostTurn) {
+        record.turn ??= { messages: [] };
+        delete record.hostTurn;
+      }
       if (record.turn?.resumed) {
         delete record.turn;
         this.fail(record, 'Crew restarted twice during this turn. Send a message to continue.');
@@ -277,7 +288,8 @@ export class Leads {
 
   decide(id: string, approvalId: string, decision: LeadDecision, message?: string): AppLead {
     const record = this.record(id);
-    const active = this.active.get(id);
+    const foreground = this.active.get(id);
+    const active = foreground?.pending.has(approvalId) ? foreground : this.hostTurns.get(id);
     const pending = active?.pending.get(approvalId);
     if (!active || !pending || active.abort.signal.aborted) throw new LeadConflict('The approval is no longer open.');
     if (decision === 'allow_for_lead' && !pending.key) throw new Error('This action can only be approved once.');
@@ -291,7 +303,10 @@ export class Leads {
       throw err;
     }
     if (decision === 'allow_for_lead') {
-      for (const [other, request] of active.pending) if (request.key === pending.key) this.settle(record, active, other, 'allowed', { approved: true });
+      for (const turn of [this.active.get(id), this.hostTurns.get(id)]) {
+        if (!turn) continue;
+        for (const [other, request] of turn.pending) if (request.key === pending.key) this.settle(record, turn, other, 'allowed', { approved: true });
+      }
     }
     return record.lead;
   }
@@ -313,20 +328,24 @@ export class Leads {
   private async stopTurn(record: RecordData): Promise<AppLead> {
     const { id } = record.lead;
     const active = this.active.get(id);
-    if (active && !active.abort.signal.aborted) {
-      for (const key of active.pending.keys()) this.settle(record, active, key, 'denied', { approved: false, stopped: true, message: 'The user stopped the turn.' });
-      active.abort.abort(new Error('The user stopped the turn.'));
-      if (record.turn?.offer && !active.started) this.delivery.retract(record.turn.offer);
+    const background = this.hostTurns.get(id);
+    if (active || background) {
+      for (const turn of [active, background]) {
+        if (!turn) continue;
+        for (const key of turn.pending.keys()) this.settle(record, turn, key, 'denied', { approved: false, stopped: true, message: 'The user stopped the turn.' });
+        turn.abort.abort(new Error('The user stopped the turn.'));
+      }
+      if (record.turn?.offer && !active?.started) this.delivery.retract(record.turn.offer);
       if (record.turn) this.sent(record, record.turn.messages, false);
       delete record.turn;
+      delete record.hostTurn;
       this.update(record, 'Stopping the turn');
       // Let protocol responses for the denied approvals reach the host before it is interrupted.
       await new Promise<void>((resolve) => setImmediate(resolve));
       await this.closeHost(id);
-    }
-    if (active) {
-      await active.task;
+      await active?.task;
       this.active.delete(id);
+      this.hostTurns.delete(id);
     }
     if (record.lead.state !== 'stopped') {
       record.lead.state = 'idle';
@@ -339,7 +358,7 @@ export class Leads {
   async release(id: string): Promise<{ lead: AppLead; command: string }> {
     const record = this.record(id);
     const { lead } = record;
-    if (inTurn(lead.state) || this.releasing.has(id) || this.stopping.has(id) || this.active.has(id) || record.queue.length) throw new LeadConflict('Stop the current turn before releasing this conversation.');
+    if (inTurn(lead.state) || this.releasing.has(id) || this.stopping.has(id) || this.active.has(id) || this.hostTurns.has(id) || record.queue.length) throw new LeadConflict('Stop the current turn before releasing this conversation.');
     if (!lead.session) throw new LeadConflict('This conversation has no session to resume.');
     if (lead.state !== 'stopped') {
       this.releasing.add(id);
@@ -434,7 +453,7 @@ export class Leads {
 
   private schedule(record: RecordData): void {
     const { lead } = record;
-    if (this.closing || this.active.has(lead.id) || this.stopping.has(lead.id) || this.releasing.has(lead.id) || lead.state === 'stopped' || lead.state === 'failed') return;
+    if (this.closing || this.active.has(lead.id) || this.hostTurns.has(lead.id) || this.stopping.has(lead.id) || this.releasing.has(lead.id) || lead.state === 'stopped' || lead.state === 'failed') return;
     if (record.turn) {
       this.run(record, record.turn);
       return;
@@ -489,20 +508,20 @@ export class Leads {
     void active.task.catch((err) => this.hooks.log(`Lead ${lead.id}: ${(err as Error).message}`));
   }
 
-  private async drive(record: RecordData, active: Active, turn: Turn): Promise<void> {
+  private turnControl(record: RecordData, active: Active, turn?: Turn): LeadTurn {
     const { lead } = record;
     const live = () => !this.closing && !active.abort.signal.aborted;
-    const ctl: LeadTurn = {
+    return {
       signal: active.abort.signal,
       started: () => {
         if (!live() || active.started) return;
         active.started = true;
-        this.sent(record, turn.messages);
-        lead.state = active.pending.size ? 'waiting' : 'working';
-        this.update(record, 'Reading the message');
+        if (turn) this.sent(record, turn.messages);
+        lead.state = lead.approvals.length ? 'waiting' : 'working';
+        this.update(record, lead.approvals.length ? 'Waiting for approval' : turn ? 'Reading the message' : 'Handling a background task');
         this.steer(record);
       },
-      phase: (phase) => { if (live() && !active.pending.size && lead.phase !== line(phase)) this.update(record, phase); },
+      phase: (phase) => { if (live() && !lead.approvals.length && lead.phase !== line(phase)) this.update(record, phase); },
       model: (model, effort) => {
         if (!live() || (!model && !effort)) return;
         if (model) lead.resolvedModel = model;
@@ -524,6 +543,46 @@ export class Leads {
       },
       approve: (request, signal) => this.approve(record, active, request, signal),
     };
+  }
+
+  private beginHostTurn(record: RecordData, host: LeadHost): HostTurn | undefined {
+    const { lead } = record;
+    if (this.closing || this.hosts.get(lead.id) !== host || this.stopping.has(lead.id) ||
+      this.releasing.has(lead.id) || this.hostTurns.has(lead.id) || lead.state === 'stopped' || lead.state === 'failed') return;
+    const active: Active = { abort: new AbortController(), pending: new Map(), started: false };
+    const ctl = this.turnControl(record, active);
+    this.hostTurns.set(lead.id, active);
+    record.hostTurn = true;
+    lead.turns++;
+    ctl.started();
+    return { ctl, end: (error) => {
+      if (this.closing || active.abort.signal.aborted || this.hostTurns.get(lead.id) !== active) return;
+      this.expire(record, active);
+      this.hostTurns.delete(lead.id);
+      delete record.hostTurn;
+      const foreground = this.active.get(lead.id);
+      if (error && !foreground) this.fail(record, error.message);
+      else {
+        if (error) ctl.note(error.message);
+        this.afterTurn(record, foreground);
+      }
+      // A second host turn can already be in the same read as this result.
+      queueMicrotask(() => this.schedule(record));
+    } };
+  }
+
+  private afterTurn(record: RecordData, remaining?: Active): void {
+    const { lead } = record;
+    if (lead.approvals.length) lead.state = 'waiting';
+    else if (!remaining) lead.state = 'idle';
+    else lead.state = remaining.started ? 'working' : 'starting';
+    this.update(record, { waiting: 'Waiting for approval', idle: 'Idle', working: 'Working', starting: 'Opening a turn' }[lead.state]);
+  }
+
+  private async drive(record: RecordData, active: Active, turn: Turn): Promise<void> {
+    const { lead } = record;
+    const live = () => !this.closing && !active.abort.signal.aborted;
+    const ctl = this.turnControl(record, active, turn);
     try {
       const host = this.hosts.get(lead.id) ?? this.factory(lead);
       this.hosts.set(lead.id, host);
@@ -532,7 +591,7 @@ export class Leads {
         lead.session = session;
         if (ready) record.sessionReady = true;
         this.update(record);
-      }, record.sessionReady === true);
+      }, record.sessionReady === true, () => this.beginHostTurn(record, host));
       if (!live()) return;
       const text = [turn.resumed ? RESTART_NOTE : '', turn.offer?.text, ...turn.messages.map((message) => message.text)].filter(Boolean).join('\n\n');
       await host.turn({ text, images: turn.messages.flatMap((message) => message.images ?? []) }, ctl);
@@ -544,8 +603,7 @@ export class Leads {
       delete record.turn;
       delete record.retryAt;
       delete record.backoff;
-      lead.state = 'idle';
-      this.update(record, 'Idle');
+      this.afterTurn(record, this.hostTurns.get(lead.id));
     } catch (err) {
       if (!live()) return;
       this.expire(record, active);
@@ -554,14 +612,18 @@ export class Leads {
         this.delivery.retract(turn.offer);
         record.backoff = Math.min((record.backoff ?? 15_000) * 2, 600_000);
         record.retryAt = Date.now() + record.backoff;
-        lead.state = 'idle';
         ctl.note(`Could not open the Crew news turn: ${(err as Error).message}`);
-        this.update(record, 'Waiting to retry Crew news');
+        this.afterTurn(record, this.hostTurns.get(lead.id));
+        if (lead.state === 'idle') this.update(record, 'Waiting to retry Crew news');
       } else {
         this.sent(record, turn.messages, false);
-        this.fail(record, (err as Error).message);
+        const background = this.hostTurns.get(lead.id);
+        if (background) {
+          ctl.note((err as Error).message);
+          this.afterTurn(record, background);
+        } else this.fail(record, (err as Error).message);
       }
-      await this.closeHost(lead.id);
+      if (!this.hostTurns.has(lead.id)) await this.closeHost(lead.id);
     }
   }
 
@@ -611,8 +673,8 @@ export class Leads {
     record.lead.approvals = record.lead.approvals.filter((approval) => approval.id !== id);
     const entry = record.entries.find((entry) => entry.seq === pending.seq);
     if (entry?.kind === 'approval') entry.decision = decision;
-    record.lead.state = active.pending.size > 1 ? 'waiting' : 'working';
-    try { this.update(record, active.pending.size > 1 ? 'Waiting for approval' : 'Working'); }
+    record.lead.state = record.lead.approvals.length ? 'waiting' : 'working';
+    try { this.update(record, record.lead.approvals.length ? 'Waiting for approval' : 'Working'); }
     catch (err) {
       Object.assign(record.lead, before);
       if (entry?.kind === 'approval') delete entry.decision;

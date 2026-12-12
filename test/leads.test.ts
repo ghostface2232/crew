@@ -106,22 +106,70 @@ const session = args[args.indexOf(resume ? '--resume' : '--session-id') + 1];
 const mode = ${JSON.stringify(mode)};
 log({ method: resume ? 'resume' : 'start', session });
 let turn = 0;
-const result = (text) => send({ type: 'result', subtype: 'success', result: text });
+let backgroundApproval = false;
+let crossing = false;
+const init = () => send({ type: 'system', subtype: 'init', session_id: session, permissionMode: mode, model: 'fake-claude' });
+const result = (text, origin) => send({ type: 'result', subtype: 'success', result: text, origin });
+const say = (text) => send({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+const finishBackground = () => {
+  log({ method: 'background-result' });
+  result('Background completed', { kind: 'task-notification', producer: 'session-task' });
+};
+const background = (approval) => {
+  for (const subtype of ['task_updated', 'task_notification', 'background_tasks_changed']) {
+    send({ type: 'system', subtype, task_id: 'background' });
+  }
+  init();
+  say('Background follow-up');
+  if (approval) {
+    backgroundApproval = true;
+    send({ type: 'control_request', request_id: 'background-permission', request: { subtype: 'can_use_tool', tool_name: 'Bash',
+      input: { command: 'echo background' } } });
+  } else finishBackground();
+};
 read.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.type === 'control_request') {
     send({ type: 'control_response', response: { request_id: msg.request_id, subtype: 'success', response: { mode: 'default' } } });
+    if (msg.request.subtype === 'interrupt') log({ method: 'interrupt' });
     return;
   }
   if (msg.type === 'control_response') {
     log({ method: 'decided', response: msg.response.response });
     if (msg.response.response.behavior === 'allow') log({ method: 'tool-ran' });
-    result('Claude approval settled');
+    if (backgroundApproval && msg.response.request_id === 'background-permission') {
+      backgroundApproval = false;
+      if (msg.response.response.behavior === 'allow') finishBackground();
+    } else result('Claude approval settled');
     return;
   }
   const text = msg.message.content.find(input => input.type === 'text')?.text || '';
   log({ method: 'turn', text });
-  if (!turn++) send({ type: 'system', subtype: 'init', session_id: session, permissionMode: mode, model: 'fake-claude' });
+  turn++;
+  // In a crossing, Claude is still on its way into the background turn when the message arrives.
+  if (!crossing) init();
+  if (text === 'Run a long command') {
+    for (const subtype of ['task_started', 'task_notification']) send({ type: 'system', subtype, task_id: 'command' });
+  }
+  if (text === 'Run a background task' || text === 'Run a crossing background task') {
+    crossing = text.includes('crossing');
+    send({ type: 'system', subtype: 'task_started', task_id: 'background' });
+    say('Started the background task');
+    result('Started the background task');
+    if (!crossing) setTimeout(() => background(true), 100);
+    return;
+  }
+  if (crossing) {
+    crossing = false;
+    background(false);
+    setTimeout(() => {
+      init();
+      say('Answer to ' + text);
+      log({ method: 'user-result', text });
+      result('Answer to ' + text);
+    }, 300);
+    return;
+  }
   if (text.startsWith('Approval') || mode !== 'default') {
     send({ type: 'control_request', request_id: 'permission-' + turn, request: { subtype: 'can_use_tool', tool_name: 'Bash',
       input: { command: text.includes('other') ? 'echo other' : 'echo repeat' } } });
@@ -548,4 +596,71 @@ test('Codex relays file, permission and MCP requests and completes an unknown re
   ]);
   assert.equal(answers[3].error.code, -32601);
   assert.ok(ended.entries.some((entry: any) => entry.kind === 'error' && /item\/newProtocol/.test(entry.text)));
+});
+
+test('Claude opens an approval turn after its background task, ahead of queued messages and news', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Run a background task');
+  const waiting = await until(() => h.get(id), (lead) => lead.state === 'waiting');
+  assert.equal(waiting.turns, 2);
+  assert.equal(waiting.latest, 'Background follow-up');
+  assert.equal((await h.call('GET', '/api/health')).active, 1);
+  await assert.rejects(h.post('/api/shutdown', { ifIdle: true }), { status: 409 });
+  assert.deepEqual(waiting.entries.filter((entry: any) => entry.kind === 'user' || entry.kind === 'crew').map((entry: any) => entry.text),
+    ['Run a background task']);
+  h.news(waiting.session, 'cx-000005');
+  await h.send(id, 'Message during background work');
+  await delay(2300);
+  assert.equal((await h.get(id)).entries.at(-1).queued, true);
+  assert.equal(h.log().filter((event) => event.method === 'turn').length, 1);
+  await h.post(`/api/leads/${id}/decide`, { approvalId: waiting.approvals[0].id, decision: 'approve' });
+  const after = await h.idle(id, 4);
+  assert.deepEqual(h.log().filter((event) => ['turn', 'background-result'].includes(event.method)).map((event) => event.text ?? event.method).slice(0, 3),
+    ['Run a background task', 'background-result', 'Message during background work']);
+  assert.equal(after.entries.filter((entry: any) => entry.kind === 'crew').length, 1);
+  assert.deepEqual(h.claude.recentPrompts(waiting.session).map((prompt) => prompt.text), ['Run a background task', 'Message during background work']);
+});
+
+test('a command that Claude reports as a task inside a turn opens no background turn after it', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Run a long command');
+  await h.idle(id, 1);
+  await h.send(id, 'Next message');
+  const lead = await h.idle(id, 2);
+  assert.deepEqual(lead.entries.filter((entry: any) => entry.kind === 'lead').map((entry: any) => entry.text), ['Claude response', 'Claude response']);
+});
+
+test('a Claude background result crossing a user input leaves that input running until its own result', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Run a crossing background task');
+  await h.idle(id, 1);
+  await h.send(id, 'Crossing message');
+  await until(h.log, (events) => events.some((event) => event.method === 'background-result'));
+  await h.send(id, 'After the crossing');
+  const lead = await h.idle(id, 4);
+  assert.deepEqual(lead.entries.filter((entry: any) => entry.kind === 'lead').map((entry: any) => entry.text),
+    ['Started the background task', 'Background follow-up', 'Answer to Crossing message', 'Claude response']);
+  const trace = h.log();
+  assert.ok(trace.findIndex((event) => event.method === 'user-result') < trace.findIndex((event) => event.text === 'After the crossing'));
+});
+
+test('Claude background turns resume after a restart and can be stopped with an approval open', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Run a background task');
+  const waiting = () => until(() => h.get(id), (lead) => lead.state === 'waiting');
+  await waiting();
+  h.restart();
+  const resumed = await h.idle(id, 2);
+  assert.equal(resumed.entries.filter((entry: any) => entry.kind === 'user').length, 1);
+  assert.match(h.log().filter((event) => event.method === 'turn').at(-1).text, /Crew restarted.*Check the working tree/);
+  await h.send(id, 'Run a background task', 'run-another');
+  const active = await waiting();
+  assert.equal(active.turns, 4);
+  assert.equal((await h.post(`/api/leads/${id}/stop`)).state, 'idle');
+  assert.equal(h.log().filter((event) => event.method === 'decided').at(-1).response.behavior, 'deny');
+  assert.ok(h.log().some((event) => event.method === 'interrupt'));
 });

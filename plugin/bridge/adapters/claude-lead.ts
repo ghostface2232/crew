@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { tokenFile } from '../auth.ts';
-import type { AppLead, LeadHost, LeadInput, LeadTurn } from '../leads.ts';
+import type { AppLead, HostTurn, LeadHost, LeadInput, LeadTurn } from '../leads.ts';
 import { isGitPath, isInside, repoRoot } from '../git.ts';
 import { killProcessTree } from '../rpc.ts';
 import { clipEnd } from '../text.ts';
@@ -13,6 +13,19 @@ import { CLAUDE_STREAM_ARGS, claudeControlResponse, commandGrantKey, EDIT_TOOLS,
 import type { ToolInput } from './claude.ts';
 import { leadPrompt } from './lead-prompt.ts';
 
+interface Output {
+  ctl: LeadTurn;
+  text: boolean;
+}
+interface RequestedTurn extends Output {
+  result: PromiseWithResolvers<void>;
+  /** Claude has started reading it. */
+  began?: true;
+}
+interface BackgroundTurn extends Output {
+  host: HostTurn;
+  done: PromiseWithResolvers<void>;
+}
 interface Process {
   child: ChildProcessWithoutNullStreams;
   closed: PromiseWithResolvers<void>;
@@ -26,7 +39,11 @@ interface Process {
   effort?: string;
   unexpected?: string;
   agents: Set<string>;
-  running?: { ctl: LeadTurn; result: PromiseWithResolvers<void>; text: boolean };
+  requested?: RequestedTurn;
+  background?: BackgroundTurn;
+  output?: Output;
+  taskNotified?: true;
+  beginHostTurn: () => HostTurn | undefined;
   approvals: Map<string, AbortController>;
   confirmSession: () => void;
 }
@@ -47,7 +64,7 @@ export class ClaudeAppLead implements LeadHost {
     this.port = port;
   }
 
-  async open(known: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean): Promise<void> {
+  async open(known: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean, beginHostTurn: () => HostTurn | undefined): Promise<void> {
     const current = this.process;
     if (current) {
       if (!current.closing && current.child.exitCode === null && current.child.signalCode === null && current.child.stdin.writable) {
@@ -79,7 +96,7 @@ export class ClaudeAppLead implements LeadHost {
       throw err;
     }
     const proc: Process = { child, files, validated: false, closing: false, ready: Promise.withResolvers(), closed: Promise.withResolvers(),
-      agents: new Set(), approvals: new Map(), confirmSession: () => { if (!sessionReady) reserve(session, true); } };
+      agents: new Set(), approvals: new Map(), beginHostTurn, confirmSession: () => { if (!sessionReady) reserve(session, true); } };
     this.process = proc;
     let stderr = '';
     readline.createInterface({ input: child.stdout }).on('line', (line) => this.line(proc, line));
@@ -93,7 +110,7 @@ export class ClaudeAppLead implements LeadHost {
       const detail = proc.unexpected || stderr.trim().split(/\r?\n/).pop();
       const error = new Error(`Claude Code exited (${signal ?? code ?? 'launch failed'})${detail ? `: ${detail}` : ''}.`);
       proc.ready.reject(error);
-      proc.running?.result.reject(error);
+      this.endTurns(proc, error);
       for (const control of proc.approvals.values()) control.abort();
       try { fs.rmSync(files, { recursive: true, force: true, maxRetries: 5 }); }
       finally { proc.closed.resolve(); }
@@ -103,11 +120,14 @@ export class ClaudeAppLead implements LeadHost {
     return proc.ready.promise;
   }
 
-  turn(input: LeadInput, ctl: LeadTurn): Promise<void> {
+  async turn(input: LeadInput, ctl: LeadTurn): Promise<void> {
     const proc = this.process;
-    if (!proc || proc.closing) throw new Error('Claude Code is no longer running.');
+    if (!proc) throw new Error('Claude Code is no longer running.');
+    while (proc.background) await proc.background.done.promise;
+    if (proc !== this.process || proc.closing || ctl.signal.aborted) throw new Error('Claude Code is no longer running this turn.');
     const result = Promise.withResolvers<void>();
-    proc.running = { ctl, result, text: false };
+    proc.requested = { ctl, result, text: false };
+    proc.output = proc.requested;
     if (proc.validated) {
       ctl.model(proc.model, proc.effort);
       ctl.started();
@@ -136,7 +156,7 @@ export class ClaudeAppLead implements LeadHost {
       fs.rmSync(proc.files, { recursive: true, force: true, maxRetries: 5 });
       return;
     }
-    if (proc.running) this.write(proc, { type: 'control_request', request_id: 'crew-interrupt', request: { subtype: 'interrupt' } });
+    if (proc.requested || proc.background) this.write(proc, { type: 'control_request', request_id: 'crew-interrupt', request: { subtype: 'interrupt' } });
     proc.child.stdin.end();
     const timer = setTimeout(() => killProcessTree(proc.child), 2000);
     try { await proc.closed.promise; }
@@ -153,12 +173,12 @@ export class ClaudeAppLead implements LeadHost {
     clearTimeout(proc.modeTimer);
     const error = new Error(reason);
     proc.ready.reject(error);
-    proc.running?.result.reject(error);
+    this.endTurns(proc, error);
     killProcessTree(proc.child);
   }
 
   private idle(proc: Process): void {
-    if (proc !== this.process || proc.closing || proc.running || proc.agents.size) return;
+    if (proc !== this.process || proc.closing || proc.requested || proc.background || proc.agents.size) return;
     clearTimeout(proc.idle);
     proc.idle = setTimeout(() => void this.closeProcess(), 10 * 60_000).unref();
   }
@@ -168,7 +188,7 @@ export class ClaudeAppLead implements LeadHost {
     try { message = JSON.parse(line); }
     catch { return; }
     if (proc !== this.process || proc.closing || !message) return;
-    const run = proc.running;
+    const run = proc.output;
     const ctl = run?.ctl;
     if (message.type === 'control_response') {
       const response = message.response;
@@ -186,21 +206,37 @@ export class ClaudeAppLead implements LeadHost {
         this.rejectMode(proc, `Claude Code reported unexpected permissions or session (${message.permissionMode ?? 'unknown mode'}).`);
         return;
       }
+      const background = !proc.background && (proc.taskNotified || (proc.validated && !proc.requested));
       proc.validated = true;
       proc.model = typeof message.model === 'string' ? message.model : undefined;
       proc.effort = typeof message.effort === 'string' ? message.effort : undefined;
       clearTimeout(proc.modeTimer);
       proc.ready.resolve();
-      ctl?.model(proc.model, proc.effort);
-      ctl?.started();
+      if (background) {
+        delete proc.taskNotified;
+        const host = proc.beginHostTurn();
+        if (host) {
+          clearTimeout(proc.idle);
+          proc.background = { ctl: host.ctl, host, done: Promise.withResolvers<void>(), text: false };
+          proc.output = proc.background;
+        }
+      } else if (proc.requested) {
+        proc.requested.began = true;
+        proc.output = proc.requested;
+      }
+      proc.output?.ctl.model(proc.model, proc.effort);
+      proc.output?.ctl.started();
     } else if (message.type === 'system' && message.subtype === 'task_started' && message.task_id) {
       proc.agents.add(message.task_id);
       clearTimeout(proc.idle);
     } else if (message.type === 'system' && message.subtype === 'task_notification') {
       proc.agents.delete(message.task_id);
+      // Any command that runs a few seconds reports here too, and a running turn takes the notice in itself. Only one that
+      // finds Claude between turns opens a turn.
+      if (!proc.requested?.began && !proc.background) proc.taskNotified = true;
       this.idle(proc);
     } else if (message.type === 'control_request' && typeof message.request_id === 'string') {
-      void this.permission(proc, message.request_id, message.request).catch((err) => {
+      void this.permission(proc, message.request_id, message.request, ctl).catch((err) => {
         ctl?.note(`Claude approval failed: ${(err as Error).message}`);
         this.write(proc, claudeControlResponse(message.request_id, { behavior: 'deny', message: 'Crew could not record the approval.' }));
       });
@@ -214,20 +250,47 @@ export class ClaudeAppLead implements LeadHost {
         } else if (block.type === 'tool_use' && typeof block.name === 'string') ctl.phase(toolDetail(block.name, block.input ?? {}));
         else if (block.type === 'thinking') ctl.phase('Thinking');
       }
-    } else if (run && ctl && message.type === 'result') {
-      if (message.is_error || message.subtype !== 'success' || !proc.validated) {
-        run.result.reject(new Error(message.result || message.errors?.join('\n') || 'Claude Code did not complete the turn in default permissions.'));
-      } else {
-        if (!run.text && typeof message.result === 'string') ctl.message(message.result);
-        run.result.resolve();
+    } else if (message.type === 'result') {
+      // Claude can open a task-notification turn just before our input reaches it.
+      // A result without that origin belongs to the input we sent, even if both turns are open.
+      const background = message.origin?.kind === 'task-notification';
+      const finished = background ? proc.background : proc.requested;
+      if (!finished) return;
+      const error = message.is_error || message.subtype !== 'success' || !proc.validated
+        ? new Error(message.result || message.errors?.join('\n') || 'Claude Code did not complete the turn in default permissions.')
+        : undefined;
+      // Claude runs one turn at a time, so a background turn still open when ours ends was ours all along.
+      const mistaken = background ? undefined : proc.background;
+      if (!error && !finished.text && !mistaken?.text && typeof message.result === 'string') finished.ctl.message(message.result);
+      if (background) this.endBackground(proc, error);
+      else {
+        const requested = proc.requested!;
+        proc.requested = undefined;
+        this.endBackground(proc);
+        proc.output = undefined;
+        if (error) requested.result.reject(error);
+        else requested.result.resolve();
       }
-      proc.running = undefined;
       this.idle(proc);
     }
   }
 
-  private async permission(proc: Process, id: string, request: any): Promise<void> {
-    const ctl = proc.running?.ctl;
+  private endBackground(proc: Process, error?: Error): void {
+    const background = proc.background;
+    if (!background) return;
+    proc.background = undefined;
+    if (proc.output === background) proc.output = proc.requested;
+    background.done.resolve();
+    background.host.end(error);
+  }
+
+  private endTurns(proc: Process, error: Error): void {
+    proc.requested?.result.reject(error);
+    proc.requested = undefined;
+    this.endBackground(proc, error);
+  }
+
+  private async permission(proc: Process, id: string, request: any, ctl?: LeadTurn): Promise<void> {
     const deny = (message: string) => this.write(proc, claudeControlResponse(id, { behavior: 'deny', message }));
     if (request?.subtype !== 'can_use_tool' || typeof request.tool_name !== 'string') {
       ctl?.note(`Crew declined an unsupported Claude Code request: ${request?.subtype ?? 'unknown'}.`);

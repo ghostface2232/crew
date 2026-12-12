@@ -12,10 +12,11 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 
 ## Turns
 
-- **The daemon opens every turn**, on a user message or on Crew news for the session. News waits two seconds so that jobs ending together share a turn, and a turn that cannot start gives its offer back and backs off, from 30 seconds to 10 minutes. There is no cap on turns: each needs a message or news that was not offered before.
+- **The daemon opens turns** on a user message or Crew news. News waits two seconds so that jobs ending together share a turn, and a turn that cannot start gives its offer back and backs off, from 30 seconds to 10 minutes.
+- **Claude Code can open a turn** after a background task finishes. Crew records its responses and approvals in the conversation and waits for it to finish before sending a message or news. When a message crosses a task notification on the wire, Claude's result origin identifies which turn ended.
 - **One waker.** A session the daemon owns is left out of every other wake path: `/api/lead/watch` gives it no watcher, its Stop hook is offered no news, and `CodexLeads` queues it no notes. Otherwise the same news would open two turns. A watcher also holds a `claude -p` process open after its turn (30 seconds in a check on Claude Code 2.1.346, 2026-12-12).
 - **Receipts.** The news text carries its receipt, and the lead acknowledges it as any lead does. A turn that ended well does not acknowledge news, since it does not show that the lead acted on it.
-- **Not the user's words.** Turns opened for news are not recorded as user prompts, so a worker's reviewer is never shown Crew's text as the user's approval.
+- **Not the user's words.** Crew records user prompts only for messages the user sends. News and Claude's background task turns add no user prompt.
 - **A message during a turn** joins a Codex turn with `turn/steer` and is queued for Claude's next turn.
 - **State comes from the host's protocol,** not from hooks, which Codex runs only once the user trusts them. A Claude Code `SessionEnd` comes with every process exit and ends neither the lead nor its missions.
 - **Restart.** A turn cut off by a daemon restart is resumed once, with a note telling the lead to check the working tree before it goes on. If that turn is cut off too, the lead is `failed` and waits for the user. A working or waiting lead keeps the daemon from replacing itself.

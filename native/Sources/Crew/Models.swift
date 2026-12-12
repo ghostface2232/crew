@@ -455,7 +455,7 @@ struct WorkflowRun: Codable, Sendable, Identifiable, Equatable {
     var activeAt: Double
     var done: Int
 }
-struct ModelChoice: Codable, Sendable, Identifiable, Equatable { var id: String; var name: String; var efforts: [String]? }
+struct ModelChoice: Codable, Sendable, Identifiable, Equatable { var id: String; var name: String; var efforts: [String]?; var defaultEffort: String? }
 struct Worker: Codable, Sendable, Equatable { var name: String; var resume: String; var enabled: Bool; var models: [ModelChoice]? }
 /// Claude Code's aliases for its newest model of each family, and the efforts `claude --effort` takes, as the daemon
 /// validates them. The daemon lists no Claude models: Claude Code has no listing to read.
@@ -859,6 +859,7 @@ struct BoardState: Codable, Sendable, Equatable {
             upsert(&items, try decoder.decode(AppLead.self, from: event.data))
             leads = items
         case "leadDefault": leadDefault = try decoder.decode(LeadChoice?.self, from: event.data)
+        case "leadHosts": leadHosts = try decoder.decode([String: LeadHost].self, from: event.data)
         case "openedProjects": openedProjects = try decoder.decode([String].self, from: event.data)
         case "usage": usage = try decoder.decode(Usage.self, from: event.data)
         case "preset":

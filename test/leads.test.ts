@@ -234,7 +234,7 @@ function harness(t: TestContext, mode: 'default' | 'bypassPermissions' = 'defaul
       boardAsset: () => undefined, sealedEvidence: () => false, broadcast, broadcastJob: () => {},
       state: () => ({ openedProjects: leads.openedProjects, leads: leads.list() }),
       PORT: 0, TOKEN: 'fake', VERSION: '', BUILD: '', PLUGIN_ROOT: '', mutatingPosts: 0, PARTIAL_ENV: false, healthProof: () => undefined,
-      leadChoice, leadInput, requestId, projectRoot, canonicalPath, saveLeadDefault,
+      leadChoice, leadInput, requestId, projectRoot, canonicalPath, saveLeadDefault, liveConfig: () => ({}), refreshLeadEfforts: () => {},
       HttpError: class extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } },
     });
     route = vm.runInContext(knownCode + readerCode + routeCode + '\nroute', context);

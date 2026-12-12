@@ -45,7 +45,7 @@ test('state and phase broadcasts carry job summaries independent of history leng
   const context = vm.createContext({
     jobs: { list: () => jobs, recent: [] }, missions: { list: () => [] }, pulls: { list: () => [] }, pullView: () => {},
     liveConfig: () => config, config, refreshAntigravityModels: () => {}, claude: { sessions: new Map() },
-    leads: { list: () => [], openedProjects: [] }, installedLeadBin: () => false, codexModels: () => [], claudeModels: [],
+    leads: { list: () => [], openedProjects: [] }, refreshLeadEfforts: () => {}, leadHosts: () => ({}),
     VERSION: '', ROLE_INFO: [], codex: {}, agents: () => ({}), usage: { current: () => ({}) }, modelScores: () => [],
     jobSummary, broadcast: (kind: string, value: unknown) => events.push([kind, value]),
     loadJobs: (hooks: object) => hooks,

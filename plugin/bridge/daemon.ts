@@ -39,6 +39,8 @@ import { runbook } from './runbook.ts';
 import { checks as setupChecks, PACKAGED, prunePlugins, register, registered, registrationMoved, SetupCache, trustCodexHooks } from './setup.ts';
 import type { Registration, SetupItem } from './setup.ts';
 import { toastCommand } from './toast.ts';
+import { claudeEfforts, codexEfforts } from './lead-defaults.ts';
+import type { LeadEfforts } from './lead-defaults.ts';
 import { ANTIGRAVITY_MODELS, antigravityModels, codexModels } from './tiers.ts';
 import type { ModelChoice } from './tiers.ts';
 import { appendInstructions, instructionsFile, readInstructions, saveLanguage, saveLeadDefault, savePeerRatings, saveProgressCards, savePreset, saveProjectSettings, saveRoles, saveTurnTokenBudget, writeInstructions } from './settings.ts';
@@ -467,9 +469,41 @@ function installedLeadBin(bin: string): boolean {
 const claudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']]
   .map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS }));
 
+/**
+ * What each host runs at when the user picks no effort. The hosts are asked when a client reads the state or saves a
+ * lead, at most once a minute, and the clients hear of a change.
+ */
+const leadEfforts: Record<'codex' | 'claude', LeadEfforts> = { codex: { models: {} }, claude: { models: {} } };
+let leadEffortsNext = 0;
+function refreshLeadEfforts(live: Config): void {
+  if (Date.now() < leadEffortsNext) return;
+  leadEffortsNext = Date.now() + 60_000;
+  const before = JSON.stringify(leadEfforts);
+  const ask = async (host: 'codex' | 'claude', bin: string, read: () => Promise<LeadEfforts>) => {
+    if (!installedLeadBin(bin)) return;
+    // Without an answer the last one stands.
+    try { leadEfforts[host] = await read(); }
+    catch (err) { log(`${host} default effort: ${(err as Error).message}`); }
+  };
+  void Promise.all([
+    ask('codex', live.codex.bin, () => codexEfforts(live.codex.bin)),
+    ask('claude', live.claude.bin, () => claudeEfforts(live.claude.bin, claudeModels.map((model) => model.id))),
+  ]).then(() => { if (JSON.stringify(leadEfforts) !== before) broadcast('leadHosts', leadHosts(liveConfig())); });
+}
+
+function leadHosts(live: Config) {
+  const host = (id: 'codex' | 'claude', models: ModelChoice[]) => ({
+    available: installedLeadBin(live[id].bin),
+    models: models.map((model) => ({ ...model, defaultEffort: leadEfforts[id].models[model.id] })),
+    defaultEffort: leadEfforts[id].effort,
+  });
+  return { codex: host('codex', codexModels()), claude: host('claude', claudeModels) };
+}
+
 function state() {
   const live = liveConfig();
   refreshAntigravityModels(live);
+  refreshLeadEfforts(live);
   return {
     version: VERSION,
     notifications: { enabled: config.notify, onDone: config.notifyOnDone },
@@ -478,10 +512,7 @@ function state() {
     jobs: jobs.list().map(jobSummary),
     leads: leads.list(),
     leadDefault: live.lead,
-    leadHosts: {
-      codex: { available: installedLeadBin(live.codex.bin), models: codexModels() },
-      claude: { available: installedLeadBin(live.claude.bin), models: claudeModels },
-    },
+    leadHosts: leadHosts(live),
     openedProjects: leads.openedProjects,
     missions: missions.list(),
     pulls: pulls.list().map(pullView),
@@ -909,6 +940,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
   if (method === 'POST' && pathname === '/api/lead-default') {
     const saved = saveLeadDefault(HOME, await readJson(req));
     broadcast('leadDefault', saved);
+    refreshLeadEfforts(liveConfig());
     return saved;
   }
   if (method === 'POST' && pathname === '/api/leads') {

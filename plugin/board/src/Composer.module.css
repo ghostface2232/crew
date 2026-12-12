@@ -66,6 +66,7 @@
 .effort { margin-top: 4px; padding: 2px 0 6px; box-shadow: 0 -1px var(--hairline); }
 .effort > p { display: flex; align-items: center; gap: 6px; min-height: 30px; }
 .effort > p b { color: var(--label); font-weight: 550; }
+.effort > p span { font-weight: 450; }
 .effort > p button { width: 22px; min-height: 22px; padding: 0; margin-inline-start: auto; border-radius: 50%; corner-shape: round; background: none; color: var(--secondary); justify-content: center; pointer-events: auto; }
 .track { --knob: 26px; --x: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--at)); position: relative; height: var(--knob); margin: 0 10px 4px; border-radius: 999px; corner-shape: round; background: var(--fill-strong); touch-action: none; cursor: pointer; }
 .track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

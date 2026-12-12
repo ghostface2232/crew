@@ -1660,6 +1660,37 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(stops == [0, 0, 0, 1, 2, 4, 4])
         #expect(EffortBar.stop(at: 100, width: 226, count: 1) == 0)
     }
+    @Test func anEffortLeftToTheHostIsTheModelsOwnDefault() {
+        let hosts = ["codex": LeadHost(available: true, models: [ModelChoice(id: "a", name: "A", defaultEffort: "low"), ModelChoice(id: "b", name: "B")], defaultEffort: "high")]
+        func effort(_ model: String?) -> String? { LeadPicker.defaultEffort(LeadChoice(host: "codex", model: model), hosts: hosts) }
+        #expect(effort(nil) == "high" && effort("a") == "low" && effort("b") == nil)
+    }
+    @Test func aPressOnTheComposersFootKeepsTheFocusInItsField() async throws {
+        func field(in view: NSView) -> NSTextView? { view as? NSTextView ?? view.subviews.lazy.compactMap(field).first }
+        let defaults = try #require(UserDefaults(suiteName: "crew-tests-\(UUID().uuidString)"))
+        let store = CrewStore(api: CrewAPI(port: 0), defaults: defaults)
+        let size = NSSize(width: 700, height: 300)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: ComposerView(store: store).frame(width: size.width, height: size.height, alignment: .bottom))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let text = try #require(field(in: host))
+        window.makeFirstResponder(text)
+        // The composer opens up.
+        try await Task.sleep(for: .milliseconds(700))
+        func press(_ y: CGFloat) throws {
+            endEditing(at: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 350, y: y), modifierFlags: [], timestamp: 0,
+                                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        // Between the chips, then on the page above.
+        try press(22)
+        #expect(window.firstResponder === text)
+        try press(280)
+        #expect(window.firstResponder !== text)
+    }
     @Test func theMessageFieldHasAScrollerOnlyPastItsLimit() throws {
         func scroll(in view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(scroll).first }
         for (text, scrolls) in [("", false), ("a\nb\nc", false), (String(repeating: "line\n", count: 40), true)] {

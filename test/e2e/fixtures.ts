@@ -131,7 +131,7 @@ export function fixture(): Omit<BoardState, 'jobs'> & { jobs: BoardJob[] } {
     leadDefault: { host: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
     leadHosts: {
       codex: { available: true, models: [
-        { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', efforts: ['low', 'medium', 'high', 'xhigh'] },
+        { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' },
         { id: 'gpt-6.2-luna', name: 'GPT-6.2 Luna', efforts: ['low', 'medium'] },
       ] },
       claude: { available: true, models: [{ id: 'opus', name: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }] },

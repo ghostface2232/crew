@@ -133,36 +133,38 @@ private struct MessageTextView: NSViewRepresentable {
     }
 }
 
-/// Ends typing in the view it lies behind on a click outside it or Escape, as a web page's field does; AppKit keeps the
-/// focus where it was through a click on anything that takes no keys.
-struct EndsTyping: NSViewRepresentable {
+/// Lies behind a field and the controls around it. A press anywhere on it keeps the typing going, where the app's click
+/// monitor (`endEditing`) would end it and the press's own tap take it up again, and Escape ends it.
+struct TypingArea: NSViewRepresentable {
     var active: Bool
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) { view.active = active }
     static func dismantleNSView(_ view: Probe, coordinator: ()) { view.active = false }
+    @MainActor static func holds(_ event: NSEvent) -> Bool {
+        guard let area = Probe.typing, event.window === area.window else { return false }
+        return area.bounds.contains(area.convert(event.locationInWindow, from: nil))
+    }
     final class Probe: NSView {
+        fileprivate static weak var typing: Probe?
         private var monitor: Any?
         var active = false {
             didSet {
                 guard active != oldValue else { return }
+                if active { Self.typing = self } else if Self.typing === self { Self.typing = nil }
                 if let monitor { NSEvent.removeMonitor(monitor) }
-                monitor = active ? NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
-                    let handled = MainActor.assumeIsolated { self?.handle(event) ?? false }
+                monitor = active ? NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    let handled = MainActor.assumeIsolated { self?.escape(event) ?? false }
                     return handled ? nil : event
                 } : nil
             }
         }
         /// Whether the event is used up.
-        private func handle(_ event: NSEvent) -> Bool {
-            guard let window, event.window === window, let typing = window.firstResponder as? NSTextView else { return false }
-            if event.type == .keyDown {
-                // Before the detail panel's close button, whose shortcut is Escape too. An input method takes its own.
-                guard event.keyCode == 53, !typing.hasMarkedText() else { return false }
-                window.makeFirstResponder(nil)
-                return true
-            }
-            if !bounds.contains(convert(event.locationInWindow, from: nil)) { window.makeFirstResponder(nil) }
-            return false
+        private func escape(_ event: NSEvent) -> Bool {
+            // Before the detail panel's close button, whose shortcut is Escape too. An input method takes its own.
+            guard event.keyCode == 53, let window, event.window === window,
+                  let typing = window.firstResponder as? NSTextView, !typing.hasMarkedText() else { return false }
+            window.makeFirstResponder(nil)
+            return true
         }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }

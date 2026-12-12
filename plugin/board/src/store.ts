@@ -161,6 +161,9 @@ export class BoardStore {
       case 'leadDefault':
         this.update({ leadDefault: value as BoardState['leadDefault'] });
         break;
+      case 'leadHosts':
+        this.update({ leadHosts: value as BoardState['leadHosts'] });
+        break;
       case 'openedProjects':
         this.update({ openedProjects: value as string[] });
         break;

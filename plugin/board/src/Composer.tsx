@@ -414,6 +414,7 @@ function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; stat
             <EffortBar
               efforts={efforts}
               value={choice.effort}
+              fallback={model ? model.defaultEffort : state.leadHosts?.[choice.host]?.defaultEffort}
               pick={(effort) => choose({ host: choice.host, ...(choice.model ? { model: choice.model } : {}), ...(effort ? { effort } : {}) })}
             />
           )}
@@ -424,14 +425,15 @@ function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; stat
 }
 
 /**
- * The efforts a model takes, as stops on a bar. Left to the host, the bar is empty and has no knob. A drag is picked
- * where it ends, so one drag saves once.
+ * The efforts a model takes, as stops on a bar. Left to the host, it stands at the host's default, or is empty where
+ * that is not known. A drag is picked where it ends, so one drag saves once.
  */
-function EffortBar({ efforts, value, pick }: { efforts: string[]; value?: string; pick: (effort?: string) => void }) {
+function EffortBar({ efforts, value, fallback, pick }: { efforts: string[]; value?: string; fallback?: string; pick: (effort?: string) => void }) {
   const [dragged, setDragged] = useState<number | null>(null);
-  const at = dragged ?? efforts.indexOf(value ?? '');
+  const at = dragged ?? efforts.indexOf(value ?? fallback ?? '');
   const last = efforts.length - 1;
-  const name = at < 0 ? t('Default') : effortName(efforts[at]);
+  const name = at < 0 ? '' : effortName(efforts[at]);
+  const byDefault = !value && dragged === null;
   const set = (index: number) => { if (efforts[index] !== value) pick(efforts[index]); };
   const stop = (event: ReactPointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -443,7 +445,8 @@ function EffortBar({ efforts, value, pick }: { efforts: string[]; value?: string
     <div className={styles.effort}>
       <p className="menu-label">
         {t('Effort')}
-        <b>{name}</b>
+        {name && <b>{name}</b>}
+        {byDefault && <span>{t('Default')}</span>}
         {value && <button type="button" aria-label={t('Use Default')} title={t('Use Default')} onClick={() => pick()}><Icon icon={ArrowResetRegular} size={13} /></button>}
       </p>
       <div
@@ -454,7 +457,7 @@ function EffortBar({ efforts, value, pick }: { efforts: string[]; value?: string
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={Math.max(0, at)}
-        aria-valuetext={name}
+        aria-valuetext={byDefault ? [name, t('Default')].filter(Boolean).join(', ') : name}
         data-unset={at < 0 || undefined}
         style={{ '--at': last ? Math.max(0, at) / last : 0 } as CSSProperties}
         onPointerDown={(event) => {

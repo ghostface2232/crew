@@ -256,6 +256,7 @@ private struct LeadReplyField: View {
         .background(WorkspaceStyle.surface, in: shape)
         .overlay(shape.strokeBorder(focused ? Palette.accent : WorkspaceStyle.hairline, lineWidth: focused ? WorkspaceStyle.focusOutline : 1))
         .contentShape(shape).onTapGesture { focusRequest += 1 }
+        .background { TypingArea(active: focused) }
         .disabled(!store.connected)
     }
 }

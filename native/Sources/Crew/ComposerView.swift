@@ -59,7 +59,7 @@ struct ComposerView: View {
             .overlay { shape.strokeBorder(contrast == .increased ? Palette.contrastStroke : WorkspaceStyle.hairline) }
             .contentShape(shape)
             .onTapGesture { fieldFocus += 1 }
-            .background { EndsTyping(active: focused) }
+            .background { TypingArea(active: focused) }
             .shadow(color: Palette.panelShadow, radius: WorkspaceStyle.composerShadowRadius, y: WorkspaceStyle.composerShadowOffset)
             .dropDestination(for: URL.self) { urls, _ in if mode == .lead { _ = add(urls) } }
             .disabled(sending)
@@ -141,12 +141,16 @@ struct ComposerView: View {
             else { chip(nil, String(localized: "Choose Lead"), trailing: "chevron.down") }
         }
         .buttonStyle(.plain).accessibilityLabel("Lead").help("Lead")
-        .popover(isPresented: $choosingLead, arrowEdge: .top) {
-            LeadPicker(hosts: store.state.leadHosts ?? [:], choice: choice) { next in
-                Task {
-                    do { try await store.saveLeadDefault(next); error = "" } catch { self.error = error.localizedDescription }
+        // On the chip's arrow, which stays put while a pick changes the chip's words, and so its width.
+        .overlay(alignment: .trailing) {
+            Color.clear.frame(width: IconButton.diameter).allowsHitTesting(false)
+                .popover(isPresented: $choosingLead, arrowEdge: .top) {
+                    LeadPicker(hosts: store.state.leadHosts ?? [:], choice: choice) { next in
+                        Task {
+                            do { try await store.saveLeadDefault(next); error = "" } catch { self.error = error.localizedDescription }
+                        }
+                    }
                 }
-            }
         }
     }
     private var modeChip: some View {
@@ -308,6 +312,10 @@ struct LeadPicker: View {
         if let model { return models.first { $0.id == model }?.efforts ?? [] }
         return (models.first?.efforts ?? []).filter { effort in models.allSatisfy { $0.efforts?.contains(effort) == true } }
     }
+    static func defaultEffort(_ choice: LeadChoice, hosts: [String: LeadHost]) -> String? {
+        guard let host = hosts[choice.host] else { return nil }
+        return choice.model == nil ? host.defaultEffort : host.models.first { $0.id == choice.model }?.defaultEffort
+    }
     /// A new model drops an effort it does not take.
     static func choice(_ current: LeadChoice, model: String?, among models: [ModelChoice]) -> LeadChoice {
         let accepts = models.first { $0.id == model }?.efforts
@@ -341,7 +349,7 @@ struct LeadPicker: View {
                 let efforts = Self.efforts(choice.model, among: models)
                 if !efforts.isEmpty {
                     Divider()
-                    EffortBar(efforts: efforts, value: choice.effort) { choose(LeadChoice(host: choice.host, model: choice.model, effort: $0)) }
+                    EffortBar(efforts: efforts, value: choice.effort, fallback: Self.defaultEffort(choice, hosts: hosts)) { choose(LeadChoice(host: choice.host, model: choice.model, effort: $0)) }
                 }
             }
         }
@@ -355,17 +363,20 @@ struct LeadPicker: View {
     }
 }
 
-/// The efforts a model takes, as stops on a bar. Left to the host, the bar is empty and has no knob. A drag is picked
-/// where it ends, so one drag saves once.
+/// The efforts a model takes, as stops on a bar. Left to the host, it stands at the host's default, or is empty where
+/// that is not known. A drag is picked where it ends, so one drag saves once.
 struct EffortBar: View {
     let efforts: [String]
     let value: String?
+    var fallback: String? = nil
     let pick: (String?) -> Void
     @State private var dragged: Int?
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var at: Int? { dragged ?? value.flatMap(efforts.firstIndex) }
-    private var name: String { at.map { localizedCrewLabel(efforts[$0].capitalized) } ?? String(localized: "Default") }
+    private var at: Int? { dragged ?? (value ?? fallback).flatMap(efforts.firstIndex) }
+    private var name: String? { at.map { localizedCrewLabel(efforts[$0].capitalized) } }
+    private var byDefault: Bool { value == nil && dragged == nil }
+    private var spoken: String { [name, byDefault ? String(localized: "Default") : nil].compactMap { $0 }.joined(separator: ", ") }
 
     /// The stop nearest to a point along the bar. Stops sit half the bar's height in from its ends, where the knob fits.
     static func stop(at x: CGFloat, width: CGFloat, count: Int) -> Int {
@@ -382,7 +393,8 @@ struct EffortBar: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.s) {
                 Text("Effort").foregroundStyle(.secondary)
-                Text(name)
+                if let name { Text(name) }
+                if byDefault { Text("Default").font(Typeface.caption).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
                 if value != nil {
                     Button { pick(nil) } label: { Image(systemName: "arrow.counterclockwise") }
@@ -396,7 +408,7 @@ struct EffortBar: View {
                 .overlay { if focused { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
                 .onKeyPress(.rightArrow) { step(1); return .handled }
                 .onKeyPress(.leftArrow) { step(-1); return .handled }
-                .accessibilityElement().accessibilityLabel("Effort").accessibilityValue(name)
+                .accessibilityElement().accessibilityLabel("Effort").accessibilityValue(spoken)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment: step(1)

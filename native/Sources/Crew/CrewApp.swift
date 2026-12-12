@@ -220,17 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // A click outside the field being edited ends the editing. AppKit otherwise keeps the cursor in a text
         // view until another one takes it, so a message box stayed active after clicking anywhere else.
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            MainActor.assumeIsolated {
-                // Hit-tested from the frame view, which holds the toolbar too; its point is in window coordinates.
-                if let window = event.window, let editor = window.firstResponder as? NSTextView,
-                   let frame = window.contentView?.superview, let hit = frame.hitTest(event.locationInWindow) {
-                    // The editor's own scroll bars and any text field, the search field among them, keep editing.
-                    let keeps = sequence(first: hit, next: \.superview).contains { view in
-                        view is NSText || view is NSTextField || view === editor.enclosingScrollView
-                    }
-                    if !keeps { window.makeFirstResponder(nil) }
-                }
-            }
+            MainActor.assumeIsolated { endEditing(at: event) }
             return event
         }
         // SwiftUI's toolbar search has no width setting and sizes its field past the system item's preferred width.
@@ -714,4 +704,16 @@ private struct WindowAccessor: NSViewRepresentable {
             if let window { DispatchQueue.main.async { self.resolve(window) } }
         }
     }
+}
+
+/// Ends the editing in a window that was clicked outside the field being edited.
+@MainActor func endEditing(at event: NSEvent) {
+    // Hit-tested from the frame view, which holds the toolbar too; its point is in window coordinates.
+    guard let window = event.window, let editor = window.firstResponder as? NSTextView, !TypingArea.holds(event),
+          let frame = window.contentView?.superview, let hit = frame.hitTest(event.locationInWindow) else { return }
+    // The editor's own scroll bars and any text field, the search field among them, keep editing.
+    let keeps = sequence(first: hit, next: \.superview).contains { view in
+        view is NSText || view is NSTextField || view === editor.enclosingScrollView
+    }
+    if !keeps { window.makeFirstResponder(nil) }
 }

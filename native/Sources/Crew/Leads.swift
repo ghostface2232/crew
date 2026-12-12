@@ -92,7 +92,7 @@ struct LeadChoice: Codable, Sendable, Equatable {
     var model: String?
     var effort: String?
 }
-struct LeadHost: Codable, Sendable, Equatable { var available: Bool; var models: [ModelChoice] }
+struct LeadHost: Codable, Sendable, Equatable { var available: Bool; var models: [ModelChoice]; var defaultEffort: String? }
 let leadHostOrder = ["codex", "claude"]
 
 /// A model as its host's list names it, or "Opus 5.5" for a Claude model ID, which no list has.

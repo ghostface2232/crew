@@ -55,8 +55,8 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 
 - `project` must be one the daemon knows, as elsewhere. Only a desktop app, which holds the secret and has a folder picker, can add one.
 - `images` holds up to four `{name, type, data}` with base64 PNG, JPEG, GIF, or WebP data. These two routes accept bodies of up to 20 MB.
-- `GET /api/state` and the first stream frame add `openedProjects` (paths opened with `/api/projects/open`), `leads`, `leadDefault` (null until the user has chosen), and `leadHosts`: `{codex: {available, models}, claude: {available, models}}` with each model's `id`, `name`, and `efforts`.
-- The stream sends `lead` (a lead without entries), `leadEntry` (`{id, entry}`, sent again with the same `seq` when an entry changes), `leadDefault`, and `openedProjects` (the whole list).
+- `GET /api/state` and the first stream frame add `openedProjects` (paths opened with `/api/projects/open`), `leads`, `leadDefault` (null until the user has chosen), and `leadHosts`: `{codex: {available, models}, claude: {available, models}}` with each model's `id`, `name`, and `efforts`. `defaultEffort`, on a host for its default model and on each model, is what runs when no effort is picked: the daemon asks each host without a turn (Codex `config/read` and `model/list`, Claude Code `get_settings`), so the user's own settings count. It is absent until a host has answered.
+- The stream sends `lead` (a lead without entries), `leadEntry` (`{id, entry}`, sent again with the same `seq` when an entry changes), `leadDefault`, `leadHosts`, and `openedProjects` (the whole list).
 
 ```ts
 interface AppLead {
@@ -86,7 +86,7 @@ type LeadEntry = { seq: number; at: number } & (
 
 - **Composer.** It floats at the bottom center of a project's Overview, with the page scrolling under it. Idle, it is one line with **+** and Send. Focus, a draft, or an open menu expands it and shows the project and lead chips. It replaces the New Job button; **N** focuses it from any page.
 - **Project chip.** A project's page names that project. Under All Projects the user picks one, and the desktop apps add *Open Folder…*.
-- **Lead chip.** It picks the host, model, and effort. Effort is a bar with one stop per level the model takes, empty while it is left to the host. The last choice becomes the default. On first use nothing is picked for the user: the chip says *Choose Lead*, and Send opens it, because the choice decides whose usage the command spends.
+- **Lead chip.** It picks the host, model, and effort. Effort is a bar with one stop per level the model takes, which shows the host's own default until one is picked. The last choice becomes the default. On first use nothing is picked for the user: the chip says *Choose Lead*, and Send opens it, because the choice decides whose usage the command spends.
 - **The + menu.** *Add Images…*, *Quick Question* (a read-only worker, no lead), and *Add to Instructions*. The last two turn the lead chip into a removable chip naming that mode.
 - **Mission cards** stay compact: who leads, with its model, and the lead's latest line. No card has a reply field.
 - **Lead panel.** A click on the card of a mission an app lead owns opens the lead where a job's details open, with Conversation, Plan, and Jobs. Conversation holds the thread, approval cards, and the reply field. While the panel is open, the composer centers in the space left beside it. Approvals are also in Needs You.

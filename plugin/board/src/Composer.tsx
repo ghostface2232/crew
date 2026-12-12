@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import {
-  AddRegular, ArrowUp16Filled, Checkmark16Regular, ChevronDown12Regular, Dismiss12Regular, ErrorCircleRegular,
+  AddRegular, ArrowResetRegular, ArrowUp16Filled, Checkmark16Regular, ChevronDown12Regular, Dismiss12Regular, ErrorCircleRegular,
   FolderOpenRegular, FolderRegular, ImageAddRegular, NotebookAddRegular, QuestionCircleRegular, StackRegular,
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
@@ -57,6 +57,10 @@ export function StartComposer({ state, project, names, projects, field, open }: 
   const [mode, setMode] = useState<Mode>('lead');
   const [chosen, setChosen] = useState('');
   const [picked, setPicked] = useState<LeadChoice | null>(null);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const unsaved = useRef(0);
+  // The store shows what it receives a frame later, so a pick stands until the saved default is on screen.
+  useEffect(() => { if (!unsaved.current) setPicked(null); }, [state.leadDefault]);
   const [menu, setMenu] = useState<'' | 'add' | 'project' | 'lead'>('');
   const [focused, setFocused] = useState(false);
   const [sending, setSending] = useState(false);
@@ -107,12 +111,17 @@ export function StartComposer({ state, project, names, projects, field, open }: 
   /** The choice is kept as the default as soon as it is made, for every board and app. */
   const choose = async (next: LeadChoice) => {
     setPicked(next);
+    unsaved.current++;
+    // One save at a time, so that of two quick picks the later one is kept.
+    const save = saving.current.then(() => request<LeadChoice>('/api/lead-default', next));
+    saving.current = save.catch(() => {});
     try {
-      board.receive('leadDefault', await request<LeadChoice>('/api/lead-default', next));
-      // A pick made while this one was being saved stands.
-      setPicked((current) => (current === next ? null : current));
+      const stored = await save;
+      unsaved.current--;
+      board.receive('leadDefault', stored);
       setError('');
     } catch (cause) {
+      unsaved.current--;
       setError((cause as Error).message);
     }
   };
@@ -402,18 +411,70 @@ function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; stat
             ))}
           </div>
           {efforts.length > 0 && (
-            <>
-              <p className="menu-label">{t('Effort')}</p>
-              <Segmented
-                label={t('Effort')}
-                value={choice.effort ?? ''}
-                options={[['', t('Default')], ...efforts.map((effort): [string, string] => [effort, effortName(effort)])]}
-                onChange={(effort) => choose({ host: choice.host, ...(choice.model ? { model: choice.model } : {}), ...(effort ? { effort } : {}) })}
-              />
-            </>
+            <EffortBar
+              efforts={efforts}
+              value={choice.effort}
+              pick={(effort) => choose({ host: choice.host, ...(choice.model ? { model: choice.model } : {}), ...(effort ? { effort } : {}) })}
+            />
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * The efforts a model takes, as stops on a bar. Left to the host, the bar is empty and has no knob. A drag is picked
+ * where it ends, so one drag saves once.
+ */
+function EffortBar({ efforts, value, pick }: { efforts: string[]; value?: string; pick: (effort?: string) => void }) {
+  const [dragged, setDragged] = useState<number | null>(null);
+  const at = dragged ?? efforts.indexOf(value ?? '');
+  const last = efforts.length - 1;
+  const name = at < 0 ? t('Default') : effortName(efforts[at]);
+  const set = (index: number) => { if (efforts[index] !== value) pick(efforts[index]); };
+  const stop = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    // Stops sit half the bar's height in from its ends, where the knob fits.
+    const along = (event.clientX - box.left - box.height / 2) / (box.width - box.height);
+    return Math.round(Math.min(1, Math.max(0, along)) * last);
+  };
+  return (
+    <div className={styles.effort}>
+      <p className="menu-label">
+        {t('Effort')}
+        <b>{name}</b>
+        {value && <button type="button" aria-label={t('Use Default')} title={t('Use Default')} onClick={() => pick()}><Icon icon={ArrowResetRegular} size={13} /></button>}
+      </p>
+      <div
+        className={styles.track}
+        role="slider"
+        tabIndex={0}
+        aria-label={t('Effort')}
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={Math.max(0, at)}
+        aria-valuetext={name}
+        data-unset={at < 0 || undefined}
+        style={{ '--at': last ? Math.max(0, at) / last : 0 } as CSSProperties}
+        onPointerDown={(event) => {
+          if (event.button) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDragged(stop(event));
+        }}
+        onPointerMove={(event) => { if (dragged !== null) setDragged(stop(event)); }}
+        onPointerUp={(event) => { if (dragged !== null) { set(stop(event)); setDragged(null); } }}
+        onPointerCancel={() => setDragged(null)}
+        onKeyDown={(event) => {
+          const next = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 0, End: last }[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          set(Math.min(last, Math.max(0, next)));
+        }}
+      >
+        {efforts.map((effort, index) => <i key={effort} data-on={index < at || undefined} style={{ '--at': last ? index / last : 0 } as CSSProperties} />)}
+        <span />
+      </div>
     </div>
   );
 }

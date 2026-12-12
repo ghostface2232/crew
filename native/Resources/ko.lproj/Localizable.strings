@@ -48,6 +48,7 @@
 "Stops tracking without marking done. Its jobs keep running." = "완료로 표시하지 않고 추적만 중지해요. 미션의 작업은 계속 실행돼요.";
 "Model Preset" = "모델 프리셋";
 "Default" = "기본";
+"Use Default" = "기본값 사용";
 "Mission options" = "미션 옵션";
 "%@, 1 job" = "%@, 작업 1개";
 "%@, %lld jobs" = "%1$@, 작업 %2$lld개";

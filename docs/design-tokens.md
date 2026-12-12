@@ -83,6 +83,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `composerBottom`, `composerRoom` | 20, 44 | Below the composer, and the height it covers, which the page adds below its last card |
 | `composerTextHeight`, `replyTextHeight` | 220, 120 | How tall a message grows in the composer and in a lead's panel before it scrolls |
 | `leadPickerWidth`, `leadPickerListHeight` | 320, 200 | The popovers that pick a lead or a project, and their lists |
+| `effortBar`, `effortInset`, `effortStop` | 26, 2, 4 | The bar that sets a lead's effort, the gap around its knob, and the dot at each stop |
 | `attachmentSize` | 56 | An image attached to a message |
 | `Welcome.width` | 480 | The welcome sheet; the rest of `Welcome` sets its picture (232 high, inset by a 10-point `gutter`), agent columns (116), the prompt's send button (26), and dots to match the board's `Onboarding.module.css`. The picture's corner is the system sheet's (about 18 points, which an app cannot set) less the gutter, so the two stay concentric |
 | `settingsSize` | 720 × 620 | The Settings window, which shrinks no smaller than `settingsMinSize` (640 × 570) |

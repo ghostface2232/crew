@@ -26,7 +26,7 @@ struct ComposerView: View {
     private var images: [LeadImage] { store.images[key] ?? [] }
     private var target: String { store.project.isEmpty ? chosen : store.project }
     /// The lead a task goes to: the saved choice, while its host is there.
-    private var choice: LeadChoice? { store.state.leadDefault.flatMap { store.state.leadHosts?[$0.host]?.available == true ? $0 : nil } }
+    private var choice: LeadChoice? { (store.pickedLead ?? store.state.leadDefault).flatMap { store.state.leadHosts?[$0.host]?.available == true ? $0 : nil } }
     private var canSend: Bool { store.connected && !sending && !task.isEmpty }
     private var expanded: Bool { focused || choosingLead || choosingProject || mode != .lead || !task.isEmpty || !images.isEmpty || !error.isEmpty }
 
@@ -340,12 +340,8 @@ struct LeadPicker: View {
                 }
                 let efforts = Self.efforts(choice.model, among: models)
                 if !efforts.isEmpty {
-                    section(String(localized: "Effort")) {
-                        Picker("Effort", selection: Binding(get: { choice.effort ?? "" }, set: { choose(LeadChoice(host: choice.host, model: choice.model, effort: $0.isEmpty ? nil : $0)) })) {
-                            Text("Default").tag("")
-                            ForEach(efforts, id: \.self) { Text(localizedCrewLabel($0.capitalized)).tag($0) }
-                        }.labelsHidden().pickerStyle(.menu)
-                    }
+                    Divider()
+                    EffortBar(efforts: efforts, value: choice.effort) { choose(LeadChoice(host: choice.host, model: choice.model, effort: $0)) }
                 }
             }
         }
@@ -356,5 +352,82 @@ struct LeadPicker: View {
             Text(title).font(Typeface.captionStrong).foregroundStyle(.secondary)
             content()
         }
+    }
+}
+
+/// The efforts a model takes, as stops on a bar. Left to the host, the bar is empty and has no knob. A drag is picked
+/// where it ends, so one drag saves once.
+struct EffortBar: View {
+    let efforts: [String]
+    let value: String?
+    let pick: (String?) -> Void
+    @State private var dragged: Int?
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var at: Int? { dragged ?? value.flatMap(efforts.firstIndex) }
+    private var name: String { at.map { localizedCrewLabel(efforts[$0].capitalized) } ?? String(localized: "Default") }
+
+    /// The stop nearest to a point along the bar. Stops sit half the bar's height in from its ends, where the knob fits.
+    static func stop(at x: CGFloat, width: CGFloat, count: Int) -> Int {
+        let along = (x - WorkspaceStyle.effortBar / 2) / max(1, width - WorkspaceStyle.effortBar)
+        return Int((min(1, max(0, along)) * CGFloat(count - 1)).rounded())
+    }
+    private func center(_ index: Int, _ width: CGFloat) -> CGFloat {
+        WorkspaceStyle.effortBar / 2 + (width - WorkspaceStyle.effortBar) * CGFloat(index) / CGFloat(max(1, efforts.count - 1))
+    }
+    private func set(_ index: Int) { if efforts[index] != value { pick(efforts[index]) } }
+    private func step(_ by: Int) { set(min(efforts.count - 1, max(0, (at ?? -1) + by))) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.s) {
+                Text("Effort").foregroundStyle(.secondary)
+                Text(name)
+                Spacer(minLength: 0)
+                if value != nil {
+                    Button { pick(nil) } label: { Image(systemName: "arrow.counterclockwise") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Use Default").accessibilityLabel("Use Default")
+                }
+            }
+            .font(Typeface.captionStrong)
+            GeometryReader { space in bar(space.size.width) }
+                .frame(height: WorkspaceStyle.effortBar)
+                .focusable().focusEffectDisabled().focused($focused)
+                .overlay { if focused { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
+                .onKeyPress(.rightArrow) { step(1); return .handled }
+                .onKeyPress(.leftArrow) { step(-1); return .handled }
+                .accessibilityElement().accessibilityLabel("Effort").accessibilityValue(name)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: step(1)
+                    case .decrement: step(-1)
+                    @unknown default: break
+                    }
+                }
+        }
+    }
+
+    private func bar(_ width: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(Pill.fill)
+            if let at {
+                Capsule().fill(Palette.accent).frame(width: center(at, width) + WorkspaceStyle.effortBar / 2)
+            }
+            ForEach(efforts.indices, id: \.self) { index in
+                Circle().fill(at.map { index < $0 } == true ? Color.white.opacity(0.6) : Color.primary.opacity(0.3))
+                    .frame(width: WorkspaceStyle.effortStop, height: WorkspaceStyle.effortStop)
+                    .offset(x: center(index, width) - WorkspaceStyle.effortStop / 2)
+            }
+            if let at {
+                let knob = WorkspaceStyle.effortBar - WorkspaceStyle.effortInset * 2
+                Circle().fill(.white).shadow(color: Palette.panelShadow, radius: Space.xxs, y: 1)
+                    .frame(width: knob, height: knob).offset(x: center(at, width) - knob / 2)
+            }
+        }
+        .contentShape(Capsule())
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { dragged = Self.stop(at: $0.location.x, width: width, count: efforts.count) }
+            .onEnded { set(Self.stop(at: $0.location.x, width: width, count: efforts.count)); dragged = nil })
+        .animation(reduceMotion ? nil : Motion.content, value: at)
     }
 }

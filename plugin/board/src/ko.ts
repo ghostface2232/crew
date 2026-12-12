@@ -158,6 +158,7 @@ export const ko: Record<string, string> = {
   'Debate, round {round} of {rounds}': '토론, {rounds}라운드 중 {round}라운드',
   'Default': '기본',
   'Default model': '기본 모델',
+  'Use Default': '기본값 사용',
   'Deny': '거절',
   'Diff Command': 'git diff 명령',
   'Directory': '디렉터리',

@@ -2517,7 +2517,8 @@ test.describe('leads started from the board', () => {
     expect(await sent(request, '/api/leads')).toEqual([]);
     await picker.getByRole('radio', { name: 'Claude' }).click();
     await picker.getByRole('radio', { name: 'Opus' }).click();
-    await picker.getByRole('radio', { name: 'High', exact: true }).click();
+    // The third of its five stops.
+    await picker.getByRole('slider', { name: 'Effort' }).click();
     await lastBody(request, '/api/lead-default').toEqual({ host: 'claude', model: 'opus', effort: 'high' });
     await page.keyboard.press('Escape');
     await expect(picker).toHaveCount(0);
@@ -2535,6 +2536,50 @@ test.describe('leads started from the board', () => {
     await page.getByRole('button', { name: 'Lead', exact: true }).click();
     await page.getByRole('radio', { name: 'GPT-6.2 Luna' }).click();
     await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-luna' });
+  });
+
+  test('effort is a bar with a stop for each level, empty while the host decides', async ({ page, request }) => {
+    const data = fixture();
+    data.leadDefault = { host: 'codex', model: 'gpt-6.2-sol' };
+    await request.post('/__push', { data: { type: 'state', data } });
+    await composer(page).click();
+    await page.getByRole('button', { name: 'Lead', exact: true }).click();
+    const bar = page.getByRole('slider', { name: 'Effort' });
+    await expect(bar).toHaveAttribute('aria-valuetext', 'Default');
+    const box = (await bar.boundingBox())!;
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 30, box.y + box.height / 2, { steps: 5 });
+    const efforts = data.leadHosts!.codex.models.find((model) => model.id === 'gpt-6.2-sol')!.efforts!;
+    await page.mouse.up();
+    await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-sol', effort: efforts.at(-1) });
+    // Saved once, where the drag ended.
+    expect(await sent(request, '/api/lead-default')).toHaveLength(1);
+    await bar.press('ArrowLeft');
+    await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-sol', effort: efforts.at(-2) });
+    await page.getByRole('button', { name: 'Use Default' }).click();
+    await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-sol' });
+    await expect(bar).toHaveAttribute('aria-valuetext', 'Default');
+  });
+
+  test('an effort picked while the model is still being saved is kept', async ({ page, request }) => {
+    let calls = 0;
+    await page.route('**/api/lead-default', async (route) => {
+      const response = await route.fetch();
+      if (!calls++) await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.fulfill({ response });
+    });
+    const data = fixture();
+    data.leadDefault = { host: 'codex' };
+    await request.post('/__push', { data: { type: 'state', data } });
+    await composer(page).click();
+    await page.getByRole('button', { name: 'Lead', exact: true }).click();
+    await page.getByRole('radio', { name: 'GPT-6.2 Sol' }).click();
+    const bar = page.getByRole('slider', { name: 'Effort' });
+    await bar.press('End');
+    await expect.poll(() => calls).toBe(2);
+    await page.waitForTimeout(800);
+    await expect(bar).toHaveAttribute('aria-valuenow', '3');
   });
 
   test('a quick question goes to a read-only worker, and an instruction starts nothing', async ({ page, request }) => {

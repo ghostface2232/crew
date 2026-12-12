@@ -1654,6 +1654,12 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(LeadPicker.choice(high, model: "b", among: models) == LeadChoice(host: "codex", model: "b"))
         #expect(LeadPicker.choice(high, model: nil, among: models).effort == "high")
     }
+    @Test func theEffortBarPicksTheNearestStop() {
+        // Stops at 13, 63, 113, 163 and 213 along a bar 226 wide.
+        let stops = [-20, 13, 37, 39, 120, 213, 400].map { EffortBar.stop(at: CGFloat($0), width: 226, count: 5) }
+        #expect(stops == [0, 0, 0, 1, 2, 4, 4])
+        #expect(EffortBar.stop(at: 100, width: 226, count: 1) == 0)
+    }
     @Test func theMessageFieldHasAScrollerOnlyPastItsLimit() throws {
         func scroll(in view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(scroll).first }
         for (text, scrolls) in [("", false), ("a\nb\nc", false), (String(repeating: "line\n", count: 40), true)] {

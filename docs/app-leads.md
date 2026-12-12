@@ -86,7 +86,7 @@ type LeadEntry = { seq: number; at: number } & (
 
 - **Composer.** It floats at the bottom center of a project's Overview, with the page scrolling under it. Idle, it is one line with **+** and Send. Focus, a draft, or an open menu expands it and shows the project and lead chips. It replaces the New Job button; **N** focuses it from any page.
 - **Project chip.** A project's page names that project. Under All Projects the user picks one, and the desktop apps add *Open Folder…*.
-- **Lead chip.** It picks the host, model, and effort. The last choice becomes the default. On first use nothing is picked for the user: the chip says *Choose Lead*, and Send opens it, because the choice decides whose usage the command spends.
+- **Lead chip.** It picks the host, model, and effort. Effort is a bar with one stop per level the model takes, empty while it is left to the host. The last choice becomes the default. On first use nothing is picked for the user: the chip says *Choose Lead*, and Send opens it, because the choice decides whose usage the command spends.
 - **The + menu.** *Add Images…*, *Quick Question* (a read-only worker, no lead), and *Add to Instructions*. The last two turn the lead chip into a removable chip naming that mode.
 - **Mission cards** stay compact: who leads, with its model, and the lead's latest line. No card has a reply field.
 - **Lead panel.** A click on the card of a mission an app lead owns opens the lead where a job's details open, with Conversation, Plan, and Jobs. Conversation holds the thread, approval cards, and the reply field. While the panel is open, the composer centers in the space left beside it. Approvals are also in Needs You.

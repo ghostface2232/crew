@@ -66,6 +66,9 @@ final class CrewStore {
     var selectedSession: String?
     /// An app lead shown there, likewise.
     var selectedLead: String?
+    /// A lead picked and not yet saved.
+    private(set) var pickedLead: LeadChoice?
+    @ObservationIgnored private var leadSave: Task<Void, Never>?
     var detailOpen: Bool { selectedJob != nil || selectedSession != nil || selectedLead != nil }
     func closeDetail() { selectedJob = nil; selectedSession = nil; selectedLead = nil }
     func openLead(_ id: String, navigate: Bool = false) {
@@ -620,9 +623,18 @@ extension CrewStore {
         let answer: Conversation = try await api.request("/api/leads/\(id)")
         return answer.entries
     }
-    /// Keeps the choice as the default for every app and board.
+    /// Keeps the choice as the default for every app and board. One save at a time, so that of two quick picks the
+    /// later one is kept.
     func saveLeadDefault(_ choice: LeadChoice) async throws {
-        state.leadDefault = try await api.post("/api/lead-default", choice)
+        pickedLead = choice
+        let before = leadSave
+        let save = Task { () async throws -> LeadChoice in
+            await before?.value
+            return try await api.post("/api/lead-default", choice)
+        }
+        leadSave = Task { _ = try? await save.value }
+        state.leadDefault = try await save.value
+        if pickedLead == choice { pickedLead = nil }
     }
     /// Adds a folder as a project and answers with its canonical path.
     func openProject(_ path: String) async throws -> String {

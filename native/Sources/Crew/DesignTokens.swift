@@ -180,6 +180,10 @@ enum WorkspaceStyle {
     /// The popover that picks the lead, and its list of models.
     static let leadPickerWidth: CGFloat = 320
     static let leadPickerListHeight: CGFloat = 200
+    /// The bar that sets a lead's effort, as tall as its knob with `effortInset` around it, and the dot at each stop.
+    static let effortBar: CGFloat = 26
+    static let effortInset = Space.xxs
+    static let effortStop: CGFloat = 4
     /// An image attached to a message.
     static let attachmentSize: CGFloat = 56
     static let settingsSize = CGSize(width: 720, height: 620)

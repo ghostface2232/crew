@@ -378,7 +378,7 @@ export const MissionPanel = memo(function MissionPanel({
   // A daemon without the role registry ignores a mission's preset.
   const presets = useSyncExternalStore(board.subscribe, () => Boolean(board.getSnapshot().roleInfo));
 
-  const fadeTitle = useFade<HTMLHeadingElement>(mission.title);
+  const fadeTitle = useFade<HTMLElement>(mission.title);
   const foldsStages = jobs.length > FOLD_STAGES_AFTER;
   const [, setStagesVersion] = useState(0);
   const setOpenStage = (stageKey: string, value: boolean) => {
@@ -415,7 +415,9 @@ export const MissionPanel = memo(function MissionPanel({
       >
         {leadAgent && <span className="mission-lead"><AgentMark agent={leadAgent} size={20} /></span>}
         <div className="mission-heading">
-          <h2 className="title selectable fade-line" ref={fadeTitle} title={mission.title}>{mission.title}</h2>
+          {appLead
+            ? <h2><button className="title need-title fade-line" ref={fadeTitle} title={mission.title} onClick={() => openLead?.(appLead.id)}>{mission.title}</button></h2>
+            : <h2 className="title selectable fade-line" ref={fadeTitle} title={mission.title}>{mission.title}</h2>}
           <MissionMeta mission={mission} meta={meta} lead={leadAgent} model={leadModel} />
         </div>
         {/* One group, so the status and the menu move to a line of their own together. */}

@@ -6,7 +6,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { tokenFile } from '../auth.ts';
 import type { AppLead, Approver, HostTurn, LeadHost, LeadInput, LeadTurn } from '../leads.ts';
-import { isGitPath, isInside, realpath, repoRoot } from '../git.ts';
+import { PLUGIN_ROOT } from '../config.ts';
+import { isInside, realpath, repoRoot } from '../git.ts';
 import { killProcessTree } from '../rpc.ts';
 import { clipEnd } from '../text.ts';
 import { CLAUDE_STREAM_ARGS, claudeControlResponse, commandGrantKey, EDIT_TOOLS, spawnClaude, toolDetail, toolPath, workerEnv } from './claude.ts';
@@ -53,6 +54,14 @@ const CREW_TOOL = /^mcp__(?:plugin_crew_)?crew__/;
 
 /** Files that give Claude Code permissions, hooks, or servers of its own: a lead that could write them would stop asking. */
 const OWN_RULES = /[\\/](?:\.claude[\\/]settings[^\\/]*\.json|\.mcp\.json)$/i;
+
+/** Whether a write to this file could change permissions or a repository, the project's own or one nested in it. */
+function guarded(checkout: string, file: string): boolean {
+  const real = realpath(file);
+  // Claude Code reads its rules by name, so a link with that name counts as well as what it points to.
+  return [path.resolve(file), real].some((name) => OWN_RULES.test(name))
+    || path.relative(realpath(checkout), real).split(path.sep).some((part) => part.toLowerCase() === '.git');
+}
 
 /** What the user approves, whole: a shell command as it would run, or every argument the tool is given. */
 function exactly(tool: string, { command, ...input }: ToolInput): string {
@@ -148,10 +157,6 @@ export class ClaudeAppLead implements LeadHost {
     const result = Promise.withResolvers<void>();
     proc.requested = { ctl, result, text: false };
     proc.output = proc.requested;
-    if (proc.validated) {
-      ctl.model(proc.model, proc.effort);
-      ctl.started();
-    }
     const content = [
       ...(input.text ? [{ type: 'text', text: input.text }] : []),
       ...(input.images ?? []).map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.type, data: image.data } })),
@@ -163,6 +168,10 @@ export class ClaudeAppLead implements LeadHost {
   async close(shutdown = false): Promise<void> {
     this.closing = true;
     await this.closeProcess(shutdown);
+  }
+
+  get busy(): boolean {
+    return Boolean(this.process?.agents.size);
   }
 
   private async closeProcess(shutdown = false): Promise<void> {
@@ -178,7 +187,12 @@ export class ClaudeAppLead implements LeadHost {
     }
     if (proc.requested || proc.background) this.write(proc, { type: 'control_request', request_id: 'crew-interrupt', request: { subtype: 'interrupt' } });
     proc.child.stdin.end();
-    const timer = setTimeout(() => killProcessTree(proc.child), 2000);
+    const timer = setTimeout(() => {
+      killProcessTree(proc.child);
+      // A command that outlives Claude can hold its output open, and the close would wait for it.
+      proc.child.stdout.destroy();
+      proc.child.stderr.destroy();
+    }, 2000);
     try { await proc.closed.promise; }
     finally { clearTimeout(timer); }
   }
@@ -289,6 +303,7 @@ export class ClaudeAppLead implements LeadHost {
         proc.requested = undefined;
         this.endBackground(proc);
         proc.output = undefined;
+        if (proc.validated) own.ctl.started();
         if (error) own.result.reject(error);
         else own.result.resolve();
       }
@@ -326,8 +341,9 @@ export class ClaudeAppLead implements LeadHost {
     if (file) {
       try {
         if (isInside(tokenFile(this.home), path.resolve(this.lead.project, file))) return deny('Crew credentials are private.');
-        if (EDIT_TOOLS.includes(tool) && path.isAbsolute(file) && isInside(this.checkout!, file) && !isGitPath(this.checkout!, file)
-          && !OWN_RULES.test(realpath(file))) return allow();
+        if (EDIT_TOOLS.includes(tool) && path.isAbsolute(file) && isInside(this.checkout!, file) && !guarded(this.checkout!, file)) return allow();
+        // Its instructions name Crew's own skill files, which lie outside the project.
+        if (tool === 'Read' && path.isAbsolute(file) && isInside(PLUGIN_ROOT, file)) return allow();
       } catch { /* A path that cannot be checked needs approval. */ }
     }
     if (['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'].includes(tool)) return deny('Ask in a message and end the turn.');

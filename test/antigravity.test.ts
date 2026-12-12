@@ -1601,6 +1601,8 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     'git status --short && git diff --stat || git log -5 --oneline',
     "git log --oneline --name-only -- 'src/a b.ts'",
     'Get-Content results.json | ConvertFrom-Json | Format-Table',
+    "Get-ChildItem -Recurse -Filter *.ts | Where-Object Length -gt 10 | Select-Object -First 3 | Get-Content | Select-String 'TODO'",
+    "git diff --stat | Select-String 'src'", "Get-Content 'a.txt','b.txt'; Get-ChildItem src | Get-FileHash",
   ]) assert.equal(readsOnly(line, work), true, line);
   for (const line of [
     // Writes, runs, or calls a method.
@@ -1613,6 +1615,17 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
     // Reaches outside the job's directory, or into what a variable or provider names.
     'Get-Content ~\\.crew\\token', 'Get-Content ..\\..\\secret', 'Get-ChildItem env:', 'Get-Content $env:USERPROFILE\\x', 'Get-Content "$HOME\\x"',
     'Get-Item HKLM:\\SOFTWARE', 'Get-Content \\\\server\\share\\x',
+    // A program named right after git grep's -O, alone or behind other short options.
+    'git grep -Oprogram x', 'git grep -nOprogram x', "git grep '-Oprogram' x",
+    // Characters PowerShell takes for a plain quote, dash or line break.
+    "Get-Content 'a\u2019; Remove-Item x; \u2018b'", 'Get-Content \u201ca\u201d', 'git diff \u2013\u2013output=x', 'Get-Content a\u0085Remove-Item x',
+    // A quoted part joined to the word it touches.
+    "Get-Content C':\\x'", "Get-Content .'.\\secret'", "Get-ChildItem env':'", "Get-Content 'C''\\x'", 'Get-Content "."".\\x"',
+    // A variable's members, and one that can be assigned.
+    'Get-ChildItem $PWD.Drive.Root', 'Get-Content list.txt -OutVariable PWD; Get-Content $PWD',
+    // Paths that arrive through the pipeline.
+    'Get-Content list.txt | Get-Content', 'Get-Content p.json | ConvertFrom-Json | Get-ChildItem', 'Get-Content p.json | ConvertFrom-Json | Select-String x',
+    'Get-Process | Get-FileHash', 'Get-ChildItem | Select-Object -ExpandProperty Target | Get-Content', 'Get-ChildItem | Select-Object -exp Target | Get-Item',
   ]) assert.equal(readsOnly(line, work), false, line);
   if (process.platform === 'win32') {
     assert.equal(readsOnly('Get-Content C:\\work\\repo\\log.txt -Tail 5', work), true);
@@ -1622,6 +1635,8 @@ test('a PowerShell command that only reads inside the job\'s directory is not pu
   }
   const read = command('Get-Content log.txt -Tail 15');
   assert.equal(decide('delegate', work, read, false, false, 'win32'), 'allow');
+  const from = (Cwd: unknown) => decide('delegate', work, { ...read, rawInput: { ...(read.rawInput as object), Cwd } }, false, false, 'win32');
+  assert.deepEqual([from(work), from(path.join(work, '..', 'other')), from(1)], ['allow', 'ask', 'ask']);
   // POSIX shells read the same text differently; and only an engineer's job runs commands.
   assert.equal(decide('delegate', work, read, false, false, 'darwin'), 'ask');
   assert.deepEqual(decide('polish', work, read, false, false, 'win32'), { refuse: 'execute' });

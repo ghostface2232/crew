@@ -1,6 +1,7 @@
 import { jobSummary } from '../../bridge/job-summary.ts';
 import type { AppLead, BoardJob, JobSummary, LeadChoice, LeadEntry, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
 import { onUnauthorized, stream } from './api.ts';
+import { waitsOnUser } from './model.ts';
 import type { Notifier } from './notify.ts';
 
 const replace = <T extends { id: string }>(items: T[], next: T) =>
@@ -27,7 +28,8 @@ function notificationsChanged(type: string, value: unknown, previous: Snapshot) 
   if (type === 'job') {
     const job = value as JobSummary;
     const old = previous.jobs.find((item) => item.id === job.id);
-    return !old || old.state !== job.state || old.turns !== job.turns || old.waiting?.id !== job.waiting?.id;
+    return !old || old.state !== job.state || old.turns !== job.turns || old.waiting?.id !== job.waiting?.id ||
+      waitsOnUser(old) !== waitsOnUser(job);
   }
   if (type === 'claude') {
     const { session, removed } = value as { session: ClaudeSession; removed: boolean };
@@ -44,11 +46,19 @@ function notificationsChanged(type: string, value: unknown, previous: Snapshot) 
   return false;
 }
 
-/** How many streamed entries of one lead are kept; a panel opened later fetches the rest. */
+/** How many entries of one lead are kept, streamed or shown, as the daemon does; a panel opened later fetches the rest. */
 const LEAD_LOG = 200;
-/** Entries by their place in the conversation; one sent again replaces its earlier copy. */
-export const mergeEntries = (held: LeadEntry[], incoming: LeadEntry[]) =>
-  [...new Map([...held, ...incoming].map((entry) => [entry.seq, entry])).values()].sort((a, b) => a.seq - b.seq);
+/**
+ * The newest entries by their place in the conversation; one sent again replaces its earlier copy. A message still
+ * queued or an approval still undecided stays however old it is, as the daemon keeps it.
+ */
+export function mergeEntries(held: LeadEntry[], incoming: LeadEntry[]) {
+  const merged = [...new Map([...held, ...incoming].map((entry) => [entry.seq, entry])).values()].sort((a, b) => a.seq - b.seq);
+  let extra = merged.length - LEAD_LOG;
+  return merged.filter((entry) => extra <= 0
+    || (entry.kind === 'user' && entry.queued) || (entry.kind === 'approval' && !entry.decision)
+    || extra-- <= 0);
+}
 
 /** One transport, independent of React. Snapshots replace history after a daemon restart. */
 export class BoardStore {
@@ -157,7 +167,9 @@ export class BoardStore {
         break;
       case 'leadEntry': {
         const { id, entry } = value as { id: string; entry: LeadEntry };
-        this.update({ leadLog: { ...current.leadLog, [id]: mergeEntries(current.leadLog?.[id] ?? [], [entry]).slice(-LEAD_LOG) } });
+        // In order of arrival: an old entry sent again has changed, so it outlasts those that came before it.
+        const log = [...(current.leadLog?.[id] ?? []).filter((item) => item.seq !== entry.seq), entry];
+        this.update({ leadLog: { ...current.leadLog, [id]: log.slice(-LEAD_LOG) } });
         break;
       }
       case 'leadDefault':

@@ -48,7 +48,7 @@ struct ComposerView: View {
                 // changes, to the room between the line's buttons or above the open composer's bar.
                 MessageField(label: String(localized: "Task for the crew"), prompt: prompt, text: store.draft(key),
                              maxHeight: WorkspaceStyle.composerTextHeight, focusRequest: fieldFocus, onFocus: { focused = $0 },
-                             onImages: { mode == .lead && add($0) }, send: { Task { await send() } })
+                             onImages: mode == .lead ? { add($0) } : nil, send: { Task { await send() } })
                     .padding(.horizontal, expanded ? Space.xl : WorkspaceStyle.composerInset + IconButton.diameter + Space.m)
                     .padding(.top, expanded ? Space.xl : Self.idlePadding)
                     .padding(.bottom, expanded ? WorkspaceStyle.composerInset * 2 + IconButton.diameter : Self.idlePadding)
@@ -236,7 +236,8 @@ struct ComposerView: View {
         return true
     }
     private func add(_ urls: [URL]) -> Bool {
-        let found = urls.compactMap { url in
+        // A dropped web link would be fetched here, on the main thread.
+        let found = urls.filter(\.isFileURL).compactMap { url in
             UTType(filenameExtension: url.pathExtension).flatMap { type in Self.imageTypes.first(where: type.conforms(to:)) }.flatMap { $0.preferredMIMEType }.map { (url, $0) }
         }
         guard !found.isEmpty else {

@@ -1247,12 +1247,22 @@ const READING_CMDLETS = new Set([
   'convertfrom-json', 'convertto-json', 'get-unique', 'gu', 'compare-object',
 ]);
 const READING_GIT = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame', 'grep']);
+/** Cmdlets that take the paths they open from the pipeline, where text read from a file could name any. */
+const PATH_CMDLETS = new Set([
+  'get-content', 'gc', 'cat', 'type', 'get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi', 'get-filehash',
+  'test-path', 'resolve-path', 'rvpa', 'split-path', 'join-path',
+]);
+/** Cmdlets that pass on only the files they list or are given. */
+const LISTING_CMDLETS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi', 'where-object', 'where', 'sort-object', 'sort', 'select-object', 'select']);
+/** What may also come before Select-String, which searches the text it is given but opens an object's `Path`. */
+const TEXT_COMMANDS = new Set(['get-content', 'gc', 'cat', 'type', 'select-string', 'sls', 'out-string', 'git']);
 /** Long options that make one of those git commands write a file, run a program, or work on another repository. */
 const GIT_ACTING = ['output', 'open-files-in-pager', 'ext-diff', 'exec-path', 'git-dir', 'work-tree', 'no-index'];
 
 /** Whether a git argument, quoted or not, is one of those options, an extension of one, or an abbreviation git accepts. */
 function gitActs(arg: string): boolean {
-  if (/^-[cCO]$/.test(arg)) return true;
+  // git grep's -O opens the matches in a program named right after it, and can follow other short options (-nO).
+  if (/^-(?:[cC]$|[^-]*O)/.test(arg)) return true;
   const name = /^--([^=]+)/.exec(arg)?.[1];
   return name !== undefined && GIT_ACTING.some((option) => name.startsWith(option) || option.startsWith(name));
 }
@@ -1291,30 +1301,44 @@ function staysInside(word: string, cwd: string): boolean {
 export function readsOnly(line: string, cwd: string): boolean {
   // pwsh 7's chain operators run each side as a pipeline of its own; both are checked below.
   const chained = line.replace(/&&|\|\|/g, ';');
-  if (/[`&<>@[\]%\r\n\0]|::/.test(chained)) return false;
+  // PowerShell also takes typographic quotes and dashes for the plain ones, and U+0085 for a line break.
+  if (/[`&<>@[\]%\r\n\0\u0085\u2013-\u2015\u2018-\u201e]|::/.test(chained)) return false;
   const literals: string[] = [];
+  let apart = true;
   // Single quotes are literal; double quotes are taken only where they expand nothing.
-  let text = chained.replace(/'([^']*)'|"([^"$]*)"/g, (_, single: string | undefined, double: string | undefined) => {
+  let text = chained.replace(/'([^']*)'|"([^"$]*)"/g, (quoted: string, single: string | undefined, double: string | undefined, at: number) => {
+    // PowerShell joins a quoted part to the word it touches, so neither half alone is the argument.
+    apart &&= !/[^\s,|;{}]/.test((chained[at - 1] ?? '') + (chained[at + quoted.length] ?? ''));
     literals.push(single ?? double ?? '');
     return ` Q${literals.length - 1} `;
   });
-  if (/['"]/.test(text)) return false;
-  text = text.replace(/\$(?:PID|PWD|true|false|null)\b/gi, ' V ');
+  if (!apart || /['"]/.test(text)) return false;
+  // Constants only: $PWD can be assigned, through -OutVariable.
+  text = text.replace(/\$(?:PID|true|false|null)\b(?![.:])/gi, ' V ');
   let blocks = true;
   text = text.replace(/\{([^{}]*)\}/g, (_, body: string) => {
     blocks &&= testsOnly(body);
     return ' B ';
   });
   if (!blocks || /[{}$()]/.test(text)) return false;
-  const parts = text.split(/[|;]/).map((part) => part.trim()).filter(Boolean);
-  if (!parts.length) return false;
-  for (const part of parts) {
-    const [name, ...words] = part.split(/\s+/);
-    const program = name.toLowerCase();
-    // Quoted arguments are checked as the program receives them.
-    const args = words.map((word) => /^Q\d+$/.test(word) ? literals[Number(word.slice(1))] : word);
-    if (program === 'git' ? !READING_GIT.has(args[0]) || args.some(gitActs) : !READING_CMDLETS.has(program)) return false;
-    literals.push(...words.filter((word) => !/^Q\d+$/.test(word)));
+  const pipelines = text.split(';').map((pipeline) => pipeline.split('|').map((part) => part.trim()).filter(Boolean)).filter((parts) => parts.length);
+  if (!pipelines.length) return false;
+  for (const parts of pipelines) {
+    let lists = true;
+    let searchable = true;
+    for (const part of parts) {
+      const [name, ...words] = part.split(/\s+/);
+      const program = name.toLowerCase();
+      // Quoted arguments are checked as the program receives them.
+      const args = words.map((word) => /^Q\d+$/.test(word) ? literals[Number(word.slice(1))] : word);
+      if (program === 'git' ? !READING_GIT.has(args[0]) || args.some(gitActs) : !READING_CMDLETS.has(program)) return false;
+      if (PATH_CMDLETS.has(program) && !lists || ['select-string', 'sls'].includes(program) && !searchable) return false;
+      // Select-Object -ExpandProperty, however abbreviated, passes on a property's text instead of the file.
+      const listing = LISTING_CMDLETS.has(program) && !(/^select/.test(program) && args.some((arg) => /^-e/i.test(arg)));
+      lists &&= listing;
+      searchable &&= listing || TEXT_COMMANDS.has(program);
+      literals.push(...words.filter((word) => !/^Q\d+$/.test(word)));
+    }
   }
   return literals.flatMap((literal) => literal.split(',')).every((word) => staysInside(word.trim(), cwd));
 }
@@ -1381,7 +1405,11 @@ export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly 
     const plain = kind === 'execute' && !toolCall._meta?.mcpServerName && !toolCall._meta?.mcpToolName && typeof line === 'string' && line.trim();
     if (confined && plain) return 'allow';
     // Reading inside the job's directory is part of any job: it is not put to the user.
-    if (plain && platform === 'win32' && readsOnly(line, cwd)) return 'allow';
+    const elsewhere = input !== null && typeof input === 'object' && CWD_FIELDS.some((field) => {
+      const directory = (input as Record<string, unknown>)[field];
+      return directory !== undefined && !(typeof directory === 'string' && isInside(cwd, directory));
+    });
+    if (plain && platform === 'win32' && !elsewhere && readsOnly(line, cwd)) return 'allow';
     // A title alone may be a shortened form; the user must not approve what they cannot see in full.
     return toolCall.rawInput == null || toolCall.rawInput === '' ? { refuse: `${kind} request without its input` } : 'ask';
   }

@@ -51,15 +51,32 @@ read.on('line', line => {
     case 'initialize': return reply({});
     case 'thread/start':
     case 'thread/resume':
+      // Codex saves a thread only once it has had a turn.
+      if (msg.method === 'thread/resume' && !fs.readFileSync(${JSON.stringify(file)}, 'utf8').includes('"turn/start"')) {
+        return send({ id: msg.id, error: { code: -32600, message: 'no rollout found for thread id ' + p.threadId } });
+      }
       log({ method: msg.method, params: p });
       session = p.threadId || require('node:crypto').randomUUID();
       return reply({ thread: { id: session }, model: 'fake-codex', reasoningEffort: 'medium' });
     case 'turn/start': {
       const text = p.input.find(input => input.type === 'text')?.text || '';
+      if (text === 'Exit before the first turn' && !fs.readFileSync(${JSON.stringify(file)}, 'utf8').includes('"exited"')) {
+        log({ method: 'exited' });
+        process.exit(1);
+      }
       log({ method: msg.method, text });
       turn++;
       reply({ turn: { id: String(turn), status: 'inProgress' } });
       if (text.includes('Hold this turn')) return;
+      if (text.startsWith('Change a file')) {
+        request = 'decision-' + turn;
+        const threadId = text.includes('sub-agent') ? 'child' : session;
+        const started = { method: 'item/started', params: { threadId, turnId: String(turn), item: { id: 'change', type: 'fileChange', changes: [{ path: '/outside/file' }] } } };
+        const asked = { id: request, method: 'item/fileChange/requestApproval', params: { threadId, turnId: String(turn), itemId: 'change' } };
+        // Both lines in one write, so the bridge reads them together.
+        process.stdout.write((text.includes('unnamed') ? [asked] : [started, asked]).map(value => JSON.stringify(value) + '\\n').join(''));
+        return;
+      }
       const requests = {
         File: ['item/fileChange/requestApproval', { files: ['/outside/project/file'] }],
         Permission: ['item/permissions/requestApproval', { permissions: { network: { enabled: true } } }],
@@ -116,6 +133,7 @@ log({ method: resume ? 'resume' : 'start', session });
 let turn = 0;
 let backgroundApproval = false;
 let crossing = false;
+let deaf = false;
 const init = () => send({ type: 'system', subtype: 'init', session_id: session, permissionMode: mode, model: 'fake-claude' });
 const result = (text, origin) => send({ type: 'result', subtype: 'success', result: text, origin });
 const say = (text) => send({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
@@ -152,6 +170,8 @@ read.on('line', line => {
     return;
   }
   const text = msg.message.content.find(input => input.type === 'text')?.text || '';
+  if (deaf) process.exit(0);
+  deaf = text === 'Read nothing after this';
   log({ method: 'turn', text });
   turn++;
   // In a crossing, Claude is still on its way into the background turn when the message arrives.
@@ -244,6 +264,7 @@ function harness(t: TestContext, mode: 'default' | 'bypassPermissions' = 'defaul
       entry: (id, entry) => broadcast('leadEntry', { id, entry }),
       prompt: (id, text, at) => claude.recordPrompt(id, text, at),
       release: (lead) => { if (lead.host === 'codex') delivery.host(lead.session!, 'codex'); },
+      attention: (lead, kind, detail) => { events.push(['attention', { id: lead.id, kind, detail }]); },
       log: (message) => t.diagnostic(message),
     });
     const context = vm.createContext({
@@ -767,4 +788,103 @@ test('Claude background turns resume after a restart and can be stopped with an 
   assert.equal((await h.post(`/api/leads/${id}/stop`)).state, 'idle');
   assert.equal(h.log().filter((event) => event.method === 'decided').at(-1).response.behavior, 'deny');
   assert.ok(h.log().some((event) => event.method === 'interrupt'));
+});
+
+test('a Codex file approval names the files even when its item arrives in the same read, and is declined without them', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('codex', 'Change a file');
+  for (const [turn, text] of [[2, 'Change a file from a sub-agent'], [3, 'Change a file unnamed']] as const) {
+    const { approvals } = await until(() => h.get(id), (lead) => lead.state === 'waiting');
+    assert.equal(approvals[0].detail, 'Write files: /outside/file');
+    await h.post(`/api/leads/${id}/decide`, { approvalId: approvals[0].id, decision: 'approve' });
+    await h.idle(id, turn - 1);
+    await h.send(id, text);
+  }
+  const lead = await h.idle(id, 3);
+  assert.deepEqual(h.log().filter((event) => event.method === 'decided').map((event) => event.response.decision), ['accept', 'accept', 'decline']);
+  assert.ok(lead.entries.some((entry: any) => entry.kind === 'error' && /did not name its files/.test(entry.text)));
+});
+
+test('a Codex lead whose first turn never opened starts a new thread instead of resuming', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('codex', 'Exit before the first turn');
+  await until(() => h.get(id), (lead) => lead.state === 'failed');
+  await assert.rejects(h.post(`/api/leads/${id}/release`), /no session to resume/);
+  await h.send(id, 'Try again');
+  const { turns } = await until(() => h.get(id), (lead) => lead.state === 'idle' && !lead.entries.some((entry: any) => entry.queued));
+  assert.deepEqual(h.log().filter((event) => event.method.startsWith('thread/')).map((event) => event.method), ['thread/start', 'thread/start']);
+  h.restart();
+  await h.send(id, 'After a restart');
+  await h.idle(id, turns + 1);
+  assert.equal(h.log().filter((event) => event.method === 'thread/resume').length, 1);
+});
+
+test('a message that reaches a Claude process on its way out is sent again', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Read nothing after this');
+  await h.idle(id, 1);
+  await h.send(id, 'Unread');
+  const failed = await until(() => h.get(id), (lead) => lead.state === 'failed');
+  assert.equal(failed.entries.find((entry: any) => entry.text === 'Unread').queued, true);
+  await h.send(id, 'Next');
+  await h.idle(id, 4);
+  assert.deepEqual(h.log().filter((event) => event.method === 'turn').map((event) => event.text), ['Read nothing after this', 'Unread', 'Next']);
+});
+
+test('a message unread through two restarts goes out with the next one, and stopping does not send it', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const home = path.dirname(h.project);
+  const bin = path.join(home, 'claude');
+  writeFakeBin(bin, 'setInterval(() => {}, 1000);');
+  const { id } = await h.start('claude', 'Build the thing');
+  h.restart();
+  h.restart();
+  assert.equal((await h.get(id)).state, 'failed');
+  assert.ok(h.events.some(([type, data]) => type === 'attention' && (data as any).kind === 'error'));
+  writeFakeBin(bin, fakeClaude(path.join(home, 'protocol.jsonl'), 'default'));
+  assert.equal((await h.post(`/api/leads/${id}/stop`)).state, 'failed');
+  await delay(400);
+  assert.equal((await h.get(id)).state, 'failed');
+  await h.send(id, 'Try again');
+  await until(() => h.get(id), (lead) => lead.state === 'idle' && !lead.entries.some((entry: any) => entry.queued));
+  assert.deepEqual(h.log().filter((event) => event.method === 'turn').map((event) => event.text), ['Build the thing', 'Try again']);
+});
+
+test('Claude reads Crew\'s own skill files unasked, and its rule files and nested repositories need approval', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const file = (...parts: string[]) => path.join(h.project, ...parts);
+  fs.mkdirSync(file('.claude'));
+  fs.mkdirSync(file('nested', '.git'), { recursive: true });
+  fs.writeFileSync(file('shared.json'), '{}');
+  if (process.platform !== 'win32') fs.symlinkSync(file('shared.json'), file('.claude', 'settings.json'));
+  const skill = path.join(import.meta.dirname, '..', 'plugin', 'skills', 'run', 'SKILL.md');
+  const { id } = await h.start('claude', `Ask between turns ${JSON.stringify([
+    ['Read', { file_path: skill }],
+    ['Edit', { file_path: skill }],
+    ['Write', { file_path: file('.claude', 'settings.json') }],
+    ['Write', { file_path: file('nested', '.GIT', 'config') }],
+    ['Write', { file_path: file('nested', 'a.ts') }],
+  ])}`);
+  const waiting = await until(() => h.get(id), (lead) => lead.approvals.length === 3);
+  assert.deepEqual(waiting.approvals.map((approval: any) => approval.detail.replace(/^file_path: /, '')),
+    [skill, file('.claude', 'settings.json'), file('nested', '.GIT', 'config')]);
+  const allowed = await until(() => h.log().filter((event) => event.method === 'decided'), (all) => all.length === 2);
+  assert.deepEqual(allowed.map((event) => event.response.behavior), ['allow', 'allow']);
+  // Several open at once are announced once.
+  assert.equal(h.events.filter(([type]) => type === 'attention').length, 1);
+});
+
+test('a sub-agent still running between turns keeps the daemon from replacing itself', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Ask between turns []');
+  await h.idle(id, 1);
+  assert.equal(h.leads.activeCount, 1);
+  await h.post(`/api/leads/${id}/release`);
+  assert.equal(h.leads.activeCount, 0);
 });

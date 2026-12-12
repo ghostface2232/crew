@@ -332,12 +332,12 @@ private func noteText(_ text: String, limit: Int = 2_000) -> String {
     }
 }
 /// A titled section whose contents sit in a gray inset, so sections read apart.
-@MainActor func detailSection<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
+@MainActor private func detailSection<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
     detailSection(title, symbol: symbol, content: content) { EmptyView() }
 }
 
 /// A section whose heading carries a trailing accessory, such as a debate's progress.
-@MainActor func detailSection<Content: View, Accessory: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content,
+@MainActor private func detailSection<Content: View, Accessory: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content,
                                                                      @ViewBuilder accessory: () -> Accessory) -> some View {
     VStack(alignment: .leading, spacing: Space.ml) {
         HStack(spacing: Space.l) {

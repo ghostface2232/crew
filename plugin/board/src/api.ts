@@ -136,7 +136,11 @@ export class Drafts {
   get = (key: string) => this.texts.get(key) ?? '';
   set = (key: string, text: string) => {
     if (text) this.texts.set(key, text);
-    else this.texts.delete(key);
+    else {
+      this.texts.delete(key);
+      // What is typed after this is a new command, even in the same words.
+      pendingRequests.delete(key);
+    }
     this.listeners.forEach((listener) => listener());
   };
 }
@@ -144,10 +148,10 @@ export const drafts = new Drafts();
 const pendingRequests = new Map<string, { body: string; id: string }>();
 /**
  * Sends a command the daemon must take once. A retry of the same command carries the same request ID, so one whose
- * answer was lost does not start a second lead or repeat a message. `source` is the field it was typed in, where
- * several send to one route.
+ * answer was lost does not start a second lead or repeat a message. `source` is the draft it was typed in, and
+ * clearing that draft gives the command up.
  */
-export async function requestOnce<T>(route: string, body: object, source = route): Promise<T> {
+export async function requestOnce<T>(route: string, body: object, source: string): Promise<T> {
   const text = JSON.stringify(body);
   let pending = pendingRequests.get(source);
   if (pending?.body !== text) pendingRequests.set(source, pending = { body: text, id: crypto.randomUUID() });

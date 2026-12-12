@@ -1268,11 +1268,6 @@ export class Jobs {
   }
 
   /**
-   * The follow-up that sends a refused action back with the user's approval. The lead's quote may be a
-   * translation or a paraphrase, so it is never checked against what the user typed; instead the user's own
-   * recent prompts go with it, verbatim, for the worker's automatic reviewer to judge.
-   */
-  /**
    * The lead takes over a job's approvals only in the user's own words: Crew must find them in the user's recent messages
    * in that lead session, as its hooks recorded them, or among words it already found there, so a standing instruction
    * covers the session's later jobs after it has scrolled out of the few messages kept.
@@ -1291,6 +1286,11 @@ export class Jobs {
     return { quote, at: Date.now() };
   }
 
+  /**
+   * The follow-up that sends a refused action back with the user's approval. The lead's quote may be a
+   * translation or a paraphrase, so it is never checked against what the user typed; instead the user's own
+   * recent prompts go with it, verbatim, for the worker's automatic reviewer to judge.
+   */
   private retryRefused(job: Job, words: string, extra?: string, session?: string): { message: string; actions: string[]; approval: Omit<RelayedApproval, 'turn'> } {
     if (typeof words !== 'string' || !words.trim()) throw new Error('approved_by_user must quote what the user said that approves the refused action.');
     if (!isTerminal(job)) throw new Error(`Job ${job.id} is still ${job.state}. Wait for the turn to end before sending a refused action back.`);

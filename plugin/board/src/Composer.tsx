@@ -28,6 +28,16 @@ const attached = new Map<string, ImageItem[]>();
 const NO_IMAGES: ImageItem[] = [];
 export const composerKey = (project: string) => `compose:${project}`;
 
+/**
+ * Whether a paste is of the files themselves. Word, Excel, and browsers put a picture of copied text beside the text,
+ * while a file manager puts at most the files' names there.
+ */
+function pastesFiles(data: DataTransfer) {
+  const names = new Set([...data.files].map((file) => file.name.normalize()));
+  const lines = data.getData('text/plain').split(/[\r\n]+/).map((line) => line.trim().normalize()).filter(Boolean);
+  return names.size > 0 && lines.every((line) => names.has(line));
+}
+
 const readImage = (file: File) => new Promise<ImageItem>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve({ name: file.name, type: file.type, data: String(reader.result).split(',')[1] ?? '' });
@@ -227,7 +237,8 @@ export function StartComposer({ state, project, names, projects, field, open }: 
           aria-keyshortcuts="N"
           placeholder={mode === 'question' ? t('What would you like to know?') : mode === 'instructions' ? t('What should be remembered?') : t('Give the crew a task')}
           value={text}
-          disabled={sending}
+          // Disabling it while the task is out would take the focus away.
+          readOnly={sending}
           onChange={(event) => setText(event.target.value)}
           onFocus={() => setMenu('')}
           onKeyDown={(event) => {
@@ -236,7 +247,7 @@ export function StartComposer({ state, project, names, projects, field, open }: 
             void send();
           }}
           onPaste={(event) => {
-            if (!event.clipboardData.files.length) return;
+            if (mode !== 'lead' || !pastesFiles(event.clipboardData)) return;
             event.preventDefault();
             void addImages([...event.clipboardData.files]);
           }}
@@ -254,6 +265,7 @@ export function StartComposer({ state, project, names, projects, field, open }: 
           ) : (
             <Popup
               label={t('Project')}
+              value={targetName}
               open={menu === 'project'}
               toggle={() => toggle('project')}
               trigger={<><Icon icon={FolderRegular} size={15} /><b>{targetName}</b><Icon icon={ChevronDown12Regular} size={10} /></>}
@@ -274,6 +286,7 @@ export function StartComposer({ state, project, names, projects, field, open }: 
           {mode === 'lead' ? (
             <Popup
               label={t('Lead')}
+              value={ready ? `${NAMES[ready.host]}, ${choiceDetail(ready, state)}` : t('Choose Lead')}
               dialog
               end
               open={menu === 'lead'}
@@ -316,8 +329,10 @@ export function StartComposer({ state, project, names, projects, field, open }: 
 }
 
 /** A chip whose menu opens above it. Arrows move through a menu's items; a dialog holds controls of its own. */
-function Popup({ label, open, toggle, trigger, dialog = false, end = false, className = styles.chip, children }: {
+function Popup({ label, value, open, toggle, trigger, dialog = false, end = false, className = styles.chip, children }: {
   label: string;
+  /** What the chip shows as chosen. */
+  value?: string;
   open: boolean;
   toggle: () => void;
   trigger: ReactNode;
@@ -333,7 +348,7 @@ function Popup({ label, open, toggle, trigger, dialog = false, end = false, clas
   }, [open]);
   return (
     <div className={styles.popup}>
-      <button type="button" className={className} aria-label={label} title={label} aria-haspopup={dialog ? 'dialog' : 'menu'} aria-expanded={open} onClick={toggle}>
+      <button type="button" className={className} aria-label={value ? `${label}: ${value}` : label} title={label} aria-haspopup={dialog ? 'dialog' : 'menu'} aria-expanded={open} onClick={toggle}>
         {trigger}
       </button>
       {open && (

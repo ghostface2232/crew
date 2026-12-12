@@ -7,7 +7,7 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 ## The lead record
 
 - **Not a job.** A lead has its own record in `~/.crew/leads.json`. A job ends after its turn, fails on a daemon restart, and waits on only one named request; a lead goes idle and can continue its conversation across days. Only the Codex RPC and Claude stream-json plumbing is shared with the worker adapters. Crew keeps the 200 most recent entries per conversation and the 100 most recently released leads; pending messages and approvals stay until settled.
-- **States.** `starting`, `working` (a turn is open), `waiting` (an approval is open), `idle`, `stopped` (released by the user), `failed` (the last turn could not run; sending a message retries, delivering any unread messages first).
+- **States.** `starting`, `working` (a turn is open), `waiting` (an approval is open), `idle`, `stopped` (released by the user), `failed` (the last turn could not run; sending a message retries, delivering any unread messages first, while Stop leaves it as it is). When the user allows notifications, the first approval a lead waits on and a failed turn each send one.
 - **Missions.** The session opens its missions with the `mission` tool as any lead does, and they belong to it by session ID. Until it opens one, the board shows the lead's own card, titled with the first line of the user's message.
 
 ## Turns
@@ -19,19 +19,19 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 - **Not the user's words.** Crew records user prompts only for messages the user sends; Crew news and Claude's background-task turns add no user prompt.
 - **A message during a turn** joins a Codex turn with `turn/steer` and is queued for Claude's next turn.
 - **State comes from the host's protocol,** not from hooks, because Codex runs hooks only after the user trusts them. On Claude Code, `SessionEnd` fires on every process exit and ends neither the lead nor its missions.
-- **Restart.** A turn cut off by a daemon restart is resumed once, with a note telling the lead to check the working tree before continuing. If that resumed turn is cut off too, the lead moves to `failed` and waits for the user. A `working` or `waiting` lead keeps the daemon from replacing itself.
+- **Restart.** A turn cut off by a daemon restart is resumed once, with a note telling the lead to check the working tree before continuing. If that resumed turn is cut off too, the lead moves to `failed` and waits for the user. The message of either turn stays queued until the host starts on it, and then goes out with the user's next one. A `working` or `waiting` lead, or one whose background task still runs, keeps the daemon from replacing itself.
 
 ## Hosts
 
 | | Codex | Claude Code |
 | --- | --- | --- |
 | Process | An app-server of its own, apart from the workers', which sets the variable that silences lead hooks | One `claude -p` with stream-json input, closed after 10 idle minutes once no sub-agent runs, then `--resume` |
-| Session ID | `thread/start` returns it | The daemon picks it with `--session-id` |
+| Session ID | `thread/start` returns it; Codex can resume it only after the first turn starts, so until then a new thread replaces it | The daemon picks it with `--session-id` |
 | Crew tools | `mcp_servers.crew` names this copy's lead server, with `CREW_HOME` and `CREW_PORT` | The installed plugin |
 | Asks the user for | Anything outside its permissions profile: network, files outside the project | Commands its settings do not already allow, and edits outside the project |
 | Model and effort | `thread/start` and `turn/start` | `--model`, `--effort` |
 
-- **Approvals are the user's.** They come only from the board or a desktop app, never from the lead's own `reply` tool. Crew's own tools are allowed on both hosts. On Claude Code, project file tools can edit inside the project, while edits outside the project, under `.git`, or to files that grant permissions, hooks, or servers (`.claude/settings*.json`, `.mcp.json`) go to the user. Codex's permissions profile includes the git write access needed for merging and leaves `.codex` read-only. Each approval shows the whole command or every tool argument; requests over 64 KB are refused because they are too long to show before approving. A `reply` that tries to approve a worker request is refused unless the user put the lead in charge of that job's approvals; otherwise the user answers the worker directly in Needs You. *Allow for This Conversation* approves future runs of the same exact command.
+- **Approvals are the user's.** They come only from the board or a desktop app, never from the lead's own `reply` tool. Crew's own tools are allowed on both hosts. On Claude Code, project file tools can edit inside the project and read Crew's own plugin files, while edits outside the project, under any `.git`, or to files that grant permissions, hooks, or servers (`.claude/settings*.json`, `.mcp.json`) go to the user. Codex's permissions profile includes the git write access needed for merging and leaves `.codex` read-only in the project and each folder above it up to the repository root. A Codex file change that names no files is declined. Each approval shows the whole command or every tool argument; requests over 64 KB are refused because they are too long to show before approving. A `reply` that tries to approve a worker request is refused unless the user put the lead in charge of that job's approvals; otherwise the user answers the worker directly in Needs You. *Allow for This Conversation* approves future runs of the same exact command.
 - **Permissions match between hosts.** Claude Code runs in `default` mode, and Crew sends the first message only after the control protocol confirms `default`; if a later init reports another mode, Crew stops the process before approving any tool call. Claude's automatic mode is left for later.
 - **The token.** The Codex profile denies `~/.crew/token`, while the Crew server—which runs outside the sandbox—still signs in with it (checked on Codex 0.177.1, 2026-12-12). Because Claude Code has no sandbox, a deny rule blocks its file tools from that file, and any command that would read it goes to the user.
 - **Merging.** Because a linked worktree's `.git` is a file, the Codex profile grants write access to the repository's real git directories (`git rev-parse --absolute-git-dir` and `--git-common-dir`).
@@ -48,7 +48,7 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 | `POST /api/leads` | `{requestId, project, host, model?, effort?, text, images?}` | The lead. The same `requestId` returns the lead it already started |
 | `GET /api/leads/:id` | | The lead with `entries` |
 | `POST /api/leads/:id/messages` | `{requestId, text, images?}` | The lead |
-| `POST /api/leads/:id/decide` | `{approvalId, decision: "approve" \| "deny" \| "allow_for_lead", message?}` | The lead. 409 when the approval is no longer open |
+| `POST /api/leads/:id/decide` | `{approvalId, decision: "approve" \| "deny" \| "allow_for_lead", message?}` | The lead. `message` goes with a denial to Claude Code; Codex takes none. 409 when the approval is no longer open |
 | `POST /api/leads/:id/stop` | | Interrupts the turn, denies open approvals, and leaves the lead idle |
 | `POST /api/leads/:id/release` | | `{lead, command}` |
 | `POST /api/lead-default` | `{host, model?, effort?}` | The saved default |

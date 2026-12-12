@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Actions, answerKey, onUnauthorized, stream, ticketFromFragment, UnauthorizedError } from '../plugin/board/src/api.ts';
-import { BoardStore, mergeEvents } from '../plugin/board/src/store.ts';
+import { Actions, answerKey, Drafts, onUnauthorized, requestOnce, stream, ticketFromFragment, UnauthorizedError } from '../plugin/board/src/api.ts';
+import { BoardStore, mergeEntries, mergeEvents } from '../plugin/board/src/store.ts';
 import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } from '../plugin/board/src/dates.ts';
 import { Notifier } from '../plugin/board/src/notify.ts';
 import { setLanguage } from '../plugin/board/src/i18n.ts';
-import { detailFromFragment, elapsed, isComposing, shownWindows, eventsIn, evidenceSide, evidenceTurn, orderEvidence, jobLabel, leadMission, limitWindowLabel, projectNames, unsettled, isComposeKey, missionStops, missionStep, missionStopPosition, missionJobStep, missionLooksFinished, pullIsStale, pullStatuses, relativeDuration, searchShortcut, usageWindowName, waitsOnUser, STOP_OF_STAGE } from '../plugin/board/src/model.ts';
-import type { BoardJob, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission } from '../plugin/board/src/types.ts';
+import { detailFromFragment, elapsed, isComposing, shownWindows, eventsIn, evidenceSide, evidenceTurn, orderEvidence, jobLabel, leadMission, looseLeads, limitWindowLabel, projectNames, unsettled, isComposeKey, missionStops, missionStep, missionStopPosition, missionJobStep, missionLooksFinished, pullIsStale, pullStatuses, relativeDuration, searchShortcut, usageWindowName, waitsOnUser, STOP_OF_STAGE } from '../plugin/board/src/model.ts';
+import type { AppLead, BoardJob, BoardPull, BoardState, ClaudeSession, CrewEvent, LeadEntry, Mission } from '../plugin/board/src/types.ts';
 import type { ProviderUsage } from '../plugin/bridge/usage.ts';
 
 function deferred() {
@@ -507,6 +507,13 @@ test('stream notifications see a request and its resolution before the next fram
     ['waiting', false],
     ['running', true],
   ]);
+
+  // The same request, left to the lead and then handed back to the user.
+  receive('job', JSON.stringify({ ...job, state: 'waiting', waiting: { id: 'request-2' } }));
+  update.mock.resetCalls();
+  receive('job', JSON.stringify({ ...job, state: 'waiting', waiting: { id: 'request-2', lead: true } }));
+  receive('job', JSON.stringify({ ...job, state: 'waiting', waiting: { id: 'request-2' } }));
+  assert.equal(update.mock.callCount(), 2);
 });
 
 test('store publishes the latest snapshot once per frame and flushes connection changes immediately', (t) => {
@@ -675,6 +682,60 @@ test('a lead from a reply the stream has overtaken, and entries a conversation r
   assert.equal(store.getSnapshot().leadLog!['ld-1'].length, 2);
   store.settleLog('ld-1', before);
   assert.deepEqual(store.getSnapshot().leadLog!['ld-1'].map((item) => item.seq), [2]);
+});
+
+test('a long conversation keeps its newest entries without a hole, entries sent again, and what still waits', () => {
+  const store = new BoardStore();
+  const said = (seq: number) => ({ seq, at: seq, kind: 'lead', text: `${seq}` }) as LeadEntry;
+  const asked = (seq: number, decision?: string) => ({ seq, at: seq, kind: 'approval', approvalId: `a${seq}`, tool: 'Bash', detail: 'x', decision }) as LeadEntry;
+  const queued = (seq: number, waits?: boolean) => ({ seq, at: seq, kind: 'user', text: 'Next', queued: waits }) as LeadEntry;
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+  let shown = [asked(1), queued(2, true), ...range(3, 200).map(said)];
+  const log = () => store.getSnapshot().leadLog!['ld-1'];
+  /** An open panel takes each arrival over. */
+  const receive = (entry: LeadEntry) => {
+    store.receive('leadEntry', { id: 'ld-1', entry });
+    shown = mergeEntries(shown, log());
+  };
+  const seqs = () => shown.map((entry) => entry.seq);
+
+  for (const seq of range(201, 450)) receive(said(seq));
+  assert.deepEqual(seqs(), [1, 2, ...range(253, 450)]);
+  // Sent again: the newest arrival, though the oldest entry, so a full log still takes it.
+  receive(asked(1, 'approved'));
+  assert.deepEqual(log().at(-1), asked(1, 'approved'));
+  assert.equal(log().length, 200);
+  for (const seq of range(451, 900)) receive(said(seq));
+  // Decided, it went with the entries of its age, and stays gone after the log has dropped it too.
+  assert.deepEqual(seqs(), [2, ...range(702, 900)]);
+  receive(queued(2));
+  receive(said(901));
+  assert.deepEqual(seqs(), range(702, 901));
+});
+
+test('a message sent again after a failure is the same request until its draft is cleared', async (t) => {
+  const ids: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_route: string, init: RequestInit) => {
+    ids.push(JSON.parse(String(init.body)).requestId);
+    return Response.json({}, { status: 500 });
+  });
+  const drafts = new Drafts();
+  const send = () => assert.rejects(requestOnce('/api/leads/ld-1/messages', { text: 'Go on' }, 'lead:ld-1'));
+  drafts.set('lead:ld-1', 'Go on');
+  await send();
+  await send();
+  drafts.set('lead:ld-1', '');
+  drafts.set('lead:ld-1', 'Go on');
+  await send();
+  assert.equal(ids[0], ids[1]);
+  assert.notEqual(ids[1], ids[2]);
+});
+
+test('an idle or failed lead leaves the overview a day after its last activity, and a busy one stays', () => {
+  const hour = 3_600_000;
+  const lead = (id: string, state: AppLead['state'], age: number) => ({ id, state, session: id, activeAt: 100 * hour - age * hour }) as AppLead;
+  const leads = [lead('idle', 'idle', 1), lead('failed', 'failed', 2), lead('waiting', 'waiting', 30), lead('old-idle', 'idle', 25), lead('old-failed', 'failed', 25), lead('stopped', 'stopped', 0)];
+  assert.deepEqual(looseLeads(leads, [], 100 * hour).map((item) => item.id), ['idle', 'failed', 'waiting']);
 });
 
 test('the last of several quick lead picks stands, and one that cannot be saved gives way', async () => {

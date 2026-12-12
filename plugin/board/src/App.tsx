@@ -225,7 +225,7 @@ export function App() {
     fold();
     setWelcome(true);
   }, [fold]);
-  const paletteActions = useMemo(() => ({ go, openJob: show, openSession: showSession, compose: () => compose(), settings: openSettings, welcome: openWelcome }), [go, show, showSession, compose, openSettings, openWelcome]);
+  const paletteActions = useMemo(() => ({ go, openJob: show, openSession: showSession, openLead: (id: string) => show(`lead:${id}`), compose: () => compose(), settings: openSettings, welcome: openWelcome }), [go, show, showSession, compose, openSettings, openWelcome]);
   // The desktop app greets a new user once, on a first install; it owes no guide after an update.
   useEffect(() => {
     void desktop?.welcome?.pending().then((pending) => pending && setWelcome(true), () => {});

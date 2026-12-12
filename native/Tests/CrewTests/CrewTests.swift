@@ -1601,6 +1601,24 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(sent[0] == sent[1] && sent[1] != sent[2])
         #expect(store.state.leads?.count == 1)
     }
+    @Test func theSameWordsTypedAgainInAClearedFieldAreANewMessage() async throws {
+        let ids = Mutex<[String]>([])
+        let api = api { request in
+            let id = try #require(try requestBody(request)["requestId"] as? String)
+            ids.withLock { $0.append(id) }
+            return (500, Data(#"{"error":"Lost"}"#.utf8), 0)
+        }
+        let store = try store(api: api)
+        let lead = lead("idle"), field = store.draft(CrewStore.replyKey(lead))
+        field.wrappedValue = "Yes"
+        await store.reply(to: lead)
+        await store.reply(to: lead)
+        field.wrappedValue = ""
+        field.wrappedValue = "Yes"
+        await store.reply(to: lead)
+        let sent = ids.withLock { $0 }
+        #expect(sent.count == 3 && sent[0] == sent[1] && sent[1] != sent[2])
+    }
     @Test func aReplyTheStreamHasOvertakenLeavesTheLeadAsItIs() throws {
         let store = try store()
         var newer = lead("idle"); newer.activeAt = 5
@@ -1649,6 +1667,36 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         text.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         #expect(box.text == "한")
     }
+    @Test func undoDoesNotReachBackIntoATextReplacedFromOutside() throws {
+        func field(in view: NSView) -> NSTextView? { view as? NSTextView ?? view.subviews.lazy.compactMap(field).first }
+        let store = try store()
+        struct Field: View {
+            var store: CrewStore
+            var body: some View { MessageField(label: "Reply", prompt: "Reply", text: store.draft("a"), maxHeight: 100, send: {}).frame(width: 200) }
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: Field(store: store))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let text = try #require(field(in: host))
+        let undo = try #require(text.undoManager)
+        text.insertText("abc", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(store.drafts["a"] == "abc" && undo.canUndo)
+        // Longer than what was typed, so an undo left behind would cut it rather than throw.
+        store.drafts["a"] = "another draft"
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        host.layoutSubtreeIfNeeded()
+        #expect(text.string == "another draft")
+        #expect(!undo.canUndo)
+        undo.undo()
+        #expect(text.string == "another draft")
+        text.insertText("!", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(undo.canUndo)
+        undo.undo()
+        #expect(text.string == "another draft")
+    }
     @Test func anAppLeadStandsForItsSessionAndItsApprovalsWaitOnTheUser() async throws {
         let store = try store()
         var session = store.state.claude[0]
@@ -1681,6 +1729,25 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         new.leads?[0].state = "idle"
         #expect(new.rearranges(old))
     }
+    @Test func aLongConversationKeepsItsNewestEntriesAndWhatIsStillPending() throws {
+        let store = try store()
+        struct Change: Encodable { var id = "ld-1"; var entry: LeadEntry }
+        func send(_ entry: LeadEntry) throws { try store.receive(event("leadEntry", Change(entry: entry))) }
+        func reply(_ seq: Int) -> LeadEntry { LeadEntry(seq: seq, at: 1, kind: "lead", text: "\(seq)") }
+        let queued = LeadEntry(seq: 1, at: 1, kind: "user", text: "Hi", queued: true)
+        let undecided = LeadEntry(seq: 2, at: 1, kind: "approval", approvalId: "a")
+        let fetched = [queued, undecided] + (3...200).map(reply)
+        for seq in 201...600 { try send(reply(seq)) }
+        let merged = mergeEntries(fetched, store.leadLog["ld-1"] ?? [])
+        #expect(merged.map(\.seq) == [1, 2] + Array(403...600))
+        // Sent again as it changed, an old entry is neither trimmed at once nor opens a hole among the newest.
+        var decided = undecided; decided.decision = "approved"
+        var sent = queued; sent.queued = nil
+        try send(decided); try send(sent)
+        #expect(store.leadLog["ld-1"]?.suffix(2) == [decided, sent])
+        #expect(mergeEntries(fetched, store.leadLog["ld-1"] ?? []).map(\.seq) == Array(401...600))
+        #expect(mergeEntries([queued, undecided], [decided, sent]) == [sent, decided])
+    }
     @Test func looseLeadsLeaveOutReleasedOldAndMissionLeads() throws {
         var state = try fixture()
         let day = 24 * 3_600_000.0
@@ -1688,9 +1755,11 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         var released = lead("stopped"); released.id = "released"; released.session = "s-r"
         var leading = lead(); leading.id = "leading"; leading.session = "s-m"
         state.missions[0].state = "active"; state.missions[0].owner = "s-m"
-        state.leads = [lead(), idle, released, leading]
+        var failed = lead("failed"); failed.id = "failed"; failed.session = "s-f"
+        state.leads = [lead(), idle, released, leading, failed]
         #expect(state.looseLeads(now: day + 2).map(\.id) == ["ld-1"])
-        #expect(state.looseLeads(now: day).map(\.id).sorted() == ["ld-1", "old"])
+        #expect(state.looseLeads(now: day).map(\.id).sorted() == ["failed", "ld-1", "old"])
+        #expect(state.looseLeads(now: nil).map(\.id).sorted() == ["failed", "ld-1", "old"])
     }
     @Test func leadChoicesNameModelsAndKeepOnlyEffortsTheyTake() {
         #expect(modelName("claude-opus-5-5", among: []) == "Opus 5.5")

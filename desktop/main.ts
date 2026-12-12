@@ -380,8 +380,9 @@ async function poll() {
       void loadBoard().catch(console.error);
     }
     trayMenu(
-      state.jobs.filter((job) => job.state === 'waiting').length +
-        state.claude.filter((claude) => claude.state === 'waiting').length +
+      state.jobs.filter((job) => job.state === 'waiting' && !job.waiting?.lead).length +
+        // An app lead's approvals are counted below, and its hooks may report the session too.
+        state.claude.filter((claude) => claude.state === 'waiting' && !state.leads?.some((lead) => lead.session === claude.id && lead.state !== 'stopped')).length +
         (state.leads ?? []).reduce((count, lead) => count + lead.approvals.length, 0),
     );
   } catch {

@@ -81,10 +81,20 @@ struct LeadEntry: Codable, Sendable, Identifiable, Equatable {
     var detail: String?
     var decision: String?
     var id: Int { seq }
+    /// A message not yet sent on, or an approval not yet decided.
+    var isPending: Bool { kind == "user" && queued == true || kind == "approval" && decision == nil }
+    /// How many of a conversation's entries are kept, as in the daemon; pending ones stay beyond it.
+    static let limit = 200
 }
-/// Entries by their place in the conversation; one sent again replaces its earlier copy.
+/// Entries by their place in the conversation, the newest of them; one sent again replaces its earlier copy.
 func mergeEntries(_ held: [LeadEntry], _ incoming: [LeadEntry]) -> [LeadEntry] {
-    Dictionary((held + incoming).map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new }).values.sorted { $0.seq < $1.seq }
+    let entries = Dictionary((held + incoming).map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new }).values.sorted { $0.seq < $1.seq }
+    var excess = entries.count - LeadEntry.limit
+    return entries.filter { entry in
+        guard excess > 0, !entry.isPending else { return true }
+        excess -= 1
+        return false
+    }
 }
 
 struct LeadChoice: Codable, Sendable, Equatable {
@@ -110,11 +120,11 @@ extension BoardState {
     /// Sessions that stand for themselves: an app lead stands for its own, which its hooks may report too.
     var ownSessions: [ClaudeSession] { leads?.isEmpty == false ? claude.filter { lead(ofSession: $0.id) == nil } : claude }
     var waitingLeads: [AppLead] { (leads ?? []).filter { !$0.approvals.isEmpty } }
-    /// Leads that need a card of their own: those with no open mission, whose card would stand for them. An idle one
-    /// leaves a day after its last activity.
-    func looseLeads(now: Double) -> [AppLead] {
+    /// Leads that need a card of their own: those with no open mission, whose card would stand for them. An idle or
+    /// failed one leaves a day after its last activity, unless `now` is nil, as in a search.
+    func looseLeads(now: Double?) -> [AppLead] {
         (leads ?? []).filter { lead in
-            lead.state != "stopped" && (lead.state != "idle" || now - lead.activeAt < 24 * 3_600_000)
+            lead.state != "stopped" && (lead.isOpen || now.map { $0 - lead.activeAt < 24 * 3_600_000 } ?? true)
                 && !missions.contains { $0.state == "active" && $0.owner != nil && $0.owner == lead.session }
         }.sorted { $0.activeAt > $1.activeAt }
     }

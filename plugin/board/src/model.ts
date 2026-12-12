@@ -225,7 +225,7 @@ export const knownProjects = (state: Pick<BoardState, 'jobs' | 'claude' | 'missi
 export const leadOfSession = (state: Pick<BoardState, 'leads'>, session: string | undefined): AppLead | undefined =>
   session ? state.leads?.find((lead) => lead.session === session && lead.state !== 'stopped') : undefined;
 export const ownsSession = (state: Pick<BoardState, 'leads'>, session: string) => Boolean(leadOfSession(state, session));
-/** How long an idle lead with no open mission stays on the overview after its last activity. */
+/** How long an idle or failed lead with no open mission stays on the overview after its last activity. */
 const LEAD_SHOWN_MS = 24 * 3_600_000;
 const leadBusy = (lead: AppLead) => lead.state === 'working' || lead.state === 'starting';
 /**
@@ -242,7 +242,7 @@ export const leadStatus = (lead: AppLead) => (lead.state === 'starting' ? 'worki
 /** Leads that need a card of their own: those with no open mission, whose card would stand for them. */
 export function looseLeads(leads: AppLead[], missions: Mission[], now: number): AppLead[] {
   return leads
-    .filter((lead) => lead.state !== 'stopped' && (lead.state !== 'idle' || now - lead.activeAt < LEAD_SHOWN_MS)
+    .filter((lead) => lead.state !== 'stopped' && (!['idle', 'failed'].includes(lead.state) || now - lead.activeAt < LEAD_SHOWN_MS)
       && !missions.some((mission) => mission.state === 'active' && mission.owner === lead.session))
     .sort((a, b) => b.activeAt - a.activeAt);
 }

@@ -44,7 +44,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `blockGap` | 16 | Between blocks stacked inside a card or section |
 | `sectionGap` | 28 | Between detail panel sections |
 | `bannerPadding` | 16 | The connection banner. The attention banner is smaller, with `Space.ml` × `Space.l` padding and `rowRadius` corners |
-| `panelPadding` | 24 | Detail panel and New Job sheet |
+| `panelPadding` | 24 | Detail panel |
 | `panelWidth` | 420 | The detail panel's width until the user drags it; a drag keeps to `panelMinWidth` (360) to `panelMaxWidth` (760), and the page keeps `panelPageRoom` (240) visible beside it and its inset, so a narrow window lowers the limit. `panelWidth(_:page:)` applies all three |
 | `panelHandleWidth` | 12 | The strip on the panel's leading edge that takes a resize drag |
 | `rowInsets` | 12 top and bottom, 4 at the sides | Job rows, session rows and a question's choices. Because they have no fill, their contents start and end on the card's leading and trailing lines (`rowTitleInset`) |
@@ -66,6 +66,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `editorHeight` | 80–180 | A message editor grows within this range; a question's answer row (`otherAnswerLines`) expands up to 4 lines |
 | `liveDiffHeight` | 360 | A running turn's diff scrolls within this height in the job details |
 | `panelShadowRadius` | 26 | The detail panel's shadow, offset by `panelShadowOffset` (−8, 8) |
+| `composerShadowRadius` | 20 | The composer's shadow, `composerShadowOffset` (6) below it |
 | `windowInset` | 8 | The toolbar items' distance from the window edge, kept by floating panels |
 
 ## Windows — `WorkspaceStyle`
@@ -77,7 +78,12 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `windowMinHeight` | 560 | The main window's minimum height |
 | `windowDefaultSize` | 1180 × 780 | The main window's first size |
 | `sidebarWidth` | 180 / 210 / 300 | The project sidebar's minimum, ideal and maximum width |
-| `sheetWidth` | 560 | The New Job sheet |
+| `composerWidth`, `composerIdleWidth` | 640, 440 | The composer open, and at rest as one line |
+| `composerInset`, `composerRadius` | 8, 22 | From the composer's edge to its round buttons, and its corner, concentric with them |
+| `composerBottom`, `composerRoom` | 20, 44 | Below the composer, and the height it covers, which the page adds below its last card |
+| `composerTextHeight`, `replyTextHeight` | 220, 120 | How tall a message grows in the composer and in a lead's panel before it scrolls |
+| `leadPickerWidth`, `leadPickerListHeight` | 320, 200 | The popovers that pick a lead or a project, and their lists |
+| `attachmentSize` | 56 | An image attached to a message |
 | `Welcome.width` | 480 | The welcome sheet; the rest of `Welcome` sets its picture (232 high, inset by a 10-point `gutter`), agent columns (116), the prompt's send button (26), and dots to match the board's `Onboarding.module.css`. The picture's corner is the system sheet's (about 18 points, which an app cannot set) less the gutter, so the two stay concentric |
 | `settingsSize` | 720 × 620 | The Settings window, which shrinks no smaller than `settingsMinSize` (640 × 570) |
 
@@ -134,7 +140,7 @@ Titles use SF Pro Rounded and headlines SF Pro Display. Body text uses SF Pro Te
 | `headline` | 16 medium | Display | The request in an approval or question; a debate round's title |
 | `subheadline` | 14 semibold | Text | Detail section titles |
 | `bodyStrong` | 14 medium | Text | Row titles, report headings, a detail item's title, a model's name in Model Scores |
-| `body` | 14 regular | Text | What the user types: message editors, the New Job sheet's fields; a question's answer row and its choices take `callout` |
+| `body` | 14 regular | Text | What the user types: message editors, the composer; a question's answer row and its choices take `callout` |
 | `calloutStrong` | 13 medium | Text | Pill buttons, agent names in events, and the attention banner |
 | `callout` | 13 regular | Text | Text in the detail panel: facts, reports, debate messages and points, notes |
 | `captionStrong` | 12 semibold | Text | The current mission step's name on the track; other step names use `caption` |
@@ -252,16 +258,16 @@ A pill or glass pill whose words follow state, such as Copied, Saving… or Keep
 
 | Kind | How | Use |
 | --- | --- | --- |
-| Primary | `.glassPillButton()`, or `.glassPillButton(prominent: false)` for clear glass: Liquid Glass at the pill's size and face. Glass pills side by side share a `GlassEffectContainer` | Send, New Job, Save (instructions), Send Job, Install (setup), approval decisions, the ones beside the main choice in clear glass |
+| Primary | `.glassPillButton()`, or `.glassPillButton(prominent: false)` for clear glass: Liquid Glass at the pill's size and face. Glass pills side by side share a `GlassEffectContainer` | Send, Save (instructions), Install (setup), approval decisions, the ones beside the main choice in clear glass |
 | Pill | `.pillButton()`; a destructive role tints it with the danger color, and `.pillButton(selected: true)` tints a toggle with the accent when it is on | Retry, Copy, Undo/Keep, Check Again, Cancel Job; Compare (evidence) |
 | Icon | `.iconButton()`: `IconButtonStyle`, a `Pill.fill` circle of `IconButton.diameter` (28 points), a little larger than a chip, with its symbol in `Symbol.control`; `.iconButton(prominent: true)` fills it with the accent, and `glass: true` draws it in Liquid Glass instead | Close, Show Job, expand a mission; Send Answer (prominent, glass). |
 | Chip | `.chip(color)`: `Typeface.chip` inked in its color, in a `Palette.chip` capsule with `Chip.insets` (5 × 8), outlined under Increase Contrast. `StatusLabel` draws status with it, passing `Chip.symbolInsets` (6 on the leading side) because the symbol's own side bearing already spaces it from the edge; `.chip(color, in:)` gives it another shape, such as a PR's rounded square | Status of missions and agents; a model's verdict word. Job and session rows and the History table show `StatusIcon`, the status symbol alone, with the word as its tooltip and accessible name |
-| Field | `.fieldSurface()`: the `surface` fill in a `hairline` outline at `fieldRadius`. `MessageEditor` pads it by `Space.ml` and can show a tertiary `prompt` where typing starts; `.surfaceTextField()` gives a text field the same surface at a pill's height (`Space.ml` across, `Pill.insets` top and bottom) | Message editors, the New Job sheet's fields. A question's answer row is the same surface and outline as a pill whose corner is `IconButton.diameter / 2 + Space.xs`, so it runs concentric with the send button inside it |
-| Error | `ErrorLabel`: an `exclamationmark.circle` label in `Palette.danger` through `Color.ink(_:)`, selectable; the caller sets its type. `ActionMessage` shows a failed action with it | Failed actions, the New Job sheet, setup, update errors, out-of-scope files |
+| Field | `.fieldSurface()`: the `surface` fill in a `hairline` outline at `fieldRadius`. `MessageEditor` pads it by `Space.ml` and can show a tertiary `prompt` where typing starts; `.surfaceTextField()` gives a text field the same surface at a pill's height (`Space.ml` across, `Pill.insets` top and bottom) | Message editors. A question's answer row is the same surface and outline as a pill whose corner is `IconButton.diameter / 2 + Space.xs`, so it runs concentric with the send button inside it |
+| Error | `ErrorLabel`: an `exclamationmark.circle` label in `Palette.danger` through `Color.ink(_:)`, selectable; the caller sets its type. `ActionMessage` shows a failed action with it | Failed actions, the composer, setup, update errors, out-of-scope files |
 | Reveal | `RevealToggle`: `captionStrong` secondary words with a `Symbol.badge` chevron that turns over, no fill; the words and the room around them take the click. VoiceOver reads its `subject` and whether it is expanded | Show all / Show less, an earlier debate round, a full reply, the end of a check's output, the original task |
 | Stance mark | `StanceMark`: a `Symbol.stance` symbol in its status color, not a chip, which would read as a button: a green check for agree, a red cross for disagree, an accent branch for an alternative. It sits beside the worker's name, one per stance the reply takes, counted when taken more than once; a folded round's title carries the same marks beside it, and a point's line starts with its own mark in both clients | Points of a debate reply |
 
-Button and menu labels use title case, as macOS buttons do: Send Job, Mark Done, Allow for This Job. A reveal's words (Show all, Show less) stay in sentence case, since they read as a link rather than a button.
+Button and menu labels use title case, as macOS buttons do: Mark Done, Allow for This Job. A reveal's words (Show all, Show less) stay in sentence case, since they read as a link rather than a button.
 
 Pill buttons use `PillButtonStyle`, not the system bordered style. The system's regular bordered button is 24 points tall with 5 points above and below its label, which looks pressed flat. A pill instead has `Pill.insets` (7 × 14), so it is about 30 points tall, with its label in `calloutStrong`.
 

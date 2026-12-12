@@ -18,7 +18,8 @@ The macOS app: SwiftUI and AppKit in Swift 6 language mode, macOS 26 and later, 
 | Daemon connection, sign-in, and starting the daemon | `Transport.swift`, `CrewStore.swift` |
 | State as decoded | `Models.swift` |
 | Pages, missions, and job details | `BoardView.swift`, `WorkspaceNavigation.swift`, `JobDetailView.swift` |
-| New Job, settings, scores, and the setup checklist | `DispatchView.swift`, `SettingsView.swift`, `ScoresView.swift`, `SetupView.swift` |
+| The composer and an app lead's panel | `ComposerView.swift`, `LeadPanelView.swift`, `MessageField.swift`, `Leads.swift` |
+| Settings, scores, and the setup checklist | `SettingsView.swift`, `ScoresView.swift`, `SetupView.swift` |
 | Shared views and tokens | `Components.swift`, `DesignTokens.swift`, `WorkspaceStyle.swift` |
 | Self-update | `Updater.swift` |
 

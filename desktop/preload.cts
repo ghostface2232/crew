@@ -1,4 +1,4 @@
-// Gives the board the app's updater. Sandboxed preloads run as CommonJS, hence require; the main process answers only
+// Gives the board the app's updater, folder picker, and startup settings. Sandboxed preloads run as CommonJS, hence require; the main process answers only
 // the main window's board page.
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron');
 type Bridge = import('../plugin/board/src/types.ts').DesktopBridge;
@@ -25,5 +25,6 @@ const bridge: Bridge = {
     state: () => ipcRenderer.invoke('login:state'),
     set: (open) => ipcRenderer.invoke('login:set', open),
   },
+  openProject: () => ipcRenderer.invoke('project:open'),
 };
 contextBridge.exposeInMainWorld('crewDesktop', bridge);

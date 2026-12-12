@@ -1,5 +1,5 @@
 import { resolveConfig, ROLE_INFO } from '../../plugin/bridge/config.ts';
-import type { BoardJob, BoardState } from '../../plugin/board/src/types.ts';
+import type { AppLead, BoardJob, BoardState } from '../../plugin/board/src/types.ts';
 
 export const NOW = 1_795_000_000_000;
 /** The ticket a launch address carries, and what the fixture server gives a page for it. */
@@ -37,6 +37,15 @@ export function job(overrides: Partial<BoardJob> = {}): BoardJob {
     tokens: 12000,
     seq: 1,
     delivered: 0,
+    ...overrides,
+  };
+}
+export function lead(overrides: Partial<AppLead> = {}): AppLead {
+  return {
+    id: 'ld-1', requestId: 'request-1', project: '/workspace/Crew', root: '/workspace/Crew',
+    host: 'claude', model: 'opus', resolvedModel: 'claude-opus-5-5', effort: 'high', session: 'app-session',
+    title: 'Split the release checklist', state: 'working', phase: 'Reading the docs', latest: '',
+    approvals: [], startedAt: NOW - 60_000, activeAt: NOW - 1000, turns: 1,
     ...overrides,
   };
 }
@@ -118,6 +127,16 @@ export function fixture(): Omit<BoardState, 'jobs'> & { jobs: BoardJob[] } {
     roles: resolveConfig({}).roles,
     roleSettings: {},
     roleInfo: ROLE_INFO,
+    leads: [],
+    leadDefault: { host: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
+    leadHosts: {
+      codex: { available: true, models: [
+        { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' },
+        { id: 'gpt-6.2-luna', name: 'GPT-6.2 Luna', efforts: ['low', 'medium'] },
+      ] },
+      claude: { available: true, models: [{ id: 'opus', name: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }] },
+    },
+    openedProjects: [],
     limits: { codex: { windows: [{ usedPercent: 42, minutes: 300 }] } },
     modelScores: [
       { model: 'gpt-6.1-sol', agent: 'codex', score: 8.6, build: 8.6, fix: 7.9, samples: 12, buildSamples: 9, difficulty: { hard: 3, standard: 5, routine: 1 }, fixSamples: 3, reviewSamples: 0, items: { correctness: 8.6, brief: null, report: null, findings: null }, ratings: 0, status: 'settled', summary: 'Solid logic; misses time zone edge cases.', lastAt: NOW, consolidate: false, adoption: { judged: 8, asIs: 6, afterReply: 2, partly: 0, rejected: 0, rounds: 3 } },

@@ -227,9 +227,7 @@ export class ClaudeSessions {
         s.phase = 'reading the prompt';
         // Only what the user typed: Codex reports Crew's own queued note as a prompt too.
         if (typeof p.prompt === 'string' && p.prompt.trim() && !(s.host === 'codex' && QUEUED_NOTE.test(p.prompt.trim()))) {
-          const kept = this.prompts.get(id) ?? [];
-          kept.push({ text: clip(p.prompt.trim(), MAX_PROMPT), at: now });
-          this.prompts.set(id, kept.slice(-KEEP_PROMPTS));
+          this.recordPrompt(id, p.prompt, now);
         }
         this.hooks.onEvent(s, 'started', oneLine(p.prompt ?? 'prompt'));
         break;
@@ -390,6 +388,13 @@ export class ClaudeSessions {
     const s = this.sessions.get(id);
     const at = this.mainAt.get(id);
     return Boolean(s && !this.resting.has(id) && at !== undefined && now - at < TURN_SILENT_MS);
+  }
+
+  recordPrompt(id: string, text: string, at: number): void {
+    if (!text.trim()) return;
+    const kept = this.prompts.get(id) ?? [];
+    kept.push({ text: clip(text.trim(), MAX_PROMPT), at });
+    this.prompts.set(id, kept.slice(-KEEP_PROMPTS));
   }
 
   /** The session's recent prompts, oldest first. */

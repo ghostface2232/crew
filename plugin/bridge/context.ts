@@ -22,6 +22,7 @@ export async function sharedContext(input: { hook_event_name?: string; agent_typ
   const event = input.hook_event_name ?? 'SessionStart';
   let additionalContext: string;
   try {
+    if (event === 'SessionStart' && process.env.CREW_APP_LEAD) return '';
     if (event === 'SubagentStart' && READERS.has(input.agent_type ?? '')) return '';
     const cwd = input.cwd ?? process.cwd();
     // Same lookup as a worker job, so the lead and the workers are given the same files.

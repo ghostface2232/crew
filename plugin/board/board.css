@@ -695,6 +695,30 @@ button.compare-toggle[aria-pressed="true"] { background: var(--ink); color: var(
 .approval { display: flex; gap: 10px; }
 .approval > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--secondary); }
 .approval > div { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+/* A lead's panel: its conversation, with the reply field below what scrolls. */
+.detail-buttons { display: flex; align-items: center; gap: 4px; }
+.detail-head > .segmented { display: flex; margin-top: 6px; }
+.detail-head > .segmented > button { flex: 1; }
+.detail-reply { display: grid; gap: 8px; padding: 12px var(--panel-padding) var(--panel-padding); }
+.detail-reply .action-message:empty { display: none; }
+.detail-reply .composer textarea { min-height: 44px; field-sizing: content; resize: none; }
+.lead-released { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.conversation { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.turn { display: grid; gap: 4px; min-width: 0; justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
+.turn[data-from="user"] { justify-self: end; justify-items: end; max-width: 88%; }
+.turn[data-from="user"] > p { margin: 0; padding: 9px 14px; border-radius: 18px 18px 6px 18px; background: var(--fill); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+.turn[data-from="crew"] { display: flex; align-items: baseline; gap: 6px; color: var(--secondary); font-size: 12px; }
+.turn[data-from="crew"] code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn[data-from="crew"] .link { text-align: start; white-space: normal; }
+.turn[data-from="ask"] { justify-self: stretch; padding: 14px; border-radius: var(--row-radius); background: var(--surface-2); }
+.turn.error { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; }
+.turn.error svg { flex: none; translate: 0 2px; }
+.turn.answering { display: flex; }
+.lead-tasks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.lead-tasks > li { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: baseline; gap: 10px; }
+.lead-tasks > li > i { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--quaternary); }
+.lead-tasks > li[data-state="doing"] > i { background: var(--accent); }
+.lead-tasks > li[data-state="done"] > i { background: var(--green); }
 /* The request sits on the panel itself, untinted, as on its Needs You card. */
 .answer-card { padding: 0; background: none; box-shadow: none; }
 .session-mission { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; }
@@ -947,7 +971,7 @@ dialog.icon-picker {
 .icon-picker-empty { padding: 24px 10px; color: var(--secondary); font-size: 12px; }
 .icon-picker-foot { display: flex; justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--hairline); }
 
-.workspace { min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
+.workspace { position: relative; min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
 .topbar {
   position: relative;
   z-index: 3;
@@ -961,7 +985,7 @@ dialog.icon-picker {
 }
 .topbar button { flex: none; white-space: nowrap; }
 .topbar-sidebar { display: none; }
-/* Page tabs sit in their own pill, followed by Search and New Job as same-height pill buttons. */
+/* Page tabs sit in their own pill, followed by Search as a same-height pill button. */
 .topbar-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* The tabs sit flat on the pill and rise only for the current page and under the pointer, as the sidebar's items rise. */
 .tabs { position: relative; flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; corner-shape: round; background: var(--fill); }
@@ -986,8 +1010,8 @@ dialog.icon-picker {
 .tab[aria-current="page"] { color: var(--label); }
 .tab[aria-current="page"] svg { color: var(--accent); }
 @media (hover: hover) { .tab:hover { color: var(--label); } }
-.search-pill, .new-job { min-height: 36px; padding: 0 14px 0 12px; gap: 7px; }
-.search-pill { margin-inline-start: auto; transition: opacity 120ms ease-out, background-color 160ms ease-out; }
+.search-pill { min-height: 36px; padding: 0 14px 0 12px; gap: 7px; }
+.search-pill { justify-content: flex-start; width: 200px; margin-inline-start: auto; transition: opacity 120ms ease-out, background-color 160ms ease-out; }
 .search-pill svg { color: var(--secondary); }
 .search-pill[data-hidden] { opacity: 0; }
 .connection { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 999px; corner-shape: round; color: var(--secondary); font-size: 12px; white-space: nowrap; }
@@ -995,8 +1019,6 @@ dialog.icon-picker {
 .connection[data-state="live"] > i { background: var(--green); }
 .connection[data-state="lost"] { color: var(--orange); }
 .connection[data-state="lost"] > i { background: var(--orange); }
-.new-job svg { transition: rotate 420ms var(--ease-out); }
-@media (hover: hover) { .new-job:not(:disabled):hover svg { rotate: 90deg; } }
 
 /* The stage: an inset panel the sidebar and top bar wrap, and the one thing that scrolls. Its content keeps to 1400px,
    centered by padding so the scrollbar stays at the stage's edge. Content scrolls out under the stage's own rounded edge,
@@ -1016,6 +1038,9 @@ dialog.icon-picker {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Room to scroll the last card clear of the composer, which floats over the page's foot. */
+.page[data-composer] { padding-bottom: 150px; }
+.workspace[data-panel] { --panel-room: calc(var(--panel-shown, 440px) + var(--window-inset)); }
 /* As a fixed-height flex scroller the page would shrink its sections to fit, crushing any that clip their overflow (the KPI card). */
 .page > * { flex-shrink: 0; }
 .banner { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border-radius: 18px; background: color-mix(in srgb, var(--orange) 10%, transparent); color: color-mix(in srgb, var(--orange), var(--tone-ink) var(--tone-darken)); font-size: 12.5px; animation: reveal 400ms var(--ease-out); }
@@ -1243,6 +1268,10 @@ dialog.icon-picker {
 .mission[data-state="active"] { --tone: var(--accent); }
 .mission[data-state="done"] { --tone: var(--green); }
 .mission[data-state="abandoned"] { --tone: var(--secondary); }
+/* The lead's latest line on a card: the one thing said there of a conversation that lives in its panel. */
+.lead-line, button.lead-line, button.lead-line:not(:disabled):hover { display: block; width: 100%; min-height: 0; margin: 12px 0 0; padding: 0 4px; border-radius: 0; background: none; box-shadow: none; color: var(--label); font-size: 12.5px; font-weight: 450; line-height: 1.5; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lead-card { cursor: pointer; }
+.mission[data-selected] { box-shadow: 0 0 0 2px var(--accent), var(--shadow-card); }
 /* The status and menu stay beside the title until the title would drop under 220px; then they move to a line of their own. */
 .mission-heading { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
 /* The lead's mark sits before the title and meta together, the same for every lead. */
@@ -1528,11 +1557,11 @@ dialog.palette-layer::backdrop { background: var(--scrim-light); animation: fade
 .sign-in { display: grid; justify-items: center; gap: 12px; max-width: 420px; margin: 20vh auto; padding: 0 16px; text-align: center; animation: rise 520ms var(--ease-out) backwards; }
 .sign-in-mark { display: grid; place-items: center; color: var(--secondary); }
 
-/* Keep the top bar on one row when space narrows (`useFold` in Shell.tsx): Search and New Job fold to icons first,
+/* Keep the top bar on one row when space narrows (`useFold` in Shell.tsx): Search folds to an icon first,
    then the sidebar folds away, then all page tabs together so tabs are never partially labeled. */
-.topbar-bar[data-fold] :is(.search-pill, .new-job) { width: 36px; padding: 0; }
+.topbar-bar[data-fold] .search-pill { justify-content: center; width: 36px; padding: 0; }
 .topbar-bar[data-fold="icons"] .tab { --inset: 9px; padding-inline-end: 9px; }
-.topbar-bar[data-fold] :is(.search-label, .new-job-label),
+.topbar-bar[data-fold] .search-label,
 .topbar-bar[data-fold="icons"] .tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Narrow windows, and any whose top bar needs the room, fold the sidebar away, to float out over the page. */
 .app[data-narrow] { grid-template-columns: minmax(0, 1fr); }
@@ -1558,12 +1587,14 @@ dialog.palette-layer::backdrop { background: var(--scrim-light); animation: fade
 /* As tall as the bar beside it. */
 :where(.app[data-narrow]) button.topbar-sidebar { display: inline-flex; width: 36px; min-height: 36px; }
 :where(.app[data-narrow]) .page { margin-inline-start: var(--window-inset); padding: 20px 12px 32px; }
+:where(.app[data-narrow]) .page[data-composer] { padding-bottom: 120px; }
 :where(.app[data-narrow]) .peek { display: none; }
 @media (max-width: 760px) {
   .page-title { font-size: 28px; }
   .dash-side { grid-template-columns: minmax(0, 1fr); }
   dialog.detail-panel { inset: 8px; width: auto; }
   .panel-grip { display: none; }
+  .workspace[data-panel] { --panel-room: 0px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }

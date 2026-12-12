@@ -4,12 +4,13 @@ import {
 } from '@fluentui/react-icons';
 import { useSyncExternalStore } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
-import type { JobSummary, ClaudeSession } from './types.ts';
+import type { AppLead, JobSummary, ClaudeSession, LeadApproval } from './types.ts';
 import { board } from './store.ts';
 import { actions, answerKey, request } from './api.ts';
 import { NAMES, projectOf, sessionAgent } from './model.ts';
 import { ActionStatus, AgentMark, Composer, EmptyState, Icon, useAction, useDraft, Elapsed } from './ui.tsx';
 import { t } from './i18n.ts';
+import { LeadAsk } from './LeadPanel.tsx';
 import { Columns, withCode } from './Overview.tsx';
 
 /** The link that opens the session in its desktop app; a session in a terminal has none, Claude's or Codex's. */
@@ -164,31 +165,36 @@ const openFromCard = (open: () => void) => (event: MouseEvent) => {
 export function NeedsYou({
   jobs,
   sessions,
+  leads,
   pending,
   projectName,
   openJob,
   openSession,
+  openLead,
 }: {
   jobs: JobSummary[];
   sessions: ClaudeSession[];
+  leads: AppLead[];
   pending: number;
   /** The project's name for the meta line, or none while one project is in view. */
   projectName: (path: string) => string | undefined;
   openJob: (id: string) => void;
   openSession: (id: string) => void;
+  openLead: (id: string) => void;
 }) {
   // Jobs and sessions together, the most recent request first. A session from a daemon that predates
   // `waitingSince` sorts by its last activity.
-  const requests: ({ job: JobSummary; since: number } | { session: ClaudeSession; since: number })[] = [
+  const requests: ({ job: JobSummary; since: number } | { session: ClaudeSession; since: number } | { lead: AppLead; approval: LeadApproval; since: number })[] = [
     ...jobs.map((job) => ({ job, since: job.waiting?.since ?? job.activeAt })),
     ...sessions.map((session) => ({ session, since: session.waitingSince ?? session.activeAt })),
+    ...leads.flatMap((lead) => lead.approvals.map((approval) => ({ lead, approval, since: approval.at }))),
   ].sort((a, b) => b.since - a.since);
   return (
     <>
       {pending === 0 ? (
         <EmptyState title={t('All caught up')} icon={CheckmarkCircleRegular} />
       ) : (
-        !jobs.length && !sessions.length && <EmptyState title={t('No matching requests')} icon={SearchRegular} />
+        !requests.length && <EmptyState title={t('No matching requests')} icon={SearchRegular} />
       )}
       {requests.length > 0 && (
         // Laid out as the overview's missions, so each card keeps its own height.
@@ -214,6 +220,29 @@ export function NeedsYou({
                     open={() => openJob(job.id)}
                   />
                   <Answer job={job} />
+                </article>
+              );
+            }
+            if ('lead' in item) {
+              const { lead, approval } = item;
+              return (
+                <article
+                  className="card need"
+                  key={`${lead.id}:${approval.id}`}
+                  data-lead={lead.id}
+                  data-flip={`need:${lead.id}:${approval.id}`}
+                  data-opens-panel=""
+                  style={{ '--i': index } as CSSProperties}
+                  onClick={openFromCard(() => openLead(lead.id))}
+                >
+                  <NeedHead
+                    agent={lead.host}
+                    title={lead.title}
+                    project={projectOf(lead)}
+                    meta={[t('Led by {agent}', { agent: NAMES[lead.host] }), projectName(projectOf(lead)), <Elapsed key="age" start={approval.at} />]}
+                    open={() => openLead(lead.id)}
+                  />
+                  <LeadAsk lead={lead} approval={approval} />
                 </article>
               );
             }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   ArrowCounterclockwiseRegular, ArrowUndoRegular, BranchFork16Regular, BranchRegular, ChatRegular,
@@ -24,7 +24,7 @@ import { jobStatusState, missionStateLabel, SessionAgents, sessionStateLabel, Se
 import { t, translated } from './i18n.ts';
 
 /** Reports are parsed once per text, not on every clock tick the panel renders for. */
-const ReportText = memo(RenderReport);
+export const ReportText = memo(RenderReport);
 
 function Section({ title, icon, children }: { title: string; icon: FluentIcon; children: ReactNode }) {
   return (
@@ -834,7 +834,7 @@ function trimNote(note: string) {
   return rest === 1 ? t('{note}… and 1 more line', { note: kept }) : t('{note}… and {rest} more lines', { note: kept, rest });
 }
 
-function Facts({ facts }: { facts: [string, ReactNode][] }) {
+export function Facts({ facts }: { facts: [string, ReactNode][] }) {
   return (
     <dl className="facts selectable">
       {facts.map(([label, value]) => (
@@ -900,12 +900,17 @@ const storedWidth = () => {
  * The detail panel: a card over the page's right edge that leaves the page usable. Its header stays put with the
  * title in it while the details scroll under a soft blur, and its leading edge drags to resize, remembered.
  */
-function DetailPanel({ label, close, chip, title, subtitle, children }: {
+export function DetailPanel({ label, close, chip, title, subtitle, actions, bar, foot, children }: {
   label: string;
   close: () => void;
   chip?: ReactNode;
   title?: string;
   subtitle?: string;
+  /** Buttons beside Close. */
+  actions?: ReactNode;
+  /** What stays above and below the details as they scroll. */
+  bar?: ReactNode;
+  foot?: ReactNode;
   children: ReactNode;
 }) {
   const [width, setWidth] = useState(storedWidth);
@@ -915,6 +920,8 @@ function DetailPanel({ label, close, chip, title, subtitle, children }: {
   useEffect(() => () => endDrag.current?.(), []);
   const { min, max } = panelBounds();
   const shown = Math.max(min, Math.min(max, width));
+  // The composer centers in what the panel leaves of the page.
+  useLayoutEffect(() => document.documentElement.style.setProperty('--panel-shown', `${shown}px`), [shown]);
   const save = (value: number) => {
     const next = Math.max(min, Math.min(max, Math.round(value)));
     setWidth(next);
@@ -970,7 +977,7 @@ function DetailPanel({ label, close, chip, title, subtitle, children }: {
       <header className="detail-head" data-scrolled={scrolled || undefined}>
         <div className="detail-bar">
           {chip ?? <span />}
-          <CloseButton label={t('Close details')} onClose={close} />
+          <span className="detail-buttons">{actions}<CloseButton label={t('Close details')} onClose={close} /></span>
         </div>
         {title && (
           <CopyMenu text={title} label={t('Copy Title')}>
@@ -978,10 +985,12 @@ function DetailPanel({ label, close, chip, title, subtitle, children }: {
           </CopyMenu>
         )}
         {subtitle && <p className="secondary selectable detail-subtitle swap" key={subtitle}>{subtitle}</p>}
+        {bar}
       </header>
       <div className="detail-scroll" onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 1)}>
         {children}
       </div>
+      {foot && <footer className="detail-reply">{foot}</footer>}
     </Dialog>
   );
 }

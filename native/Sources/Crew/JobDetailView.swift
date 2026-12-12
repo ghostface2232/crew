@@ -332,12 +332,12 @@ private func noteText(_ text: String, limit: Int = 2_000) -> String {
     }
 }
 /// A titled section whose contents sit in a gray inset, so sections read apart.
-@MainActor private func detailSection<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
+@MainActor func detailSection<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
     detailSection(title, symbol: symbol, content: content) { EmptyView() }
 }
 
 /// A section whose heading carries a trailing accessory, such as a debate's progress.
-@MainActor private func detailSection<Content: View, Accessory: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content,
+@MainActor func detailSection<Content: View, Accessory: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content,
                                                                      @ViewBuilder accessory: () -> Accessory) -> some View {
     VStack(alignment: .leading, spacing: Space.ml) {
         HStack(spacing: Space.l) {
@@ -352,7 +352,7 @@ private func noteText(_ text: String, limit: Int = 2_000) -> String {
 }
 
 /// The panel's pinned top: status and close button, then the title.
-private struct DetailHeader<Status: View>: View {
+struct DetailHeader<Status: View, Actions: View>: View {
     let title: String?
     /// What the work is doing now, read with the title rather than as the first section.
     var subtitle: String? = nil
@@ -360,6 +360,8 @@ private struct DetailHeader<Status: View>: View {
     var scrolled = false
     let close: () -> Void
     @ViewBuilder var status: Status
+    /// Icon buttons beside the close button.
+    @ViewBuilder var actions: Actions
     /// VoiceOver moves to the title when the panel opens; keyboard focus stays where it was.
     @AccessibilityFocusState private var titleFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -370,6 +372,7 @@ private struct DetailHeader<Status: View>: View {
             HStack {
                 status
                 Spacer()
+                actions
                 Button("Close Details", systemImage: "xmark", action: close)
                     .iconButton().help("Close details (Esc)").keyboardShortcut(.cancelAction)
             }
@@ -411,6 +414,12 @@ private struct DetailHeader<Status: View>: View {
             .allowsHitTesting(false)
         }
         .onAppear { titleFocused = true }
+    }
+}
+
+extension DetailHeader where Actions == EmptyView {
+    init(title: String?, subtitle: String? = nil, scrolled: Bool = false, close: @escaping () -> Void, @ViewBuilder status: () -> Status) {
+        self.init(title: title, subtitle: subtitle, scrolled: scrolled, close: close, status: status) { EmptyView() }
     }
 }
 

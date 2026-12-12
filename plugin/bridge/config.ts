@@ -207,7 +207,26 @@ export function validTurnTokenBudget(value: unknown): value is TurnTokenBudget {
   return value === null || value === 'unlimited' || TURN_TOKEN_CHOICES.includes(value as number);
 }
 
+export interface LeadChoice {
+  host: 'codex' | 'claude';
+  model?: string;
+  effort?: string;
+}
+
+export function leadChoice(value: unknown): LeadChoice {
+  if (!isObject(value) || (value.host !== 'codex' && value.host !== 'claude')) throw new Error('host must be codex or claude.');
+  const { host, model, effort } = value;
+  for (const [key, field] of Object.entries({ model, effort })) {
+    if (field !== undefined && (typeof field !== 'string' || field.length > 200 || /[\u0000-\u001f]/.test(field))) {
+      throw new Error(`${key} must be a string of at most 200 characters.`);
+    }
+  }
+  if (host === 'claude' && effort) validateClaudeEffort(effort, 'lead.effort');
+  return { host, ...(typeof model === 'string' && model ? { model } : {}), ...(typeof effort === 'string' && effort ? { effort } : {}) };
+}
+
 export interface Config {
+  lead: LeadChoice | null;
   /** Seconds of silence from a running worker before it is flagged as possibly stalled. */
   stallSeconds: number;
   /** macOS notifications for waiting, error, limit, and stall events. */
@@ -324,6 +343,7 @@ const BASE_HOLDERS: Partial<Record<Role, Holder[]>> = { delegate: ['codex', LEAD
 const sortHolders = (agents: Holder[]) => HOLDERS.filter((holder) => agents.includes(holder));
 
 const defaults: Config = {
+  lead: null,
   stallSeconds: 300,
   notify: true,
   notifyOnDone: false,
@@ -371,7 +391,7 @@ function resolveRoles(settings: RoleSettings): Record<Role, RoleAssignment> {
   return roles;
 }
 
-const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 function validateClaudeEffort(value: unknown, setting: string): void {
   if (typeof value !== 'string' || !CLAUDE_EFFORTS.includes(value)) {
@@ -475,6 +495,7 @@ export function resolveConfig(user: UserConfig): Config {
     roleSettings,
     ...resolvePresets(user),
     projects: resolveProjects(user.projects),
+    lead: user.lead == null ? null : leadChoice(user.lead),
   };
 }
 

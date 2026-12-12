@@ -381,7 +381,8 @@ async function poll() {
     }
     trayMenu(
       state.jobs.filter((job) => job.state === 'waiting').length +
-        state.claude.filter((claude) => claude.state === 'waiting').length,
+        state.claude.filter((claude) => claude.state === 'waiting').length +
+        (state.leads ?? []).reduce((count, lead) => count + lead.approvals.length, 0),
     );
   } catch {
     tray?.setToolTip(t('Crew · reconnecting to daemon'));
@@ -474,12 +475,12 @@ async function startDesktop() {
   watchUpdates();
 }
 
-/** Only the main window's board page may reach the updater. */
+/** Only the main window's board page may reach the app's bridge. */
 function fromBoard(event: IpcMainInvokeEvent) {
   const url = event.senderFrame?.url;
   const origin = boardOrigins.get(event.sender);
   if (event.sender !== window?.webContents || !origin || !url || URL.parse(url)?.origin !== origin) {
-    throw new Error('The updater answers only the Crew board.');
+    throw new Error('The app answers only the Crew board.');
   }
 }
 function watchUpdates() {
@@ -524,6 +525,14 @@ function watchUpdates() {
     if (!loginItemSupported || typeof open !== 'boolean') throw new Error('Only the installed app opens at sign-in.');
     app.setLoginItemSettings({ openAtLogin: open, ...LOGIN_ITEM });
     return opensAtLogin();
+  });
+  ipcMain.handle('project:open', async (event) => {
+    fromBoard(event);
+    const { canceled, filePaths } = await dialog.showOpenDialog(window!, { title: t('Choose Project'), properties: ['openDirectory'] });
+    if (canceled || !filePaths[0]) return null;
+    // Signed with the secret, which the page never holds: a folder becomes a project only through this picker.
+    const { project } = await api<{ project: string }>('POST', '/api/projects/open', { path: filePaths[0] });
+    return project;
   });
   if (updateFailed) updater.installFailed(updateFailed);
   void updater.load().catch(console.error).then(() => {

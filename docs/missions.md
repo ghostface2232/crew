@@ -42,7 +42,7 @@ A mission groups one user command and the jobs it took, so the board can answer 
 
 ## Notes and runbooks
 
-- A mission note is information the user pins from the board's New Job (the Information intent with a mission chosen); it starts no work and is refused once the mission is no longer active.
+- A mission note is information the user pins through `POST /api/missions/:id` with `note`; no screen offers it since the composer replaced New Job (2026-12-12). It starts no work and is refused once the mission is no longer active.
 - `crew export <mission>` prints a finished mission as Markdown: what was asked, what the lead recorded about decisions and dead ends, and what each job did and was checked against. It is a draft to read and edit before reusing it, for example as a skill; nothing in it is trusted as an instruction on its own.
 
 ## Pull requests

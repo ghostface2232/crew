@@ -198,6 +198,23 @@ export class Delivery {
     this.offered(offer, (offers) => Math.max(0, offers - 1));
   }
 
+  /** A released session can be woken by its ordinary host for any unread news. */
+  releaseApp(session: string): void {
+    const pending = this.pending(session);
+    const counts = pending.map(({ news }) => news.offers);
+    const lease = this.state.offering[session];
+    for (const { news } of pending) news.offers = 0;
+    delete this.state.offering[session];
+    try {
+      this.save();
+    } catch (error) {
+      pending.forEach(({ news }, i) => { news.offers = counts[i]; });
+      if (lease) this.state.offering[session] = lease;
+      throw error;
+    }
+    this.changed();
+  }
+
   private offered(offer: Offer, count: (offers: number) => number): void {
     const items = new Set(offer.items.map((item) => `${item.jobId}\0${item.newsSeq}`));
     const changed = this.subjects().flatMap((job) => (job.news ?? []).filter((news) => items.has(`${job.id}\0${news.seq}`)));

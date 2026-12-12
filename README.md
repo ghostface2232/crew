@@ -98,7 +98,7 @@ A command given while another is under way opens beside it, and both stay open u
 
 If [AgentGauge](https://github.com/ghostface2232/AgentGauge) is installed, each agent's card shows remaining usage and `/crew:run` routes work accordingly. When an agent runs low, the lead takes over or defers the work and says so.
 
-Job turns appear as rounds that can be undone or kept one by one. New Job also accepts a read-only question or a piece of information to pin ([docs/jobs.md](docs/jobs.md), [docs/board.md](docs/board.md)).
+Job turns appear as rounds that can be undone or kept one by one. The composer in each project starts a Codex or Claude lead, and also takes a read-only question or a line to add to the instructions ([docs/jobs.md](docs/jobs.md), [docs/board.md](docs/board.md)).
 
 When a worker asks for approval or has a question, an input dialog pops up in the lead's app; you can also answer on the status board or in the desktop app. A computer-use request about one app or a simple Antigravity command can be allowed for the rest of its job so the worker stops asking on every call. Approval requests go first to Codex's built-in automatic reviewer for Codex workers and to Claude Code's automatic mode for writable Claude workers; you are asked only about what either refuses twice ([docs/approvals.md](docs/approvals.md)).
 

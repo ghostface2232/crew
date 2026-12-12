@@ -141,3 +141,17 @@ export class Drafts {
   };
 }
 export const drafts = new Drafts();
+const pendingRequests = new Map<string, { body: string; id: string }>();
+/**
+ * Sends a command the daemon must take once. A retry of the same command carries the same request ID, so one whose
+ * answer was lost does not start a second lead or repeat a message. `source` is the field it was typed in, where
+ * several send to one route.
+ */
+export async function requestOnce<T>(route: string, body: object, source = route): Promise<T> {
+  const text = JSON.stringify(body);
+  let pending = pendingRequests.get(source);
+  if (pending?.body !== text) pendingRequests.set(source, pending = { body: text, id: crypto.randomUUID() });
+  const answer = await request<T>(route, { ...body, requestId: pending.id });
+  pendingRequests.delete(source);
+  return answer;
+}

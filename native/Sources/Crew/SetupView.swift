@@ -174,7 +174,6 @@ private struct IssueCard: View {
                     .pillButton(selected: true)
                     .accessibilityLabel(String(localized: "Start work on #\(issue.number)"))
                     .disabled(!store.connected)
-                    .help("Opens New Job with this issue as the task.")
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }

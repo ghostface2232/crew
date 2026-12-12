@@ -1,4 +1,4 @@
-import { NAMES, sessionAgent, waitsOnUser } from './model.ts';
+import { NAMES, ownsSession, sessionAgent, waitsOnUser } from './model.ts';
 import { t } from './i18n.ts';
 import type { JobSummary, Snapshot } from './types.ts';
 
@@ -73,8 +73,14 @@ export function planNotifications(previous: PlanMemory, state: Snapshot, options
     }
   }
   for (const session of state.claude) {
-    if (session.state === 'waiting') {
+    // A lead Crew runs raises its approvals itself, so its hooks' copy of them would notify twice.
+    if (session.state === 'waiting' && !ownsSession(state, session.id)) {
       request({ key: `session:${session.id}:${session.waitingId ?? session.waitingFor ?? ''}`, title: t('{agent} needs your input', { agent: NAMES[sessionAgent(session)] }), body: session.waitingFor ?? session.title, jobId: `session:${session.id}` });
+    }
+  }
+  for (const lead of state.leads ?? []) {
+    for (const approval of lead.approvals) {
+      request({ key: `${lead.id}:${approval.id}`, title: t('{agent} needs your input', { agent: NAMES[lead.host] }), body: `${approval.tool}: ${approval.detail}`, jobId: `lead:${lead.id}` });
     }
   }
   return {

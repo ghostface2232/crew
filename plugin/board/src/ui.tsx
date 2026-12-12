@@ -6,7 +6,7 @@ import {
   RecordStop16Regular, SpinnerIos16Regular, Warning16Regular,
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
-import { elapsed } from './model.ts';
+import { elapsed, isComposing } from './model.ts';
 import { language, onLanguageChange, t } from './i18n.ts';
 import { actions, drafts } from './api.ts';
 import claudeMark from './icons/ClaudeCode.svg';
@@ -247,7 +247,7 @@ export function ActionStatus({ actionKey }: { actionKey: string }) {
     </span>
   );
 }
-/** A text editor with a round send button at its corner. Return adds a newline; only the button sends. */
+/** A text editor with a round send button at its corner. Return adds a newline unless `enterSends`. */
 export function Composer({
   label,
   placeholder,
@@ -257,6 +257,7 @@ export function Composer({
   draft,
   setDraft,
   disabled = false,
+  enterSends = false,
 }: {
   label: string;
   placeholder: string;
@@ -266,11 +267,19 @@ export function Composer({
   draft: string;
   setDraft: (value: string) => void;
   disabled?: boolean;
+  /** In a conversation Return sends and Shift-Return adds a newline. */
+  enterSends?: boolean;
 }) {
   const state = useAction(actionKey);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const locked = state.pending || state.accepted || disabled;
+  const send = async () => {
+    const message = draft.trim();
+    if (!message || locked) return;
+    const sent = await actions.run(actionKey, () => onSend(message), { once });
+    if (sent && draftRef.current.trim() === message) setDraft('');
+  };
   return (
     <div className="composer">
       <textarea
@@ -279,6 +288,11 @@ export function Composer({
         value={draft}
         disabled={locked}
         onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (!enterSends || event.key !== 'Enter' || event.shiftKey || isComposing(event.nativeEvent)) return;
+          event.preventDefault();
+          void send();
+        }}
       />
       <button
         className="prominent"
@@ -286,11 +300,7 @@ export function Composer({
         aria-label={t('Send {what}', { what: label.toLowerCase() })}
         title={t('Send {what}', { what: label.toLowerCase() })}
         disabled={!draft.trim() || locked}
-        onClick={async () => {
-          const message = draft.trim();
-          const sent = await actions.run(actionKey, () => onSend(message), { once });
-          if (sent && draftRef.current.trim() === message) setDraft('');
-        }}
+        onClick={() => void send()}
       >
         <Icon icon={ArrowUp16Filled} />
       </button>
@@ -387,7 +397,7 @@ export function Dialog({
     const dialog = ref.current!;
     const escape = (event: KeyboardEvent) => {
       // A modal opened over the page, or a menu inside the panel, handles its own Escape.
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isComposing(event) || document.querySelector('dialog[open]:modal')) return;
       close.current();
     };
     const away = (event: PointerEvent) => {
@@ -796,17 +806,19 @@ export function Segmented<T extends string>({
   label,
   value,
   options,
+  disabled,
   onChange,
 }: {
   label: string;
   value: T;
   options: [T, string][];
+  disabled?: T[];
   onChange: (value: T) => void;
 }) {
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map(([option, text]) => (
-        <button key={option} type="button" role="radio" aria-checked={value === option} onClick={() => onChange(option)}>
+        <button key={option} type="button" role="radio" aria-checked={value === option} disabled={disabled?.includes(option)} onClick={() => onChange(option)}>
           {text}
         </button>
       ))}

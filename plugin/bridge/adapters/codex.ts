@@ -26,7 +26,7 @@ interface Pending {
   resolve(answer: Answer | null): void;
 }
 
-interface ItemDetails {
+export interface ItemDetails {
   turnId?: string;
   type: string;
   server?: string;
@@ -77,7 +77,7 @@ const IDLE_SHUTDOWN_MS = 10 * 60_000;
  * ACL pass over every writable and protected path: 6 to 29 s on a quiet machine, and over a minute when the setup
  * runs of other jobs' commands queue ahead of it. The shared timeout failed those jobs while the thread was still starting.
  */
-const THREAD_TIMEOUT_MS = 180_000;
+export const THREAD_TIMEOUT_MS = 180_000;
 const PROBE_TIMEOUT_MS = 15_000;
 const PROBE_CONFIRM_MS = 3_000;
 const STALE_THREAD_MS = 7 * 24 * 60 * 60_000;
@@ -127,7 +127,7 @@ function classify(info: unknown): { limit?: true; fixedLimit?: true; next?: stri
   }
 }
 
-function errorMessage(error: { message?: string; additionalDetails?: string | null } | undefined, fallback = ''): string {
+export function errorMessage(error: { message?: string; additionalDetails?: string | null } | undefined, fallback = ''): string {
   return [error?.message || fallback, error?.additionalDetails].filter(Boolean).join('\n');
 }
 
@@ -1003,10 +1003,7 @@ export class CodexAdapter implements Adapter {
       case 'item/commandExecution/requestApproval': {
         // A decline lets Codex continue the turn even when it only advertises accept and cancel.
         const deny = p.kind === 'writeStdin' ? 'cancel' : 'decline';
-        const command = p.command ? `Run:\n${reviewedAction({ type: 'command', command: p.command, cwd: p.cwd })}` : '';
-        const network = p.networkApprovalContext ? `Network access: ${detail(p.networkApprovalContext.host ?? '(target missing)')} (${detail(p.networkApprovalContext.protocol ?? 'protocol missing')})` : '';
-        const permissions = p.additionalPermissions ? `Additional permissions:\n${permissionText(p.additionalPermissions)}` : '';
-        const description = detail([command, network, permissions].filter(Boolean).join('\n') + why, 8000);
+        const { command, network, description } = commandApproval(p, why);
         const abortApproval = (by: RefusedBy = 'Crew') => {
           // A child approval can abort its own turn without stopping the job's turn.
           if (run && this.runs.get(threadId) === run) {
@@ -1038,10 +1035,7 @@ export class CodexAdapter implements Adapter {
       case 'item/permissions/requestApproval': {
         const answer = await ask('approval', `Grant permissions:\n${permissionText(p.permissions)}${why}`);
         if (!answer) return;
-        const granted: Record<string, unknown> = {};
-        if (answer.approve && p.permissions?.network) granted.network = p.permissions.network;
-        if (answer.approve && p.permissions?.fileSystem) granted.fileSystem = p.permissions.fileSystem;
-        return { permissions: granted, scope: 'turn' };
+        return permissionResponse(p, answer.approve);
       }
       case 'item/tool/requestUserInput': {
         const questions: any[] = p.questions ?? [];
@@ -1093,26 +1087,46 @@ function hold(held: Map<string, number>, key: string): () => void {
   };
 }
 
+/**
+ * The helpers below shorten what they render to about `max` characters a field, enough for a worker's card or report.
+ * A lead's approvals pass Infinity: the user must see all of what they allow, and one too long to show is refused.
+ */
+export function commandApproval(p: any, why: string, max = 4000) {
+  const command = p.command ? `Run:\n${reviewedAction({ type: 'command', command: p.command, cwd: p.cwd }, undefined, max)}` : '';
+  const network = p.networkApprovalContext ? `Network access: ${detail(p.networkApprovalContext.host ?? '(target missing)', max)} (${detail(p.networkApprovalContext.protocol ?? 'protocol missing', max)})` : '';
+  const permissions = p.additionalPermissions ? `Additional permissions:\n${permissionText(p.additionalPermissions, max)}` : '';
+  const description = detail([command, network, permissions].filter(Boolean).join('\n') + why, max * 2);
+  return { command, network, description };
+}
+
+export function permissionResponse(p: any, approve: boolean) {
+  const granted: Record<string, unknown> = {};
+  if (approve && p.permissions?.network) granted.network = p.permissions.network;
+  if (approve && p.permissions?.fileSystem) granted.fileSystem = p.permissions.fileSystem;
+  return { permissions: granted, scope: 'turn' };
+}
+
 /** Bound free-form provider text before putting it in a report or approval prompt. */
-function detail(text: string, limit = 4000): string {
+export function detail(text: string, limit = 4000): string {
   return text.length > limit ? `${clip(text, limit)}… (truncated)` : text;
 }
 
-/** Render only tool input; environment fields are never part of an approval display. */
-function inputText(input: unknown): string {
+/** Render tool input, leaving environment fields out of a shortened one. */
+export function inputText(input: unknown, max = 4000): string {
   if (input === undefined) return 'input missing';
+  const whole = max === Infinity;
   let text = '';
   let truncated = false;
   const append = (part: string) => {
-    const room = 4000 - text.length;
+    const room = max - text.length;
     text += clip(part, Math.max(0, room));
     if (part.length > room) truncated = true;
   };
   const visit = (value: unknown, label: string, depth: number) => {
     if (truncated) return;
-    if (depth > 6) { append(`${label}… (truncated)\n`); return; }
+    if (!whole && depth > 6) { append(`${label}… (truncated)\n`); return; }
     if (value !== null && typeof value === 'object') {
-      const entries = Object.entries(value).filter(([key]) => !/^(?:env(?:s|variables|vars)?|environment(?:variables|vars)?)$/i.test(key.replace(/[_-]/g, '')));
+      const entries = Object.entries(value).filter(([key]) => whole || !/^(?:env(?:s|variables|vars)?|environment(?:variables|vars)?)$/i.test(key.replace(/[_-]/g, '')));
       if (label) append(`${label}\n`);
       if (!entries.length) append('(no arguments)\n');
       for (const [key, child] of entries) {
@@ -1125,36 +1139,38 @@ function inputText(input: unknown): string {
   return truncated ? `${text}… (truncated)` : text.slice(0, -1);
 }
 
-function fileList(files: any): string {
+export function fileList(files: any, max = 4000): string {
+  const most = max === Infinity ? Infinity : 100;
   if (!Array.isArray(files) || !files.length) return 'exact action unavailable (files missing)';
-  return detail(files.slice(0, 100).map((file) => typeof file === 'string' ? file : file.path ?? '(path missing)').join(', ') + (files.length > 100 ? '… (truncated)' : ''));
+  return detail(files.slice(0, most).map((file) => typeof file === 'string' ? file : file.path ?? '(path missing)').join(', ') + (files.length > most ? '… (truncated)' : ''), max);
 }
 
-function permissionText(permissions: any): string {
+export function permissionText(permissions: any, max = 4000): string {
+  const most = max === Infinity ? Infinity : 100;
   const lines: string[] = [];
   if (permissions?.network?.enabled !== undefined) lines.push(`Network: ${permissions.network.enabled ? 'enabled' : 'disabled'}`);
   const files = permissions?.fileSystem;
   for (const access of ['read', 'write']) {
-    if (files?.[access]?.length) lines.push(`${access} paths: ${fileList(files[access])}`);
+    if (files?.[access]?.length) lines.push(`${access} paths: ${fileList(files[access], max)}`);
   }
-  for (const entry of (files?.entries ?? []).slice(0, 100)) {
+  for (const entry of (files?.entries ?? []).slice(0, most)) {
     const target = entry.path;
-    lines.push(`${detail(entry.access ?? '(access missing)')}: ${detail(target?.path ?? target?.pattern ?? target?.value?.kind ?? '(path missing)')}${target?.value?.subpath ? `/${detail(target.value.subpath)}` : ''}`);
+    lines.push(`${detail(entry.access ?? '(access missing)', max)}: ${detail(target?.path ?? target?.pattern ?? target?.value?.kind ?? '(path missing)', max)}${target?.value?.subpath ? `/${detail(target.value.subpath, max)}` : ''}`);
   }
-  if (files?.entries?.length > 100) lines.push('… (truncated)');
+  if (files?.entries?.length > most) lines.push('… (truncated)');
   if (files?.globScanMaxDepth !== undefined) lines.push(`Glob scan depth: ${files.globScanMaxDepth}`);
-  return detail(lines.join('\n') || 'exact permissions unavailable');
+  return detail(lines.join('\n') || 'exact permissions unavailable', max);
 }
 
-function toolInput(action: any, item?: ItemDetails): string {
-  if (action.arguments !== undefined) return inputText(action.arguments);
+function toolInput(action: any, item?: ItemDetails, max = 4000): string {
+  if (action.arguments !== undefined) return inputText(action.arguments, max);
   return item?.type === 'mcpToolCall' && item.server === action.server && item.tool === (action.toolName ?? action.tool)
     ? item.input ?? 'input missing' : 'input missing (started item unavailable)';
 }
 
-function toolRequest(params: any, item?: ItemDetails): string {
+export function toolRequest(params: any, item?: ItemDetails, max = 4000): string {
   const action = { server: params.serverName, toolName: params._meta?.tool_name, arguments: params.arguments };
-  return detail(`Use the tool ${detail(action.server ?? '(server missing)')}.${detail(action.toolName ?? '(unnamed)')}\nArguments:\n${toolInput(action, item)}${params.message ? `\nMessage: ${detail(params.message, 2000)}` : ''}${params.reason ? `\nReason: ${detail(params.reason, 2000)}` : ''}`, 8000);
+  return detail(`Use the tool ${detail(action.server ?? '(server missing)', max)}.${detail(action.toolName ?? '(unnamed)', max)}\nArguments:\n${toolInput(action, item, max)}${params.message ? `\nMessage: ${detail(params.message, max / 2)}` : ''}${params.reason ? `\nReason: ${detail(params.reason, max / 2)}` : ''}`, max * 2);
 }
 
 /**
@@ -1172,11 +1188,11 @@ function toolGrant(params: any): Grant | undefined {
 }
 
 /** Keep action fields useful to a decision, without protocol ids or environment metadata. */
-function reviewedAction(action: any, item?: ItemDetails): string {
-  const cwd = action?.cwd ? `\nWorking directory: ${detail(action.cwd)}` : '';
+function reviewedAction(action: any, item?: ItemDetails, max = 4000): string {
+  const cwd = action?.cwd ? `\nWorking directory: ${detail(action.cwd, max)}` : '';
   switch (action?.type) {
     case 'command':
-      return detail(`${detail(action.command ?? 'exact action unavailable (command missing)')}${cwd}`, 8000);
+      return detail(`${detail(action.command ?? 'exact action unavailable (command missing)', max)}${cwd}`, max * 2);
     case 'execve': {
       const argv = Array.isArray(action.argv) ? action.argv.slice(0, 100).map((arg: string, i: number) => `  [${i}] ${detail(JSON.stringify(arg))}`).join('\n') + (action.argv.length > 100 ? '\n… (truncated)' : '') : 'input missing (argv unavailable)';
       return detail(`execve\nProgram: ${detail(action.program ?? 'exact action unavailable')}\nArguments:\n${detail(argv)}${cwd || '\nWorking directory: missing'}`, 8000);
@@ -1196,7 +1212,7 @@ function reviewedAction(action: any, item?: ItemDetails): string {
   }
 }
 
-function textInput(text: string) {
+export function textInput(text: string) {
   return { type: 'text', text, text_elements: [] };
 }
 

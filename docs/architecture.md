@@ -42,6 +42,8 @@ plugin/bridge/mcp.ts ──HTTP──▶ Crew Daemon (127.0.0.1:47615)
 - `/crew:run` sets the review limit to 1 round by default and 2 at most. The bridge does not enforce it.
 - Codex uses `on-request` for implementation and `runs_app` reviews and `never` for static reviews and questions. See [approvals.md](approvals.md) for user and automatic reviewer routing.
 
+The daemon also owns the processes and saved conversations for [app leads](app-leads.md). Each app lead has its own host connection, separate from worker adapters. Working and waiting leads prevent idle daemon replacement.
+
 ## Changes from the plan
 
 | Area | [Implementation plan](../research/implementation-plan.md) | Implementation | Reason |

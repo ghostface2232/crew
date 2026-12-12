@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import SwiftUI
 
 struct ActionState: Sendable {
     var pending = false
@@ -11,28 +12,6 @@ struct Reply: Encodable, Sendable {
     var request_id: String?
     var decision: String?
     var message: String?
-}
-struct JobSubmission: Encodable, Sendable {
-    var kind: String?
-    var role: String
-    var agent: String?
-    var cwd: String
-    var project: String
-    var task: String
-    var isolation = "worktree"
-    var targets: [String]?
-    var review: Review?
-    init(role: RoleInfo, cwd: String, project: String, task: String, targets: [String]? = nil, agent: String? = nil) {
-        self.role = role.role; self.agent = agent
-        kind = roleOrder.contains(role.role) ? role.kind : nil
-        self.cwd = cwd; self.project = project; self.task = task; self.targets = targets
-        review = role.kind == "review" ? Review() : nil
-    }
-    struct Review: Encodable, Sendable {
-        var target = Target()
-        var mode = "adversarial"
-        struct Target: Encodable, Sendable { var type = "uncommittedChanges" }
-    }
 }
 struct PresetSelection: Encodable, Sendable {
     var preset: PresetName?
@@ -66,6 +45,11 @@ final class CrewStore {
     /// `state.pendingCount`, kept by `state` itself and written only when it changes: the menu bar item redraws its
     /// image whenever its label is evaluated again, which reading `state` would cause on every event.
     private(set) var pendingCount = 0
+    /// Entries the stream sent since it connected, by lead; an open panel lays them over what it fetched.
+    private(set) var leadLog: [String: [LeadEntry]] = [:]
+    private static let leadLogLimit = 200
+    /// The last message sent to each path, until it is answered; see `postOnce`.
+    @ObservationIgnored fileprivate var pendingMessages: [String: LeadMessage] = [:]
     var signInRequired = false
     var connected = false
     var connectionMessage = String(localized: "Connecting to Crew…")
@@ -80,8 +64,24 @@ final class CrewStore {
     var selectedJob: String?
     /// A Claude session shown in the detail panel instead of a job; at most one is set.
     var selectedSession: String?
-    var detailOpen: Bool { selectedJob != nil || selectedSession != nil }
-    func closeDetail() { selectedJob = nil; selectedSession = nil }
+    /// An app lead shown there, likewise.
+    var selectedLead: String?
+    /// A lead picked and not yet saved.
+    private(set) var pickedLead: LeadChoice?
+    @ObservationIgnored private var leadSave: Task<Void, Never>?
+    @ObservationIgnored private var leadPick = 0
+    var detailOpen: Bool { selectedJob != nil || selectedSession != nil || selectedLead != nil }
+    func closeDetail() { selectedJob = nil; selectedSession = nil; selectedLead = nil }
+    func openLead(_ id: String, navigate: Bool = false) {
+        if navigate {
+            search = ""
+            project = state.leads?.first(where: { $0.id == id })?.projectPath ?? ""
+            selection = "overview"
+        }
+        closeDetail()
+        selectedLead = id
+    }
+    func toggleLead(_ id: String) { if selectedLead == id { closeDetail() } else { openLead(id) } }
     func openSession(_ id: String, navigate: Bool = false) {
         if navigate {
             search = ""
@@ -96,14 +96,22 @@ final class CrewStore {
     func toggleSession(_ id: String) { if selectedSession == id { closeDetail() } else { openSession(id) } }
     var search = ""
     var searchRequest = 0
-    var showingDispatch = false
-    /// A task New Job opens with once, such as an issue the user chose to start from.
-    var dispatchDraft: String?
-    /// Opens New Job on the issue's project with the issue as its task, for the user to check and send.
-    func startWork(on issue: IssueList.Issue) {
-        dispatchDraft = "Work on issue #\(issue.number): \(issue.title)\n\n\(issue.url)"
-        showingDispatch = true
+    /// Counts requests to type in the composer, which takes the focus on each.
+    private(set) var composeRequest = 0
+    /// The last of them the composer took, so one made from another page waits for it to appear.
+    @ObservationIgnored var answeredComposeRequest = 0
+    static func composeKey(_ project: String) -> String { "compose:\(project)" }
+    /// Goes to the composer, on Overview, with `draft` added to what is already typed there.
+    func compose(_ draft: String? = nil) {
+        let key = Self.composeKey(project), held = (drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let draft, !held.contains(draft) { drafts[key] = held.isEmpty ? draft : "\(held)\n\n\(draft)" }
+        selection = "overview"
+        composeRequest += 1
     }
+    /// Puts the issue in its project's composer, for the user to check and send.
+    func startWork(on issue: IssueList.Issue) { compose("Work on issue #\(issue.number): \(issue.title)\n\n\(issue.url)") }
+    /// Images waiting to be sent with a composer's draft, by the draft's key.
+    var images: [String: [LeadImage]] = [:]
     /// The first-run guide (`WelcomeView`): owed once after a first install (`welcomePending`), or opened from Help.
     var showingWelcome = false
     static let welcomePending = "welcomePending"
@@ -114,6 +122,7 @@ final class CrewStore {
     }
     var actions: [String: ActionState] = [:]
     var drafts: [String: String] = [:]
+    func draft(_ key: String) -> Binding<String> { Binding(get: { self.drafts[key] ?? "" }, set: { self.drafts[key] = $0 }) }
     /// Missions the user opened or closed; the rest are open while active. Kept here rather than in each card,
     /// so a card keeps its state when the layout moves it between one column and two.
     var missionExpanded: [String: Bool] = [:]
@@ -172,7 +181,8 @@ final class CrewStore {
     }
     var scopedWaitingJobs: [Job] { state.waitingJobs.filter { project.isEmpty || $0.projectPath == project } }
     var scopedWaitingSessions: [ClaudeSession] { state.waitingSessions.filter { project.isEmpty || $0.projectPath == project } }
-    var scopedPendingCount: Int { project.isEmpty ? pendingCount : scopedWaitingJobs.count + scopedWaitingSessions.count }
+    var scopedWaitingLeads: [AppLead] { state.waitingLeads.filter { project.isEmpty || $0.projectPath == project } }
+    var scopedPendingCount: Int { project.isEmpty ? pendingCount : state.waitingProjectPaths.filter { $0 == project }.count }
     var scopedEvents: [CrewEvent] {
         guard !project.isEmpty else { return events }
         let jobs = Dictionary(state.jobs.map { ($0.id, $0.projectPath) }, uniquingKeysWith: { first, _ in first })
@@ -218,7 +228,7 @@ final class CrewStore {
             project = state.jobs.first(where: { $0.id == id })?.projectPath ?? ""
             selection = "overview"
         }
-        selectedSession = nil
+        closeDetail()
         selectedJob = id
     }
     func start() {
@@ -282,6 +292,11 @@ final class CrewStore {
         case "event":
             events = mergeEvents(events, [try JSONDecoder().decode(CrewEvent.self, from: event.data)])
             return
+        case "leadEntry":
+            struct Change: Decodable { var id: String; var entry: LeadEntry }
+            let change = try JSONDecoder().decode(Change.self, from: event.data)
+            leadLog[change.id] = Array(mergeEntries(leadLog[change.id] ?? [], [change.entry]).suffix(Self.leadLogLimit))
+            return
         case "usage":
             let latest = try JSONDecoder().decode(Usage.self, from: event.data)
             Motion.arrive { usage = latest }
@@ -317,7 +332,7 @@ final class CrewStore {
             displayTime = Date().timeIntervalSince1970 * 1000
             revision += 1
             // A reconnect replaces history; stale request locks no longer need to be retained.
-            let live = Set(state.waitingJobs.map(\.requestKey))
+            let live = Set(state.waitingJobs.map(\.requestKey) + state.waitingLeads.flatMap { lead in lead.approvals.map(lead.approvalKey) })
             actions = actions.filter { !$0.key.hasPrefix("answer:") || live.contains($0.key) || $0.value.pending }
         }
         onStateChange?()
@@ -519,30 +534,25 @@ final class CrewStore {
             applyJob(updated, since: version)
         }
     }
-    func submitQuestion(_ text: String, project: String, agent: String? = nil) async throws -> Job {
-        struct Question: Encodable, Sendable { var role = "delegate"; var kind = "delegate"; var ask = true; var task: String; var cwd: String; var agent: String? }
-        let job: Job = try await api.post("/api/jobs", Question(task: text, cwd: project, agent: agent))
+    func submitQuestion(_ text: String, project: String) async throws -> Job {
+        struct Question: Encodable, Sendable { var kind = "delegate"; var ask = true; var task: String; var cwd: String }
+        let job: Job = try await api.post("/api/jobs", Question(task: text, cwd: project))
         applyJob(job, since: 0)
         return job
     }
-    func addInformation(_ text: String, mission: String?, project: String?) async throws {
-        if let mission {
-            struct Note: Encodable, Sendable { var note: String }
-            let updated: Mission = try await api.post("/api/missions/\(mission)", Note(note: text))
-            upsert(&state.missions, updated)
-        } else {
-            struct Append: Encodable, Sendable {
-                var append: String
-                var project: String?
-                enum CodingKeys: String, CodingKey { case append, project }
-                func encode(to encoder: Encoder) throws {
-                    var values = encoder.container(keyedBy: CodingKeys.self)
-                    try values.encode(append, forKey: .append)
-                    try values.encode(project, forKey: .project)
-                }
+    /// Appends to a project's instructions, or with nil to the shared ones.
+    func addInstructions(_ text: String, project: String?) async throws {
+        struct Append: Encodable, Sendable {
+            var append: String
+            var project: String?
+            enum CodingKeys: String, CodingKey { case append, project }
+            func encode(to encoder: Encoder) throws {
+                var values = encoder.container(keyedBy: CodingKeys.self)
+                try values.encode(append, forKey: .append)
+                try values.encode(project, forKey: .project)
             }
-            let _: Instructions = try await api.post("/api/instructions", Append(append: text, project: project))
         }
+        let _: Instructions = try await api.post("/api/instructions", Append(append: text, project: project))
     }
     func jobVersion(_ id: String) -> Int { jobVersions[id, default: 0] }
     func applyJob(_ job: Job, since version: Int? = nil) {
@@ -553,6 +563,107 @@ final class CrewStore {
         jobVersions[job.id, default: 0] += 1
         onStateChange?()
     }
+}
+
+// App leads (docs/app-leads.md).
+extension CrewStore {
+    /// Takes a lead from an HTTP reply, unless the stream has overtaken it: every change to one moves `activeAt`, and
+    /// the stream brings each change too.
+    func applyLead(_ lead: AppLead) {
+        var items = state.leads ?? []
+        if let held = items.first(where: { $0.id == lead.id }), held.activeAt >= lead.activeAt { return }
+        upsert(&items, lead)
+        state.leads = items
+        onStateChange?()
+    }
+    /// Sends a command the daemon must take once. A retry of the same command carries the same request ID, so one whose
+    /// answer was lost does not start a second lead or repeat a message. `source` is the field it was typed in, where
+    /// several send to one path.
+    private func postOnce(_ path: String, _ body: LeadMessage, source: String) async throws -> AppLead {
+        var body = body
+        if let pending = pendingMessages[source] {
+            var same = pending; same.requestId = ""
+            body.requestId = same == body ? pending.requestId : UUID().uuidString.lowercased()
+        } else { body.requestId = UUID().uuidString.lowercased() }
+        pendingMessages[source] = body
+        let lead: AppLead = try await api.post(path, body)
+        pendingMessages[source] = nil
+        applyLead(lead)
+        return lead
+    }
+    func startLead(_ text: String, project: String, choice: LeadChoice, images: [LeadImage] = [], source: String = "") async throws -> AppLead {
+        try await postOnce("/api/leads", LeadMessage(text: text, project: project, host: choice.host, model: choice.model, effort: choice.effort, images: images.isEmpty ? nil : images), source: source)
+    }
+    static func replyKey(_ lead: AppLead) -> String { "lead:\(lead.id)" }
+    func reply(to lead: AppLead) async {
+        let key = Self.replyKey(lead)
+        let draft = drafts[key] ?? ""
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        await run(key) {
+            _ = try await postOnce("/api/leads/\(lead.id)/messages", LeadMessage(text: text), source: key)
+            if drafts[key] == draft { drafts[key] = "" }
+        }
+    }
+    func decide(_ lead: AppLead, _ approval: LeadApproval, _ decision: String) async {
+        struct Decision: Encodable, Sendable { var approvalId: String; var decision: String }
+        await run(lead.approvalKey(approval), once: true) {
+            applyLead(try await api.post("/api/leads/\(lead.id)/decide", Decision(approvalId: approval.id, decision: decision)))
+        }
+    }
+    static func leadActionKey(_ id: String) -> String { "lead-act:\(id)" }
+    func stopLead(_ lead: AppLead) async {
+        await run(Self.leadActionKey(lead.id)) { applyLead(try await api.post("/api/leads/\(lead.id)/stop", EmptyReply())) }
+    }
+    /// Hands the lead's session to a terminal, from where it goes on as an ordinary one.
+    func releaseLead(_ lead: AppLead) async {
+        struct Released: Decodable, Sendable { var lead: AppLead }
+        await run(Self.leadActionKey(lead.id)) {
+            let released: Released = try await api.post("/api/leads/\(lead.id)/release", EmptyReply())
+            applyLead(released.lead)
+        }
+    }
+    func conversation(_ id: String) async throws -> [LeadEntry] {
+        struct Conversation: Decodable, Sendable { var entries: [LeadEntry] }
+        let before = leadLog[id] ?? []
+        let answer: Conversation = try await api.request("/api/leads/\(id)")
+        // The answer has these as they are now.
+        leadLog[id]?.removeAll(where: before.contains)
+        return answer.entries
+    }
+    /// Keeps the choice as the default for every app and board. One save at a time, so that of two quick picks the
+    /// later one is kept. One that cannot be saved gives way to the default again.
+    func saveLeadDefault(_ choice: LeadChoice) async throws {
+        pickedLead = choice
+        leadPick += 1
+        let pick = leadPick
+        defer { if pick == leadPick { pickedLead = nil } }
+        let before = leadSave
+        let save = Task { () async throws -> LeadChoice in
+            await before?.value
+            return try await api.post("/api/lead-default", choice)
+        }
+        leadSave = Task { _ = try? await save.value }
+        state.leadDefault = try await save.value
+    }
+    /// Adds a folder as a project and answers with its canonical path.
+    func openProject(_ path: String) async throws -> String {
+        struct Folder: Encodable, Sendable { var path: String }
+        struct Opened: Decodable, Sendable { var project: String }
+        let opened: Opened = try await api.post("/api/projects/open", Folder(path: path))
+        return opened.project
+    }
+}
+struct LeadImage: Codable, Sendable, Equatable { var name: String; var type: String; var data: Data }
+/// The body that starts a lead or sends it a message.
+struct LeadMessage: Encodable, Sendable, Equatable {
+    var requestId = ""
+    var text: String
+    var project: String?
+    var host: String?
+    var model: String?
+    var effort: String?
+    var images: [LeadImage]?
 }
 
 @MainActor @Observable

@@ -68,6 +68,8 @@ export interface ModelChoice {
   id: string;
   name: string;
   efforts?: string[];
+  /** The effort it runs at when none is picked, where the agent tells. */
+  defaultEffort?: string;
 }
 
 /** The models this Codex account lists, in Codex's own order, read from its model cache; none without a cache. */

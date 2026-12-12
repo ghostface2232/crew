@@ -5,8 +5,6 @@ struct WorkspaceToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) { WorkspaceTabs(store: store) }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("New Job", systemImage: "plus") { store.showingDispatch = true }
-                .help("New job (⌘N)").disabled(!store.connected)
             Menu {
                 Label(store.connected ? String(localized: "Connected to Crew") : String(localized: "Reconnecting…"), systemImage: store.connected ? "network" : "wifi.slash")
                 Divider()

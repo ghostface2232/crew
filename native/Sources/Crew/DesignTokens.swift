@@ -133,6 +133,9 @@ enum WorkspaceStyle {
     /// The detail panel's shadow, cast down and away from the window edge it floats beside.
     static let panelShadowRadius: CGFloat = 26
     static let panelShadowOffset = CGSize(width: -8, height: 8)
+    /// The composer's, cast straight down.
+    static let composerShadowRadius: CGFloat = 20
+    static let composerShadowOffset: CGFloat = 6
     /// A fact's label column in the detail panel, and the gaps of its grid.
     static let factLabelWidth: CGFloat = 72
     static let factColumnGap = Space.xl
@@ -163,7 +166,30 @@ enum WorkspaceStyle {
     static let windowMinHeight: CGFloat = 560
     static let windowDefaultSize = CGSize(width: 1180, height: 780)
     static let sidebarWidth = (min: CGFloat(180), ideal: CGFloat(210), max: CGFloat(300))
-    static let sheetWidth: CGFloat = 560
+    /// The composer open and at rest, where it is one line.
+    static let composerWidth: CGFloat = 640
+    static let composerIdleWidth: CGFloat = 440
+    /// From the composer's edge to the round buttons at its ends, and its corner, concentric with them.
+    static let composerInset = Space.m
+    static let composerRadius = IconButton.diameter / 2 + composerInset
+    /// What the composer covers at the foot of the page, which the page adds below its last card.
+    static let composerRoom = IconButton.diameter + composerInset * 2
+    /// From the window's bottom edge to the composer.
+    static let composerBottom = Space.xxl
+    /// A message being typed grows to this height, then scrolls.
+    static let composerTextHeight: CGFloat = 220
+    static let replyTextHeight: CGFloat = 120
+    /// What a lead asks to run scrolls past this height, with its buttons in reach below.
+    static let approvalTextHeight: CGFloat = 240
+    /// The popover that picks the lead, and its list of models.
+    static let leadPickerWidth: CGFloat = 320
+    static let leadPickerListHeight: CGFloat = 200
+    /// The bar that sets a lead's effort, as tall as its knob with `effortInset` around it, and the dot at each stop.
+    static let effortBar: CGFloat = 26
+    static let effortInset = Space.xxs
+    static let effortStop: CGFloat = 4
+    /// An image attached to a message.
+    static let attachmentSize: CGFloat = 56
     static let settingsSize = CGSize(width: 720, height: 620)
     static let settingsMinSize = CGSize(width: 640, height: 570)
 
@@ -220,7 +246,9 @@ enum Typeface {
     static let headline = display(16, .medium)
     static let subheadline = Font.system(size: 14, weight: .semibold)
     static let bodyStrong = Font.system(size: 14, weight: .medium)
-    static let body = Font.system(size: 14)
+    static let body = Font.system(size: bodySize)
+    /// For the AppKit editor, which sets `body` text itself.
+    static let bodySize: CGFloat = 14
     static let calloutStrong = Font.system(size: 13, weight: .medium)
     static let callout = Font.system(size: calloutSize)
     /// For layout that counts lines of `callout`.

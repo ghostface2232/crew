@@ -1,5 +1,5 @@
-import type { AgentSettings, Holder, Role, RoleAssignment, RoleInfo, RoleSettings, WorkerAgent } from '../../bridge/config.ts';
-import type { BoardJob, JobSummary, BoardPull, BoardState, ClaudeSession, Mission } from './types.ts';
+import type { AgentSettings, Holder, Role, RoleAssignment, RoleInfo, RoleSettings } from '../../bridge/config.ts';
+import type { AppLead, BoardJob, JobSummary, LeadChoice, BoardPull, BoardState, ClaudeSession, Mission } from './types.ts';
 import type { ProviderUsage } from '../../bridge/usage.ts';
 import { t, translated } from './i18n.ts';
 
@@ -16,9 +16,6 @@ export const sessionAgent = (session: Pick<ClaudeSession, 'host'>) => session.ho
 export const HOLDERS: Holder[] = ['codex', 'antigravity', 'claude'];
 export const holdersOf = (assignment?: Pick<RoleAssignment, 'agents'>): Holder[] => assignment?.agents ?? [];
 export const sortHolders = (agents: Holder[]) => HOLDERS.filter((holder) => agents.includes(holder));
-/** A role's worker holders in the order it prefers them when no holder is named, as config.ts preferenceOf has it. */
-export const preferredWorkers = (info: Pick<RoleInfo, 'kind'> | undefined, agents: Holder[]): WorkerAgent[] =>
-  (info?.kind === 'polish' ? ['antigravity', 'codex'] as const : ['codex', 'antigravity'] as const).filter((agent) => agents.includes(agent));
 /** An agent's settings without blank fields, or nothing when none is left: a blank field is one never set. */
 export function agentSettings(settings?: AgentSettings): AgentSettings | undefined {
   const kept = Object.fromEntries(Object.entries(settings ?? {}).filter(([, value]) => value !== undefined && value !== ''));
@@ -222,8 +219,47 @@ export function eventsIn(project: string, state: Pick<BoardState, 'events' | 'jo
     return owner(event.project ?? '') === project;
   });
 }
-export const knownProjects = (state: Pick<BoardState, 'jobs' | 'claude' | 'missions'>) =>
-  [...new Set([...state.jobs, ...state.claude, ...state.missions].map(projectOf).filter(Boolean))].sort();
+export const knownProjects = (state: Pick<BoardState, 'jobs' | 'claude' | 'missions' | 'leads' | 'openedProjects'>) =>
+  [...new Set([...[...state.jobs, ...state.claude, ...state.missions, ...state.leads ?? []].map(projectOf), ...state.openedProjects ?? []].filter(Boolean))].sort();
+/** The lead Crew runs in a session; a released one is the user's own session again. */
+export const leadOfSession = (state: Pick<BoardState, 'leads'>, session: string | undefined): AppLead | undefined =>
+  session ? state.leads?.find((lead) => lead.session === session && lead.state !== 'stopped') : undefined;
+export const ownsSession = (state: Pick<BoardState, 'leads'>, session: string) => Boolean(leadOfSession(state, session));
+/** How long an idle lead with no open mission stays on the overview after its last activity. */
+const LEAD_SHOWN_MS = 24 * 3_600_000;
+const leadBusy = (lead: AppLead) => lead.state === 'working' || lead.state === 'starting';
+/**
+ * Lead sessions as the counts see them: an app lead stands for its own session, which its hooks may report too. An idle
+ * one is left out, since app leads stay on record long after their work.
+ */
+export function openSessions(state: Pick<BoardState, 'claude' | 'leads'>, inScope: (item: Parameters<typeof projectOf>[0]) => boolean = () => true) {
+  const sessions = state.claude.filter((session) => inScope(session) && !ownsSession(state, session.id));
+  const leads = (state.leads ?? []).filter((lead) => inScope(lead) && (leadBusy(lead) || lead.state === 'waiting'));
+  return { sessions, leads, working: sessions.filter((session) => session.state === 'working').length + leads.filter(leadBusy).length };
+}
+/** A lead's state in the words and colors a session's has. */
+export const leadStatus = (lead: AppLead) => (lead.state === 'starting' ? 'working' : lead.state === 'stopped' ? 'idle' : lead.state);
+/** Leads that need a card of their own: those with no open mission, whose card would stand for them. */
+export function looseLeads(leads: AppLead[], missions: Mission[], now: number): AppLead[] {
+  return leads
+    .filter((lead) => lead.state !== 'stopped' && (lead.state !== 'idle' || now - lead.activeAt < LEAD_SHOWN_MS)
+      && !missions.some((mission) => mission.state === 'active' && mission.owner === lead.session))
+    .sort((a, b) => b.activeAt - a.activeAt);
+}
+/** A model as its host's list names it, or "Opus 5.5" for a Claude model ID, which no list has. */
+export function modelName(id: string | undefined, models: { id: string; name: string }[] = []) {
+  if (!id) return undefined;
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id);
+  return models.find((model) => model.id === id)?.name
+    ?? (claude ? `${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}` : id);
+}
+/** What a lead runs on: the model its host reports, else the one the user chose. */
+export const leadModel = (lead: AppLead, state: Pick<BoardState, 'leadHosts'>) =>
+  modelName(lead.resolvedModel ?? lead.model, state.leadHosts?.[lead.host]?.models);
+export const effortName = (effort: string) => t(effort.charAt(0).toUpperCase() + effort.slice(1));
+/** A choice in one line after its host's name: "Opus 5.5 · High". */
+export const choiceDetail = (choice: LeadChoice, state: Pick<BoardState, 'leadHosts'>) =>
+  [modelName(choice.model, state.leadHosts?.[choice.host]?.models) ?? t('Default model'), choice.effort && effortName(choice.effort)].filter(Boolean).join(' · ');
 /**
  * The folder name; when another project shares it, as many parent folders as tell them apart.
  * Paths may be POSIX or Windows, since the daemon reports them as its own platform writes them. Names that differ
@@ -326,10 +362,10 @@ export function detailFromFragment(fragment: string) {
   }
 }
 /**
- * Whether a key press is N, the New Job shortcut. An input source for another script sends its own character for the
+ * Whether a key press is N, the composer's shortcut. An input source for another script sends its own character for the
  * key (Korean `ㅜ`, or `Process` on Windows), so a key that is not a Latin letter is told by its place on the keyboard.
  */
-export const isNewJobKey = (event: Pick<KeyboardEvent, 'key' | 'code' | 'isComposing'>) =>
+export const isComposeKey = (event: Pick<KeyboardEvent, 'key' | 'code' | 'isComposing'>) =>
   !event.isComposing && (/^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'n'
     // Not punctuation a Latin layout has there (BÉPO's apostrophe): only a character of another script, or a named key.
     : (event.key.length > 1 || event.key.charCodeAt(0) > 127) && event.code === 'KeyN');

@@ -1654,6 +1654,18 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(LeadPicker.choice(high, model: "b", among: models) == LeadChoice(host: "codex", model: "b"))
         #expect(LeadPicker.choice(high, model: nil, among: models).effort == "high")
     }
+    @Test func theMessageFieldHasAScrollerOnlyPastItsLimit() throws {
+        func scroll(in view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(scroll).first }
+        for (text, scrolls) in [("", false), ("a\nb\nc", false), (String(repeating: "line\n", count: 40), true)] {
+            let host = NSHostingView(rootView: MessageField(label: "Reply", prompt: "Reply", text: .constant(text), maxHeight: 100, send: {}).frame(width: 200))
+            // Shorter than three lines, as the field is for a moment while it opens.
+            host.frame = NSRect(x: 0, y: 0, width: 200, height: 20)
+            host.layoutSubtreeIfNeeded()
+            let found = try #require(scroll(in: host))
+            (found.documentView as? NSTextView)?.sizeToFit()
+            #expect(found.hasVerticalScroller == scrolls)
+        }
+    }
     @Test func theMessageFieldGrowsWithItsTextUpToItsLimit() {
         func height(_ text: String) -> CGFloat {
             NSHostingView(rootView: MessageField(label: "Reply", prompt: "Reply", text: .constant(text), maxHeight: 100, send: {}).frame(width: 200)).fittingSize.height

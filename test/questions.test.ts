@@ -701,7 +701,7 @@ test('a client replacing an outdated daemon is refused while a job is active', {
   const { pid } = (await h.api('GET', '/api/health')).body;
   const refused = await h.api('POST', '/api/shutdown', { ifIdle: true });
   assert.equal(refused.status, 409);
-  assert.match(refused.body.error, /1 job\(s\) are active/);
+  assert.match(refused.body.error, /1 job\(s\) and 0 lead\(s\) are active/);
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal((await h.api('GET', '/api/health')).body.pid, pid);
   assert.equal((await h.api('GET', `/api/jobs/${job.id}`)).body.state, 'running');

@@ -53,14 +53,15 @@ private struct MessageTextView: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.documentView = view
         scroll.drawsBackground = false; scroll.borderType = .noBorder
-        scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+        scroll.hasVerticalScroller = false; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+        scroll.verticalScrollElasticity = .none
         context.coordinator.focusRequest = focusRequest
         return scroll
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? Editor else { return }
         context.coordinator.parent = self
-        view.onFocus = onFocus; view.onImages = onImages
+        view.onFocus = onFocus; view.onImages = onImages; view.maxHeight = maxHeight
         // Not over a syllable still being composed, which setting the string would end.
         if view.string != text && !view.hasMarkedText() { view.string = text }
         view.isEditable = enabled
@@ -98,6 +99,17 @@ private struct MessageTextView: NSViewRepresentable {
     final class Editor: NSTextView {
         var onFocus: (Bool) -> Void = { _ in }
         var onImages: ((NSPasteboard) -> Bool)?
+        var maxHeight = CGFloat.infinity
+        /// A scroller only for text that scrolls at rest. While the field's height animates, the text is briefly taller
+        /// than the field, and a scroller there to show it would flash.
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            let scrolls = size.height > maxHeight
+            if let scroll = enclosingScrollView, scroll.hasVerticalScroller != scrolls {
+                scroll.hasVerticalScroller = scrolls
+                scroll.verticalScrollElasticity = scrolls ? .automatic : .none
+            }
+        }
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()
             if accepted { report(true) }

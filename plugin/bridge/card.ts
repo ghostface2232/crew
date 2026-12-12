@@ -292,7 +292,7 @@ button:hover{text-decoration:underline}
     if (message.method === 'ui/notifications/tool-result') {
       show(message.params);
       // A call that failed has no card data, but a host that declared the card still draws its frame: keep that frame empty.
-      if (!view) report(0);
+      if (!view) post({ method: 'ui/notifications/size-changed', params: { height: 0 } });
       if (active()) poll();
     } else if (message.method === 'ui/notifications/host-context-changed') {
       context(message.params);
@@ -304,16 +304,11 @@ button:hover{text-decoration:underline}
   });
   // The content's height, without the room the frame adds: reporting the frame's own height would keep it from ever shrinking.
   // Measured once there is content, and after every render, since content shorter than the frame leaves the card's box unchanged.
-  // Sent only when it changes: the card's box follows the frame, so a resize the host makes can fire the observer with the
-  // height it already has. Those repeats are a suspected, unconfirmed cause of the card's bottom edge shaking in both hosts.
-  let reported = null;
-  const report = (height) => {
-    if (height === reported) return;
-    reported = height;
-    post({ method: 'ui/notifications/size-changed', params: { height } });
-  };
+  // On a scaled display the two heights carry rounding noise (about 0.00004px) that differs with the frame's height. A content
+  // height that is a whole number then rounded up to N or N + 1 by turns, each report resized the frame, and the card shook for
+  // good. The margin is above that noise and below a layout step (1/64 of a device pixel), so each content has one answer.
   const size = () => {
-    if (grow) report(Math.ceil(card.getBoundingClientRect().height - grow.getBoundingClientRect().height));
+    if (grow) post({ method: 'ui/notifications/size-changed', params: { height: Math.ceil(card.getBoundingClientRect().height - grow.getBoundingClientRect().height + 0.002) } });
   };
   new ResizeObserver(size).observe(card);
   request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'crew-progress', version: '1' }, appCapabilities: {} }).then((result) => {

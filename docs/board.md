@@ -146,7 +146,7 @@ npm run test:e2e
 npm run test:desktop
 ```
 
-The browser suite (`test/e2e/board.spec.ts`, `playwright.config.ts`) runs in Chromium (`chromium`) and a `development` build that keeps React's StrictMode checks. Firefox and WebKit are omitted because neither launches on macOS 27. Each project gets its own fixture server (`test/e2e/server.ts`) on a free port without starting workers. Screenshot baselines are Chromium's on macOS, and comparisons are skipped on other platforms. Inspect changes before running `npm run test:e2e -- --update-snapshots`.
+The browser suite (`test/e2e/board.spec.ts`, `playwright.config.ts`) runs in Chromium (`chromium`) and a `development` build that keeps React's StrictMode checks. A third project, `scaled`, runs `card.spec.ts` in a browser started at 150% to check that the [progress card](jobs.md#progress-card) reports one height whatever its frame's. Firefox and WebKit are omitted because neither launches on macOS 27. Each project gets its own fixture server (`test/e2e/server.ts`) on a free port without starting workers. Screenshot baselines are Chromium's on macOS, and comparisons are skipped on other platforms. Inspect changes before running `npm run test:e2e -- --update-snapshots`.
 
 `npm run test:desktop` runs `scripts/smoke-desktop.mjs` on macOS or `scripts/smoke-electron.mjs` on Windows. `CREW_APP_PATH` points either script at a packaged binary. Desktop smoke tests use a fresh temporary home and free port, separate from the user's real jobs. Current platform verification is documented in [macos-app.md](macos-app.md#verification) and [windows-app.md](windows-app.md#verification).
 

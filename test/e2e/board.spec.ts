@@ -858,8 +858,8 @@ test('the detail panel shows what verified the result and nothing for jobs witho
   await expect(debate.getByRole('button', { name: /^Round 1/ })).toHaveAccessibleName(/1 disagree/);
   await debate.getByRole('button', { name: /^Round 1/ }).click();
   await expect(debate.locator('.exchange-entry')).toHaveCount(4);
-  await expect(debate.locator('.exchange-entry').first()).toContainText('Lead · round 1');
-  await expect(debate.locator('.exchange-entry').nth(1)).toContainText('Codex · round 1');
+  await expect(debate.locator('.exchange-entry').first().locator('.voice')).toHaveText('Lead');
+  await expect(debate.locator('.exchange-entry').nth(1).locator('.voice')).toContainText('Codex');
   await expect(debate.getByText('a claimed batch can drop a result')).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('region', { name: 'Report' })).toHaveCount(0);
   await expect(page.getByRole('dialog').getByRole('region', { name: 'Follow up' })).toHaveCount(0);
@@ -868,10 +868,10 @@ test('the detail panel shows what verified the result and nothing for jobs witho
 
   // A job the lead followed up shows its conversation; one with a single task and report keeps the plain report.
   const followed = (await open('cx-failed')).getByRole('region', { name: 'Conversation' });
-  await expect(followed.locator('.exchange-entry').first()).toContainText('Lead · turn 2');
+  await expect(followed.locator('.exchange-entry').first().locator('.voice')).toHaveText('Lead');
   await followed.getByRole('button', { name: /^Turn 1/ }).click();
   await expect(followed.locator('.exchange-entry')).toHaveCount(3);
-  await expect(followed.locator('.exchange-entry').nth(2)).toContainText('Lead · turn 2');
+  await expect(followed.locator('.exchange-entry').nth(2).locator('.voice')).toHaveText('Lead');
 });
 
 test('project filtering scopes requests and New Job follows roles', async ({ page, request }) => {

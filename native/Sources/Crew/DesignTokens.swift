@@ -137,6 +137,8 @@ enum WorkspaceStyle {
     static let factLabelWidth: CGFloat = 72
     static let factColumnGap = Space.xl
     static let factRowGap = Space.m
+    /// The time column of a job's own events, wide enough for "12:45 PM" and "오전 12:45".
+    static let eventTimeWidth: CGFloat = 58
     /// The elapsed time at a row's end, wide enough that "<1m" and "59m" line up.
     static let elapsedColumn: CGFloat = 28
     /// The least room between a row's text and what follows it.

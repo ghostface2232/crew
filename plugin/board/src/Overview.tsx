@@ -1,9 +1,9 @@
 import { Children, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  AddRegular, ArrowRight16Filled, ArrowUpRight16Filled, ChatMultipleRegular, CheckmarkCircle16Regular,
-  CheckmarkCircleRegular, ChevronDown16Regular, ChevronUp16Regular, CircleMultipleConcentric16Regular,
-  DismissRegular, ErrorCircle16Regular, ErrorCircleRegular, LayerRegular, SearchRegular, StackRegular,
+  AddRegular, ArrowRight16Filled, ArrowUpRight16Filled, CheckmarkCircle16Regular,
+  CheckmarkCircleRegular, ChevronDown16Regular, ChevronUp16Regular,
+  DismissRegular, ErrorCircle16Regular, ErrorCircleRegular, LayerRegular, SearchRegular,
 } from '@fluentui/react-icons';
 import type { ProviderUsage } from '../../bridge/usage.ts';
 import type { Holder } from '../../bridge/config.ts';
@@ -214,15 +214,8 @@ export const Kpis = memo(function Kpis({ state, project }: { state: Snapshot; pr
         ))}
       </ul>
       <div className="share">
-        <div className="share-legend">
-          {metrics.map((metric) => (
-            <span key={metric.label} data-state={metric.state} data-zero={metric.count === 0 || undefined}>
-              <i />{metric.label}
-              <b className="digits">{total ? Math.round((metric.count / total) * 100) : 0}%</b>
-            </span>
-          ))}
-          {tokens > 0 && <span className="share-tokens digits">{t('{tokens} tokens in 24h', { tokens: tokens.toLocaleString() })}</span>}
-        </div>
+        {tokens > 0 && <span className="share-tokens digits">{t('{tokens} tokens in 24h', { tokens: tokens.toLocaleString() })}</span>}
+        {/* Unlabeled: the counts above name each color. */}
         {/* A bare track only when there is nothing to count, as in the app. */}
         <div className="share-bar" aria-hidden="true" data-empty={total === 0 || undefined}>
           {metrics.map((metric) =>
@@ -356,7 +349,7 @@ export const AgentPanel = memo(function AgentPanel({ state, project }: { state: 
           return (
             <li className="agent-card" key={agent} data-agent={agent} data-flip={`agent:${agent}`} style={{ '--i': index } as CSSProperties}>
               <div className="agent-card-head">
-                <span className="agent-avatar" data-state={mark}><AgentMark agent={agent} size={26} /></span>
+                <AgentMark agent={agent} size={26} />
                 <div>
                   <h3 className="card-title">{NAMES[agent as keyof typeof NAMES]}</h3>
                   <FadeCaption text={role} />
@@ -471,14 +464,14 @@ export const Heatmap = memo(function Heatmap({ title, times, most, label, one }:
   );
 });
 
-/** Without openJob, as in a job's own details, events carry no link to the job. */
+/** Without openJob, as in a job's own details, every event is the one agent's, so a row gives its time in place of a name. */
 export const EventList = memo(function EventList({ events, openJob, limit }: { events: CrewEvent[]; openJob?: (id: string) => void; limit?: number }) {
   useLanguage();
   const shown = events.slice().reverse().slice(0, limit);
   return (
     <ol className="events">
       {shown.map((event, index) => (
-        <EventRow key={event.seq} event={event} index={Math.min(index, 12)} openJob={openJob} />
+        <EventRow key={event.seq} event={event} index={Math.min(index, 12)} openJob={openJob} sameMinute={index > 0 && shown[index - 1].ts.slice(0, 16) === event.ts.slice(0, 16)} />
       ))}
     </ol>
   );
@@ -493,23 +486,30 @@ export const EventList = memo(function EventList({ events, openJob, limit }: { e
   return true;
 });
 
-const EventRow = memo(function EventRow({ event, index, openJob }: { event: CrewEvent; index: number; openJob?: (id: string) => void }) {
+const EventRow = memo(function EventRow({ event, index, openJob, sameMinute }: { event: CrewEvent; index: number; openJob?: (id: string) => void; sameMinute: boolean }) {
   useLanguage();
+  const time = <time dateTime={event.ts}>{formatDate(timeOfDay, new Date(event.ts))}</time>;
+  // Only an end carries an icon; on every row it would mark nothing.
+  const detail = (
+    <p className="event-detail selectable">
+      {(event.kind === 'error' || event.kind === 'done') && <Icon icon={event.kind === 'error' ? ErrorCircle16Regular : CheckmarkCircle16Regular} size={13} />}
+      {event.detail}
+    </p>
+  );
   return (
-    <li className="event" data-kind={event.kind} data-flip={`event:${event.seq}`} style={{ '--i': index } as CSSProperties}>
-      <span className="event-mark"><Icon icon={event.kind === 'error' ? ErrorCircle16Regular : event.kind === 'done' ? CheckmarkCircle16Regular : CircleMultipleConcentric16Regular} /></span>
-      <div>
+    <li className="event" data-kind={event.kind} data-timed={openJob ? undefined : ''} data-same-minute={sameMinute || undefined} data-flip={`event:${event.seq}`} style={{ '--i': index } as CSSProperties}>
+      {openJob ? (
         <p className="event-head">
           <b>{NAMES[event.agent as keyof typeof NAMES] ?? event.agent}</b>
-          <time dateTime={event.ts}>{formatDate(timeOfDay, new Date(event.ts))}</time>
-          {event.job_id && openJob && (
+          {time}
+          {event.job_id && (
             <button className="icon small" data-opens-panel="" aria-label={t('Show job')} title={t('Show job')} onClick={() => openJob(event.job_id!)}>
               <Icon icon={ArrowUpRight16Filled} />
             </button>
           )}
         </p>
-        <p className="selectable">{event.detail}</p>
-      </div>
+      ) : time}
+      {detail}
     </li>
   );
 });
@@ -786,7 +786,7 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
           {project && <IssueSuggestions project={project} live={state.connection === 'live'} startWork={(draft, origin) => newJob(origin, draft)} />}
           {active.map(panel)}
           {loose.length > 0 && (
-            <Panel label={t('Other jobs')} style={{ '--i': active.length } as CSSProperties} action={<Icon icon={StackRegular} />}>
+            <Panel label={t('Other jobs')} style={{ '--i': active.length } as CSSProperties}>
               <div className="rows">{loose.map(row)}</div>
             </Panel>
           )}
@@ -797,7 +797,7 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
             </Panel>
           )}
           {sessions.length > 0 && (
-            <Panel label={t('Lead sessions')} action={<Icon icon={ChatMultipleRegular} />}>
+            <Panel label={t('Lead sessions')}>
               <div className="rows">
                 {sessions.map((session) => (
                   <SessionRow key={session.id} session={session} selected={selected === `session:${session.id}`} openSession={openSession} />

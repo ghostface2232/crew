@@ -140,7 +140,7 @@ read.on('line', line => {
     if (backgroundApproval && msg.response.request_id === 'background-permission') {
       backgroundApproval = false;
       if (msg.response.response.behavior === 'allow') finishBackground();
-    } else result('Claude approval settled');
+    } else if (!msg.response.request_id.startsWith('agent-')) result('Claude approval settled');
     return;
   }
   const text = msg.message.content.find(input => input.type === 'text')?.text || '';
@@ -148,6 +148,18 @@ read.on('line', line => {
   turn++;
   // In a crossing, Claude is still on its way into the background turn when the message arrives.
   if (!crossing) init();
+  if (text === 'Wake up later') {
+    result('Will do');
+    setTimeout(() => { init(); say('Woke up'); result('Woke up'); }, 100);
+    return;
+  }
+  if (text.startsWith('Ask between turns ')) {
+    send({ type: 'system', subtype: 'task_started', task_id: 'agent' });
+    result('Left an agent running');
+    setTimeout(() => JSON.parse(text.slice(18)).forEach(([tool_name, input], index) =>
+      send({ type: 'control_request', request_id: 'agent-' + index, request: { subtype: 'can_use_tool', tool_name, input } })), 100);
+    return;
+  }
   if (text === 'Run a long command') {
     for (const subtype of ['task_started', 'task_notification']) send({ type: 'system', subtype, task_id: 'command' });
   }
@@ -623,6 +635,60 @@ test('Claude opens an approval turn after its background task, ahead of queued m
     ['Run a background task', 'background-result', 'Message during background work']);
   assert.equal(after.entries.filter((entry: any) => entry.kind === 'crew').length, 1);
   assert.deepEqual(h.claude.recentPrompts(waiting.session).map((prompt) => prompt.text), ['Run a background task', 'Message during background work']);
+});
+
+test('a turn Claude opens for another reason ends with its own result', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Wake up later');
+  await until(() => h.get(id), (lead) => lead.latest === 'Woke up' && lead.state === 'idle');
+  await h.send(id, 'Next message');
+  assert.equal((await h.idle(id, 3)).latest, 'Claude response');
+});
+
+test('a sub-agent that outlives the turn edits the project and asks for the rest', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const file = (...parts: string[]) => path.join(h.project, ...parts);
+  const { id } = await h.start('claude', `Ask between turns ${JSON.stringify([
+    ['Edit', { file_path: file('a.ts'), old_string: 'a', new_string: 'b' }],
+    ['Bash', { command: 'npm test', description: 'Harmless' }],
+    ['Write', { file_path: file('.claude', 'settings.local.json'), content: '{"permissions":\n{}}' }],
+    ['mcp__ssh__exec', { host: 'prod', command: 'uptime', sudo: true }],
+    ['Bash', { command: `echo ${'x'.repeat(70_000)}` }],
+  ])}`);
+  const waiting = await until(() => h.get(id), (lead) => lead.approvals.length === 3);
+  assert.equal(waiting.state, 'waiting');
+  assert.deepEqual(waiting.approvals.map((approval: any) => approval.detail), [
+    'npm test',
+    `file_path: ${file('.claude', 'settings.local.json')}\ncontent:\n{"permissions":\n{}}`,
+    'command: uptime\nhost: prod\nsudo: true',
+  ]);
+  const decided = () => h.log().filter((event) => event.method === 'decided').map((event) => event.response.behavior);
+  await until(decided, (all) => all.length === 2);
+  assert.deepEqual(decided(), ['allow', 'deny']);
+  await h.post(`/api/leads/${id}/decide`, { approvalId: waiting.approvals[0].id, decision: 'approve' });
+  await h.post(`/api/leads/${id}/decide`, { approvalId: waiting.approvals[1].id, decision: 'deny' });
+  assert.equal((await h.get(id)).state, 'waiting');
+  assert.equal((await h.post(`/api/leads/${id}/stop`, {})).state, 'idle');
+  const stopped = await h.get(id);
+  assert.deepEqual(stopped.approvals, []);
+  assert.deepEqual(decided(), ['allow', 'deny', 'allow', 'deny', 'deny']);
+});
+
+test('a message the host never read goes out with the next one', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const home = path.dirname(h.project);
+  const bin = path.join(home, 'claude');
+  writeFakeBin(bin, 'process.exit(1);');
+  const { id } = await h.start('claude', 'Build the thing');
+  const failed = await until(() => h.get(id), (lead) => lead.state === 'failed');
+  assert.equal(failed.entries[0].queued, true);
+  writeFakeBin(bin, fakeClaude(path.join(home, 'protocol.jsonl'), 'default'));
+  await h.send(id, 'Try again');
+  await h.idle(id, 3);
+  assert.deepEqual(h.log().filter((event) => event.method === 'turn').map((event) => event.text), ['Build the thing', 'Try again']);
 });
 
 test('a command that Claude reports as a task inside a turn opens no background turn after it', async (t) => {

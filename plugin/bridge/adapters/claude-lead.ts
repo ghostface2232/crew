@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { tokenFile } from '../auth.ts';
-import type { AppLead, HostTurn, LeadHost, LeadInput, LeadTurn } from '../leads.ts';
-import { isGitPath, isInside, repoRoot } from '../git.ts';
+import type { AppLead, Approver, HostTurn, LeadHost, LeadInput, LeadTurn } from '../leads.ts';
+import { isGitPath, isInside, realpath, repoRoot } from '../git.ts';
 import { killProcessTree } from '../rpc.ts';
 import { clipEnd } from '../text.ts';
 import { CLAUDE_STREAM_ARGS, claudeControlResponse, commandGrantKey, EDIT_TOOLS, spawnClaude, toolDetail, toolPath, workerEnv } from './claude.ts';
@@ -44,15 +44,27 @@ interface Process {
   output?: Output;
   taskNotified?: true;
   beginHostTurn: () => HostTurn | undefined;
+  approver: Approver;
   approvals: Map<string, AbortController>;
   confirmSession: () => void;
 }
 
 const CREW_TOOL = /^mcp__(?:plugin_crew_)?crew__/;
 
-/** What the user approves, whole: the command as it would run, the file, or else the tool's input. */
-function exactly(input: ToolInput, file?: string): string {
-  return typeof input.command === 'string' ? input.command : file ?? JSON.stringify(input, null, 2);
+/** Files that give Claude Code permissions, hooks, or servers of its own: a lead that could write them would stop asking. */
+const OWN_RULES = /[\\/](?:\.claude[\\/]settings[^\\/]*\.json|\.mcp\.json)$/i;
+
+/** What the user approves, whole: a shell command as it would run, or every argument the tool is given. */
+function exactly(tool: string, { command, ...input }: ToolInput): string {
+  const shell = (tool === 'Bash' || tool === 'PowerShell') && typeof command === 'string';
+  // What a shell command says about itself is not what it does.
+  const rest = Object.entries(shell ? { ...input, description: undefined, timeout: undefined, run_in_background: undefined } : { command, ...input })
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => {
+      const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      return `${key}:${text.includes('\n') ? '\n' : ' '}${text}`;
+    });
+  return [...(shell ? [command] : []), ...rest].join('\n');
 }
 
 export class ClaudeAppLead implements LeadHost {
@@ -71,7 +83,7 @@ export class ClaudeAppLead implements LeadHost {
     this.port = port;
   }
 
-  async open(known: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean, beginHostTurn: () => HostTurn | undefined): Promise<void> {
+  async open(known: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean, beginHostTurn: () => HostTurn | undefined, approver: Approver): Promise<void> {
     const current = this.process;
     if (current) {
       if (!current.closing && current.child.exitCode === null && current.child.signalCode === null && current.child.stdin.writable) {
@@ -84,7 +96,8 @@ export class ClaudeAppLead implements LeadHost {
     if (this.closing) throw new Error('The Claude Code connection is closing.');
     const session = known ?? randomUUID();
     const file = tokenFile(this.home).replaceAll('\\', '/');
-    const secret = file.startsWith('/') ? `/${file}` : `//${file}`;
+    // Claude Code matches rules against Windows paths in their POSIX form, C:\\Users as /c/Users.
+    const secret = `/${file.replace(/^([a-z]):/i, (_, drive: string) => `/${drive.toLowerCase()}`)}`;
     const files = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-claude-lead-'));
     let child: ChildProcessWithoutNullStreams;
     try {
@@ -103,7 +116,7 @@ export class ClaudeAppLead implements LeadHost {
       throw err;
     }
     const proc: Process = { child, files, validated: false, closing: false, ready: Promise.withResolvers(), closed: Promise.withResolvers(),
-      agents: new Set(), approvals: new Map(), beginHostTurn, confirmSession: () => { if (!sessionReady) reserve(session, true); } };
+      agents: new Set(), approvals: new Map(), beginHostTurn, approver, confirmSession: () => { if (!sessionReady) reserve(session, true); } };
     this.process = proc;
     let stderr = '';
     readline.createInterface({ input: child.stdout }).on('line', (line) => this.line(proc, line));
@@ -261,22 +274,23 @@ export class ClaudeAppLead implements LeadHost {
       // Claude can open a task-notification turn just before our input reaches it.
       // A result without that origin belongs to the input we sent, even if both turns are open.
       const background = message.origin?.kind === 'task-notification';
-      const finished = background ? proc.background : proc.requested;
+      // With none of ours open it ends whatever Claude opened, for a scheduled wake-up as for a notification.
+      const own = background ? undefined : proc.requested;
+      const finished = own ?? proc.background;
       if (!finished) return;
       const error = message.is_error || message.subtype !== 'success' || !proc.validated
         ? new Error(message.result || message.errors?.join('\n') || 'Claude Code did not complete the turn in default permissions.')
         : undefined;
       // Claude runs one turn at a time, so a background turn still open when ours ends was ours all along.
-      const mistaken = background ? undefined : proc.background;
+      const mistaken = own && proc.background;
       if (!error && !finished.text && !mistaken?.text && typeof message.result === 'string') finished.ctl.message(message.result);
-      if (background) this.endBackground(proc, error);
+      if (!own) this.endBackground(proc, error);
       else {
-        const requested = proc.requested!;
         proc.requested = undefined;
         this.endBackground(proc);
         proc.output = undefined;
-        if (error) requested.result.reject(error);
-        else requested.result.resolve();
+        if (error) own.result.reject(error);
+        else own.result.resolve();
       }
       this.idle(proc);
     }
@@ -304,7 +318,7 @@ export class ClaudeAppLead implements LeadHost {
       this.write(proc, { type: 'control_response', response: { subtype: 'error', request_id: id, error: 'Unsupported request.' } });
       return;
     }
-    if (!proc.validated || !ctl || ctl.signal.aborted) return deny('There is no active turn in default permissions.');
+    if (!proc.validated || proc.approver.signal.aborted) return deny('The user stopped this conversation.');
     const tool = request.tool_name;
     const input: ToolInput = request.input ?? {};
     const allow = () => this.write(proc, claudeControlResponse(id, { behavior: 'allow', updatedInput: input }));
@@ -312,7 +326,8 @@ export class ClaudeAppLead implements LeadHost {
     if (file) {
       try {
         if (isInside(tokenFile(this.home), path.resolve(this.lead.project, file))) return deny('Crew credentials are private.');
-        if (EDIT_TOOLS.includes(tool) && path.isAbsolute(file) && isInside(this.checkout!, file) && !isGitPath(this.checkout!, file)) return allow();
+        if (EDIT_TOOLS.includes(tool) && path.isAbsolute(file) && isInside(this.checkout!, file) && !isGitPath(this.checkout!, file)
+          && !OWN_RULES.test(realpath(file))) return allow();
       } catch { /* A path that cannot be checked needs approval. */ }
     }
     if (['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'].includes(tool)) return deny('Ask in a message and end the turn.');
@@ -320,11 +335,11 @@ export class ClaudeAppLead implements LeadHost {
     const control = new AbortController();
     proc.approvals.set(id, control);
     try {
-      const answer = await ctl.approve({ tool, detail: exactly(input, file), reason: typeof request.decision_reason === 'string' ? request.decision_reason : undefined,
+      const answer = await proc.approver.approve({ tool, detail: exactly(tool, input), reason: typeof request.decision_reason === 'string' ? request.decision_reason : undefined,
         key: commandGrantKey(tool, input, this.lead.project) }, control.signal);
       if (control.signal.aborted) return;
       if (answer.approved) allow();
-      else deny(answer.message || 'The user declined this action.');
+      else deny(answer.message || (proc.approver.signal.aborted ? 'The user stopped this conversation.' : 'The user declined this action.'));
     } finally {
       proc.approvals.delete(id);
     }

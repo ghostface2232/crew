@@ -470,14 +470,14 @@ const claudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']
   .map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS }));
 
 /**
- * What each host runs at when the user picks no effort. The hosts are asked when a client reads the state or saves a
- * lead, at most once a minute, and the clients hear of a change.
+ * What each host runs at when the user picks no effort. The hosts are asked when a client reads the state, at most
+ * every ten minutes, or the user picks a lead, at most once a minute, and the clients hear of a change.
  */
 const leadEfforts: Record<'codex' | 'claude', LeadEfforts> = { codex: { models: {} }, claude: { models: {} } };
-let leadEffortsNext = 0;
-function refreshLeadEfforts(live: Config): void {
-  if (Date.now() < leadEffortsNext) return;
-  leadEffortsNext = Date.now() + 60_000;
+let leadEffortsAt = 0;
+function refreshLeadEfforts(live: Config, minutes = 10): void {
+  if (Date.now() < leadEffortsAt + minutes * 60_000) return;
+  leadEffortsAt = Date.now();
   const before = JSON.stringify(leadEfforts);
   const ask = async (host: 'codex' | 'claude', bin: string, read: () => Promise<LeadEfforts>) => {
     if (!installedLeadBin(bin)) return;
@@ -940,7 +940,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
   if (method === 'POST' && pathname === '/api/lead-default') {
     const saved = saveLeadDefault(HOME, await readJson(req));
     broadcast('leadDefault', saved);
-    refreshLeadEfforts(liveConfig());
+    refreshLeadEfforts(liveConfig(), 1);
     return saved;
   }
   if (method === 'POST' && pathname === '/api/leads') {

@@ -76,6 +76,8 @@ export class CodexAppLead implements LeadHost {
     const bridge = path.join(import.meta.dirname, '..', `mcp${path.extname(import.meta.filename)}`);
     const root = realpathSync(checkout ?? this.lead.project);
     const filesystem = { ':root': 'read', [root]: 'write', [path.join(root, '.git')]: 'write', ':slash_tmp': 'write',
+      // A lead that could write Codex's project config would give itself servers and hooks that run outside the sandbox.
+      [path.join(root, '.codex')]: 'read',
       ...Object.fromEntries(gitDirs.map((dir) => [dir, 'write'])), [tokenFile(this.home)]: 'deny' };
     const resolved = await peer.request(resume ? 'thread/resume' : 'thread/start', {
       ...(resume ? { threadId: resume } : {}), cwd: this.lead.project, model: this.lead.model ?? null,
@@ -125,8 +127,9 @@ export class CodexAppLead implements LeadHost {
     try {
       await peer.request('turn/steer', { threadId: session, expectedTurnId: run.id, input: wireInput(input) }, RPC_TIMEOUT_MS, run.ctl.signal);
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      // Only an answer says that Codex did not take it. One sent again after a timeout or a stop would be read twice.
+      return peer.alive && !(err instanceof RpcError);
     }
   }
 

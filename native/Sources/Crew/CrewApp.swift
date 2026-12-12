@@ -42,7 +42,7 @@ struct CrewApp: App {
             // View > Show/Hide Sidebar (⌃⌘S), the standard way to toggle it from the keyboard.
             SidebarCommands()
             CommandGroup(replacing: .newItem) {
-                Button("New Job…") { delegate.show(); delegate.store.showingDispatch = true }
+                Button("New Task") { delegate.show(); delegate.store.compose() }
                     .keyboardShortcut("n").disabled(!delegate.store.connected)
             }
             CommandGroup(replacing: .appSettings) {
@@ -81,7 +81,7 @@ private struct MenuBarMenu: View {
     var body: some View {
         let recent = Array(store.state.recentProjectPaths.prefix(5))
         let paths = store.projects
-        let waiting = Dictionary(grouping: store.state.waitingJobs.map(\.projectPath) + store.state.waitingSessions.map(\.projectPath), by: { $0 }).mapValues(\.count)
+        let waiting = Dictionary(grouping: store.state.waitingProjectPaths, by: { $0 }).mapValues(\.count)
         let pending = store.state.pendingCount
         Text(store.connected ? String(localized: "Crew is connected") : String(localized: "Crew is reconnecting"))
         Button("Open Crew") { show(nil) }
@@ -646,6 +646,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             live.insert(session.notificationKey)
             notify(key: session.notificationKey, title: String(localized: "\(agentName(session.agent)) needs your input"), body: session.waitingFor ?? session.title, session: session.id)
         }
+        for lead in store.state.waitingLeads {
+            for approval in lead.approvals {
+                let key = lead.approvalKey(approval)
+                live.insert(key)
+                notify(key: key, title: String(localized: "\(agentName(lead.host)) needs your input"), body: "\(approval.tool): \(approval.detail)", lead: lead.id)
+            }
+        }
         let expired = delivered.subtracting(live)
         // These are calls into the notification service; most updates expire nothing.
         if !expired.isEmpty {
@@ -655,7 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
         noticed.formIntersection(live)
     }
-    private func notify(key: String, title: String, body: String, job: String? = nil, session: String? = nil, request: String? = nil, persistent: Bool = false) {
+    private func notify(key: String, title: String, body: String, job: String? = nil, session: String? = nil, lead: String? = nil, request: String? = nil, persistent: Bool = false) {
         guard store.notificationsAllowed else { return }
         guard !noticed.contains(key) else { return }
         noticed.insert(key)
@@ -664,6 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         content.title = title; content.body = body
         if let job { content.userInfo["job"] = job }
         if let session { content.userInfo["session"] = session }
+        if let lead { content.userInfo["lead"] = lead }
         if let request { content.userInfo["request"] = request; content.categoryIdentifier = "approval" }
         if !persistent { delivered.insert(key) }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: key, content: content, trigger: nil))
@@ -671,16 +679,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let jobID = response.notification.request.content.userInfo["job"] as? String
         let sessionID = response.notification.request.content.userInfo["session"] as? String
+        let leadID = response.notification.request.content.userInfo["lead"] as? String
         let requestID = response.notification.request.content.userInfo["request"] as? String
         let action = response.actionIdentifier
-        await handleNotification(jobID: jobID, sessionID: sessionID, requestID: requestID, action: action)
+        await handleNotification(jobID: jobID, sessionID: sessionID, leadID: leadID, requestID: requestID, action: action)
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         // The main board suppresses notifications at creation; Settings can remain frontmost.
         [.banner, .list]
     }
-    private func handleNotification(jobID: String?, sessionID: String?, requestID: String?, action: String) async {
+    private func handleNotification(jobID: String?, sessionID: String?, leadID: String?, requestID: String?, action: String) async {
             if let sessionID { show(session: sessionID); return }
+            if let leadID { show(); store.openLead(leadID, navigate: true); return }
             guard let jobID, let requestID, action == "approve" || action == "deny" else { show(job: jobID); return }
             do {
                 let current: Job = try await store.api.request("/api/jobs/\(jobID)")

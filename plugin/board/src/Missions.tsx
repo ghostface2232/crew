@@ -534,7 +534,7 @@ export const MissionPanel = memo(function MissionPanel({
         )}
       </Collapse>
       {/* Its menu holds Mark Done, so the card only says so. */}
-      {active && <MissionHint mission={mission} jobs={missionJobs} owner={owner} />}
+      {active && !(appLead && leadStatus(appLead) === 'working') && <MissionHint mission={mission} jobs={missionJobs} owner={owner} />}
       <ActionStatus actionKey={key} />
       {!!pulls?.length && (
         <div className="mission-pulls">

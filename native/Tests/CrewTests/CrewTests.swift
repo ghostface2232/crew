@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 @testable import Crew
@@ -1548,8 +1549,7 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         let api = api { request in
             #expect(request.url?.path == "/api/jobs")
             let body = try requestBody(request)
-            #expect(body.count == 5)
-            #expect(body["role"] as? String == "delegate")
+            #expect(body.count == 4)
             #expect(body["kind"] as? String == "delegate")
             #expect(body["ask"] as? Bool == true)
             #expect(body["task"] as? String == "Why?")
@@ -1561,43 +1561,107 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(created.kindTitle == "Question")
         #expect(store.state.jobs.contains { $0.id == "new-question" && $0.ask == true })
     }
-    @Test func questionSendsThePickedDelegateHolder() async throws {
-        let response = try JSONEncoder().encode(fixture().jobs[0])
-        let api = api { request in
-            let body = try requestBody(request)
-            #expect(body["role"] as? String == "delegate")
-            #expect(body["ask"] as? Bool == true)
-            #expect(body["agent"] as? String == "antigravity")
-            return (200, response, 0)
-        }
-        let store = try store(api: api)
-        _ = try await store.submitQuestion("Why?", project: "/project", agent: "antigravity")
-    }
-    @Test func informationSendsMissionNotesOrScopedInstructionAppend() async throws {
-        var mission = try fixture().missions[0]
-        mission.notes = [MissionNote(text: "Remember this", at: 1)]
-        let response = try JSONEncoder().encode(mission)
+    @Test func instructionsAppendToAProjectOrToAll() async throws {
         let calls = Mutex(0)
         let api = api { request in
             let body = try requestBody(request)
             let count = calls.withLock { $0 += 1; return $0 }
-            if count == 1 {
-                #expect(request.url?.path == "/api/missions/mission-1")
-                #expect(body.count == 1 && body["note"] as? String == "Remember this")
-                return (200, response, 0)
-            }
             #expect(request.url?.path == "/api/instructions")
             #expect(body.count == 2 && body["append"] as? String == "Remember this")
-            if count == 2 { #expect(body["project"] as? String == "/project") }
+            if count == 1 { #expect(body["project"] as? String == "/project") }
             else { #expect(body["project"] is NSNull) }
             return (200, Data(#"{"file":"instructions.md","text":"Remember this"}"#.utf8), 0)
         }
         let store = try store(api: api)
-        try await store.addInformation("Remember this", mission: "mission-1", project: "/project")
-        #expect(store.state.missions[0].notes?.first?.text == "Remember this")
-        try await store.addInformation("Remember this", mission: nil, project: "/project")
-        try await store.addInformation("Remember this", mission: nil, project: nil)
-        #expect(calls.withLock { $0 } == 3)
+        try await store.addInstructions("Remember this", project: "/project")
+        try await store.addInstructions("Remember this", project: nil)
+        #expect(calls.withLock { $0 } == 2)
+    }
+    private func lead(_ state: String = "working") -> AppLead {
+        AppLead(id: "ld-1", project: "/project", root: "/project", host: "codex", session: "s-1", title: "Fix it", state: state, phase: "Reading", latest: "", approvals: [], startedAt: 1, activeAt: 1, turns: 1)
+    }
+    @Test func aRetriedLeadKeepsItsRequestAndANewTaskGetsAnother() async throws {
+        let response = try JSONEncoder().encode(lead())
+        let ids = Mutex<[String]>([])
+        let api = api { request in
+            #expect(request.url?.path == "/api/leads")
+            let body = try requestBody(request)
+            let images = try #require(body["images"] as? [[String: Any]])
+            #expect(images[0]["data"] as? String == "AQI=")
+            let count = try ids.withLock { $0.append(try #require(body["requestId"] as? String)); return $0.count }
+            return count == 1 ? (500, Data(#"{"error":"Lost"}"#.utf8), 0) : (200, response, 0)
+        }
+        let store = try store(api: api)
+        let images = [LeadImage(name: "a.png", type: "image/png", data: Data([1, 2]))]
+        let choice = LeadChoice(host: "codex")
+        await #expect(throws: (any Error).self) { try await store.startLead("Fix it", project: "/project", choice: choice, images: images) }
+        _ = try await store.startLead("Fix it", project: "/project", choice: choice, images: images)
+        _ = try await store.startLead("Fix it", project: "/project", choice: choice, images: images)
+        let sent = ids.withLock { $0 }
+        #expect(sent[0] == sent[1] && sent[1] != sent[2])
+        #expect(store.state.leads?.count == 1)
+    }
+    @Test func anAppLeadStandsForItsSessionAndItsApprovalsWaitOnTheUser() async throws {
+        let store = try store()
+        var session = store.state.claude[0]
+        session.state = "waiting"
+        try store.receive(event("claude", ["session": session]))
+        let before = store.pendingCount
+        var lead = lead("waiting")
+        lead.session = session.id; lead.root = "/elsewhere"
+        lead.approvals = [LeadApproval(id: "a", tool: "Command", detail: "npm publish\nsecond", reason: nil, at: 5, canAllowForLead: true)]
+        try store.receive(event("lead", lead))
+        #expect(store.pendingCount == before)
+        #expect(store.state.waitingSessions.allSatisfy { $0.id != session.id })
+        #expect(store.state.waitingProjectPaths.contains("/elsewhere"))
+        #expect(lead.line.contains("npm publish") && !lead.line.contains("second"))
+        lead.state = "stopped"; lead.approvals = []
+        try store.receive(event("lead", lead))
+        #expect(store.state.waitingSessions.contains { $0.id == session.id })
+    }
+    @Test func leadEntriesMergeByPlaceAndOnlyStatusTextLeavesTheLayoutAlone() throws {
+        let store = try store()
+        struct Change: Encodable { var id = "ld-1"; var entry: LeadEntry }
+        try store.receive(event("leadEntry", Change(entry: LeadEntry(seq: 2, at: 1, kind: "user", text: "Hi", queued: true))))
+        try store.receive(event("leadEntry", Change(entry: LeadEntry(seq: 2, at: 1, kind: "user", text: "Hi"))))
+        let merged = mergeEntries([LeadEntry(seq: 1, at: 1, kind: "lead", text: "A"), LeadEntry(seq: 2, at: 1, kind: "user", text: "Hi", queued: true)], store.leadLog["ld-1"] ?? [])
+        #expect(merged.map(\.seq) == [1, 2] && merged[1].queued == nil)
+        var old = store.state, new = store.state
+        old.leads = [lead()]; new.leads = [lead()]
+        new.leads?[0].phase = "Writing"; new.leads?[0].activeAt = 9
+        #expect(!new.rearranges(old))
+        new.leads?[0].state = "idle"
+        #expect(new.rearranges(old))
+    }
+    @Test func looseLeadsLeaveOutReleasedOldAndMissionLeads() throws {
+        var state = try fixture()
+        let day = 24 * 3_600_000.0
+        var idle = lead("idle"); idle.id = "old"; idle.session = "s-old"
+        var released = lead("stopped"); released.id = "released"; released.session = "s-r"
+        var leading = lead(); leading.id = "leading"; leading.session = "s-m"
+        state.missions[0].state = "active"; state.missions[0].owner = "s-m"
+        state.leads = [lead(), idle, released, leading]
+        #expect(state.looseLeads(now: day + 2).map(\.id) == ["ld-1"])
+        #expect(state.looseLeads(now: day).map(\.id).sorted() == ["ld-1", "old"])
+    }
+    @Test func leadChoicesNameModelsAndKeepOnlyEffortsTheyTake() {
+        #expect(modelName("claude-opus-5-5", among: []) == "Opus 5.5")
+        #expect(modelName("claude-haiku-4-5-20251001", among: []) == "Haiku 4.5")
+        #expect(modelName("gpt-x", among: [ModelChoice(id: "gpt-x", name: "GPT X")]) == "GPT X")
+        let models = [ModelChoice(id: "a", name: "A", efforts: ["low", "high"]), ModelChoice(id: "b", name: "B", efforts: ["low"])]
+        #expect(LeadPicker.efforts(nil, among: models) == ["low"] && LeadPicker.efforts("a", among: models) == ["low", "high"])
+        let high = LeadChoice(host: "codex", model: "a", effort: "high")
+        #expect(LeadPicker.choice(high, model: "b", among: models) == LeadChoice(host: "codex", model: "b"))
+        #expect(LeadPicker.choice(high, model: nil, among: models).effort == "high")
+    }
+    @Test func theMessageFieldGrowsWithItsTextUpToItsLimit() {
+        func height(_ text: String) -> CGFloat {
+            NSHostingView(rootView: MessageField(label: "Reply", prompt: "Reply", text: .constant(text), maxHeight: 100, send: {}).frame(width: 200)).fittingSize.height
+        }
+        let one = height("")
+        #expect(one > 10 && one < 24)
+        #expect(height("a\nb") > one * 1.8 && height("a\n") > one * 1.8)
+        #expect(height(String(repeating: "line\n", count: 40)) == 100)
     }
     @Test func markDonePostsUserOutcomeAndAppliesTheClosedMission() async throws {
         var mission = try fixture().missions[0]

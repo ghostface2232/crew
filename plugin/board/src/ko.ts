@@ -828,6 +828,7 @@ export const ko: Record<string, string> = {
   '1 image': '이미지 1개',
   '{count} images': '이미지 {count}개',
   'Queued': '대기 중',
+  'News from Crew': 'Crew 알림',
   'Stop': '중지',
   'Continue in Terminal': '터미널에서 계속',
   'Continue in a terminal?': '터미널에서 계속할까요?',

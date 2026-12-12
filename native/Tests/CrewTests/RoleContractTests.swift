@@ -53,16 +53,6 @@ import Testing
         job.role = "release"
         #expect(job.assignedRole == "release")
     }
-    @Test func submissionsSendRolesAndLegacyKindsWithoutConfusingRolesWithKinds() throws {
-        let state = try fixture("state-extended")
-        for info in state.availableRoles where info.role != "debate" {
-            let submission = JobSubmission(role: info, cwd: "/project", project: "/project", task: "Check this")
-            let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(submission)) as? [String: Any])
-            #expect(body["role"] as? String == info.role)
-            #expect(body["kind"] as? String == (roleOrder.contains(info.role) ? info.kind : nil))
-            #expect((body["review"] != nil) == (info.kind == "review"))
-        }
-    }
     @Test func claudeSettingsRoundTripAndPresetsShowClaude() throws {
         // A Claude worker's model and effort, for a Codex lead, survive decoding and encoding like the other agents'.
         let data = Data("{\"agents\":[\"codex\",\"claude\"],\"claude\":{\"model\":\"opus\",\"effort\":\"xhigh\"}}".utf8)
@@ -213,64 +203,6 @@ import Testing
         #expect(!settings.rolesDirty)
         let clean = SettingsModel.normalized(["delegate": RoleSetting(agents: ["claude", "antigravity", "codex", "codex"], codex: .init(model: "", effort: "high"), antigravity: .init(model: "", effort: "low")), "refactor": RoleSetting(codex: .init())])
         #expect(clean == ["delegate": RoleSetting(agents: RoleAssignment.holderOrder, codex: .init(effort: "high"), antigravity: .init(effort: "low"))])
-    }
-    @Test func dispatchSelectsOnlyWorkerHoldersAndEncodesEveryPick() throws {
-        let state = try fixture()
-        var dispatch = JobDispatch(assignment: RoleAssignment(agents: ["claude", "antigravity", "codex"]), workers: state.agents)
-        #expect(dispatch.holders == ["codex", "antigravity"])
-        #expect(dispatch.agent == "codex" && dispatch.submissionAgent == "codex")
-        for picked in ["codex", "antigravity"] {
-            dispatch.picked = picked
-            #expect(dispatch.agent == picked && dispatch.canSend)
-            let submission = JobSubmission(role: state.availableRoles[0], cwd: "/project", project: "/project", task: "Build", agent: dispatch.submissionAgent)
-            let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(submission)) as? [String: Any])
-            #expect(body["agent"] as? String == picked)
-        }
-        dispatch.assignment = RoleAssignment(agents: ["codex"])
-        #expect(dispatch.agent == "codex" && dispatch.submissionAgent == "codex" && dispatch.canSend)
-        dispatch.assignment = RoleAssignment(agents: ["claude", "antigravity"])
-        #expect(dispatch.submissionAgent == "antigravity")
-        dispatch.workers["antigravity"]?.enabled = false
-        #expect(!dispatch.canSend)
-        dispatch.assignment = RoleAssignment(agents: ["claude"])
-        #expect(dispatch.holders.isEmpty && dispatch.agent == nil && dispatch.submissionAgent == nil && !dispatch.canSend && dispatch.requiresClaude)
-        dispatch.assignment = nil
-        #expect(!dispatch.canSend && !dispatch.requiresClaude)
-    }
-    @Test func dispatchDefaultsFollowRolePreferenceAndSkipDisabledOrUnableWorkers() throws {
-        let state = try fixture("state-extended")
-        let assignment = RoleAssignment(agents: RoleAssignment.holderOrder)
-        for info in state.availableRoles {
-            let dispatch = JobDispatch(assignment: assignment, workers: state.agents, info: info)
-            let expected = (info.kind == "polish" ? ["antigravity", "codex"] : ["codex", "antigravity"]).filter { info.unable?.contains($0) != true }
-            #expect(dispatch.holders == expected)
-            #expect(dispatch.agent == expected.first && dispatch.submissionAgent == expected.first)
-        }
-        var dispatch = JobDispatch(assignment: assignment, workers: state.agents, info: state.availableRoles.first { $0.kind == "polish" })
-        dispatch.workers["antigravity"]?.enabled = false
-        #expect(dispatch.agent == "codex" && dispatch.canSend)
-        dispatch.picked = "antigravity"
-        #expect(dispatch.agent == "antigravity" && !dispatch.canSend)
-        dispatch.picked = "claude"
-        #expect(dispatch.agent == "codex")
-        dispatch.picked = nil
-        dispatch.workers["codex"]?.enabled = false
-        // With no worker able, the role is Claude's, as the daemon decides.
-        #expect(dispatch.agent == nil && dispatch.requiresClaude && !dispatch.canSend)
-        dispatch.workers = state.agents
-        dispatch.info = state.availableRoles.first { $0.role == "delegate" }
-        dispatch.workers["codex"]?.enabled = false
-        #expect(dispatch.agent == "antigravity")
-        dispatch.info = state.availableRoles.first { $0.role == "verify" }
-        #expect(dispatch.agent == nil && dispatch.requiresClaude)
-        dispatch.workers["codex"]?.enabled = true
-        dispatch.info?.unable = ["codex"]
-        // An unable worker cannot be picked either: the daemon refuses it.
-        dispatch.picked = "codex"
-        #expect(dispatch.holders == ["antigravity"] && dispatch.agent == "antigravity" && dispatch.canSend)
-        dispatch.picked = nil
-        dispatch.workers["antigravity"] = nil
-        #expect(dispatch.holders.isEmpty && dispatch.agent == nil && dispatch.requiresClaude && !dispatch.canSend)
     }
     @Test @MainActor func unableHoldersCanOnlyBeUncheckedAndKeepTheLastHolder() throws {
         let state = try fixture("state-extended")

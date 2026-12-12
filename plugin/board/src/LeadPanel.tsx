@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CheckmarkRegular, DismissRegular, ErrorCircleRegular, RecordStopRegular, WindowConsoleRegular } from '@fluentui/react-icons';
-import type { AppLead, LeadApproval, LeadEntry, Snapshot } from './types.ts';
+import type { AppLead, JobSummary, LeadApproval, LeadEntry, Snapshot } from './types.ts';
 import { actions, answerKey, request, requestOnce } from './api.ts';
 import { effortName, leadModel, leadStatus, NAMES, projectOf } from './model.ts';
 import { board, mergeEntries } from './store.ts';
@@ -38,7 +38,13 @@ function withoutEntries(answer: AppLead & { entries?: LeadEntry[] }): AppLead {
 }
 
 const DECISIONS = translated(() => ({ approved: t('Allowed'), allowed: t('Allowed'), denied: t('Denied'), expired: t('No longer needed') }));
-const Entry = memo(function Entry({ entry, lead, openJob }: { entry: LeadEntry; lead: AppLead; openJob: (id: string) => void }) {
+const Entry = memo(function Entry({ entry, lead, news, openJob }: {
+  entry: LeadEntry;
+  lead: AppLead;
+  /** The jobs a "crew" entry is about. Its own text is written for the lead, so the jobs are named instead. */
+  news?: JobSummary[];
+  openJob: (id: string) => void;
+}) {
   useLanguage();
   if (entry.kind === 'user') {
     return (
@@ -55,10 +61,11 @@ const Entry = memo(function Entry({ entry, lead, openJob }: { entry: LeadEntry; 
   if (entry.kind === 'lead') return <li className="turn selectable" data-from="lead"><ReportText text={entry.text} /></li>;
   if (entry.kind === 'error') return <li className="turn error selectable" role="alert"><Icon icon={ErrorCircleRegular} size={14} /><span>{entry.text}</span></li>;
   if (entry.kind === 'crew') {
-    const [job] = entry.jobs;
     return (
       <li className="turn" data-from="crew">
-        {job ? <button className="link" data-opens-panel="" onClick={() => openJob(job)}>{entry.text}</button> : <span>{entry.text}</span>}
+        {news?.length
+          ? news.map((job) => <button className="link" key={job.id} data-opens-panel="" onClick={() => openJob(job.id)}>{job.title}</button>)
+          : <span>{t('News from Crew')}</span>}
       </li>
     );
   }
@@ -72,7 +79,7 @@ const Entry = memo(function Entry({ entry, lead, openJob }: { entry: LeadEntry; 
   );
 });
 
-function Conversation({ lead, entries, openJob }: { lead: AppLead; entries: LeadEntry[]; openJob: (id: string) => void }) {
+function Conversation({ lead, entries, jobs, openJob }: { lead: AppLead; entries: LeadEntry[]; jobs: JobSummary[]; openJob: (id: string) => void }) {
   const list = useRef<HTMLOListElement>(null);
   const atEnd = useRef(true);
   // Kept at the newest entry, unless the reader has scrolled back.
@@ -91,7 +98,9 @@ function Conversation({ lead, entries, openJob }: { lead: AppLead; entries: Lead
   const busy = lead.state === 'working' || lead.state === 'starting';
   return (
     <ol className="conversation" ref={list} aria-label={t('Conversation')}>
-      {entries.map((entry) => <Entry key={entry.seq} entry={entry} lead={lead} openJob={openJob} />)}
+      {entries.map((entry) => (
+        <Entry key={entry.seq} entry={entry} lead={lead} openJob={openJob} news={entry.kind === 'crew' ? jobs.filter((job) => entry.jobs.includes(job.id)) : undefined} />
+      ))}
       {/* An approval can arrive before its entry does. */}
       {lead.approvals.filter((item) => !shown.has(item.id)).map((item) => <li className="turn" data-from="ask" key={item.id}><LeadAsk lead={lead} approval={item} /></li>)}
       {lead.state === 'failed' && lead.error && entries.at(-1)?.kind !== 'error' && (
@@ -193,7 +202,7 @@ export function LeadPanel({ id, state, close, openJob }: { id: string; state: Sn
       {tab === 'conversation' ? (
         <>
           {error && <p className="error" role="alert">{error}</p>}
-          <Conversation lead={lead} entries={entries} openJob={openJob} />
+          <Conversation lead={lead} entries={entries} jobs={state.jobs} openJob={openJob} />
         </>
       ) : tab === 'plan' ? (
         <>

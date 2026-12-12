@@ -44,7 +44,6 @@ struct BoardView: View {
             scroll.scrollTo(edge: .top)
         }
         .onExitCommand { store.closeDetail() }
-        .sheet(isPresented: $store.showingDispatch, onDismiss: { store.dispatchDraft = nil }) { DispatchView(store: store) }
         .sheet(isPresented: $store.showingWelcome, onDismiss: store.markWelcomed) { WelcomeView(store: store) }
     }
     private var page: some View {
@@ -85,7 +84,8 @@ struct BoardView: View {
             .animation(Motion.reduced(Motion.reflow, reduceMotion), value: store.search)
             .animation(Motion.reduced(Motion.reflow, reduceMotion), value: store.selectedJob)
             .background(OverlayScrollers())
-            .padding(.horizontal, WorkspaceStyle.pageMargin).padding(.top, WorkspaceStyle.pageTop).padding(.bottom, WorkspaceStyle.pageMargin)
+            .padding(.horizontal, WorkspaceStyle.pageMargin).padding(.top, WorkspaceStyle.pageTop)
+            .padding(.bottom, WorkspaceStyle.pageMargin + (overview ? WorkspaceStyle.composerRoom : 0))
             .frame(maxWidth: WorkspaceStyle.pageMaxWidth).frame(maxWidth: .infinity)
             // Only the contents change during navigation. Replacing the scroll view itself left the toolbar's scroll edge
             // effect with nothing under it for a few frames, which showed as a light flash at the top.
@@ -101,11 +101,20 @@ struct BoardView: View {
         // closes the panel; one on another job opens that job instead. The sidebar is another column.
         .contentShape(Rectangle())
         .gesture(TapGesture().onEnded { store.closeDetail() }, including: store.detailOpen ? .all : .subviews)
+        .overlay(alignment: .bottom) {
+            if overview {
+                ComposerView(store: store)
+                    .padding(.horizontal, WorkspaceStyle.windowInset).padding(.bottom, WorkspaceStyle.composerBottom)
+                    // Centered in what the panel leaves of the page.
+                    .padding(.trailing, store.detailOpen ? WorkspaceStyle.panelWidth(store.panelWidth, page: pageWidth) + WorkspaceStyle.windowInset : 0)
+            }
+        }
         .overlay(alignment: .trailing) {
             if store.detailOpen {
                 let shape = RoundedRectangle(cornerRadius: WorkspaceStyle.panelRadius)
                 Group {
                     if let id = store.selectedJob { JobDetailView(store: store, id: id).id(id) }
+                    else if let id = store.selectedLead { LeadPanelView(store: store, id: id).id("lead:\(id)") }
                     else if let id = store.selectedSession { SessionDetailView(store: store, id: id).id("session:\(id)") }
                 }
                     .frame(width: WorkspaceStyle.panelWidth(store.panelWidth, page: pageWidth)).background(WorkspaceStyle.surface, in: shape)
@@ -239,14 +248,16 @@ struct BoardView: View {
         let panelIDs = Set(((history ? finished : shownMissions) + recent).map(\.id))
         let loose = jobs.filter { !panelIDs.contains($0.mission ?? "") && (history ? !$0.isActive : $0.isActive) }.sorted { $0.createdAt > $1.createdAt }
         let recentJobs = history ? [] : Array(jobs.filter { !$0.isActive && $0.mission == nil }.sorted { ($0.endedAt ?? 0) > ($1.endedAt ?? 0) }.prefix(4))
-        let sessions = history ? [] : store.state.claude.filter { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
-        let tiles: [Tile] = shownMissions.map(Tile.mission) + (loose.isEmpty ? [] : [.loose]) + recent.map(Tile.mission)
+        let leads = history ? [] : store.state.looseLeads(now: store.now).filter { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
+        let sessions = history ? [] : store.state.ownSessions.filter { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
+        let tiles: [Tile] = leads.map(Tile.lead) + shownMissions.map(Tile.mission) + (loose.isEmpty ? [] : [.loose]) + recent.map(Tile.mission)
         let emptyHistory = history && shownMissions.isEmpty && loose.isEmpty
-        let emptyWorkspace = !history && jobs.isEmpty && scopedMissions.isEmpty && !store.state.claude.contains { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
+        let emptyWorkspace = !history && jobs.isEmpty && scopedMissions.isEmpty && leads.isEmpty && sessions.isEmpty
         // The empty state lies over the cards' place, as on Needs You, so the last card leaves where it is.
         ZStack(alignment: .top) {
             masonry(tiles, left: recentJobs.isEmpty ? nil : .finished, right: sessions.isEmpty ? nil : .sessions) { tile in
                 switch tile {
+                case .lead(let lead): LeadCard(store: store, lead: lead)
                 case .mission(let mission):
                     MissionPanel(store: store, mission: mission, jobs: missionJobs(mission))
                 case .loose:
@@ -266,9 +277,7 @@ struct BoardView: View {
             if emptyHistory || emptyWorkspace {
                 EmptyState(title: store.search.isEmpty ? (emptyHistory ? String(localized: "No completed work yet") : String(localized: "Ready when you are")) : String(localized: "No matching work"),
                            symbol: store.search.isEmpty ? "square.stack.3d.up" : "magnifyingglass",
-                           detail: store.search.isEmpty && !emptyHistory ? String(localized: "Hand a task to an agent, or run /crew:run in Claude Code or $crew:run in Codex.") : nil) {
-                    if store.search.isEmpty && !emptyHistory { Button("New Job", systemImage: "plus") { store.showingDispatch = true }.glassPillButton().disabled(!store.connected) }
-                }.transition(.card)
+                           detail: store.search.isEmpty && !emptyHistory ? String(localized: "Give the crew a task below, or run /crew:run in Claude Code or $crew:run in Codex.") : nil).transition(.card)
             }
         }
         if history && finished.count > historyShown {
@@ -354,7 +363,9 @@ struct AgentOverview: View {
     }.map(\.localizedLabel)
     // Claude and Codex alike say Lead while one of their sessions in this scope is active, as on the board; an idle one
     // left open does not make the agent the lead.
-    let leads = store.state.claude.contains { $0.agent == agent && $0.state != "idle" && (store.project.isEmpty || $0.projectPath == store.project) }
+    let inScope = { (path: String) in store.project.isEmpty || path == store.project }
+    let leads = store.state.ownSessions.contains { $0.agent == agent && $0.state != "idle" && inScope($0.projectPath) }
+        || (store.state.leads ?? []).contains { $0.host == agent && $0.isOpen && inScope($0.projectPath) }
     return ((leads ? [String(localized: "Lead")] : []) + labels).joined(separator: " · ")
 }
 
@@ -365,11 +376,13 @@ struct AgentOverview: View {
     var title = ""
     init(store: CrewStore, agent: String) {
         let scoped = { (path: String) in store.project.isEmpty || path == store.project }
-        let sessions = store.state.claude.filter { $0.agent == agent && scoped($0.projectPath) }
+        let sessions = store.state.ownSessions.filter { $0.agent == agent && scoped($0.projectPath) }
+        // An idle app lead is left out, since it stays on record long after its work.
+        let leads = (store.state.leads ?? []).filter { $0.host == agent && $0.isOpen && scoped($0.projectPath) }
         let active = sessions.filter { $0.state != "idle" }
         let jobs = store.state.jobs.filter { $0.agent == agent && $0.isActive && scoped($0.projectPath) }
-        open = active.count; idle = sessions.count - active.count; self.jobs = jobs.count
-        mark = active.contains { $0.state == "waiting" } || jobs.contains { $0.state == "waiting" } ? "waiting"
+        open = active.count + leads.count; idle = sessions.count - active.count; self.jobs = jobs.count
+        mark = active.contains { $0.state == "waiting" } || leads.contains { $0.state == "waiting" } || jobs.contains { $0.state == "waiting" } ? "waiting"
             : active.contains { $0.stalled } || jobs.contains { $0.stalled } ? "stalled"
             : open + self.jobs > 0 ? "working" : "idle"
         title = mark == "waiting" ? String(localized: "Needs you") : mark == "stalled" ? String(localized: "May be stuck") : mark == "working" ? String(localized: "Working")
@@ -440,7 +453,10 @@ struct MissionPanel: View {
     }
     /// Missions from before the daemon recorded their lead fall back to their session while it is still known.
     private var leadAgent: String? { mission.lead ?? store.state.claude.first { $0.id == mission.owner }?.agent }
+    /// The lead when Crew runs it: the title row then opens its conversation, and the card shows its latest line.
+    private var appLead: AppLead? { store.state.lead(ofSession: mission.owner) }
     var body: some View {
+        let appLead = appLead
         let leadRow = store.state.leadRow(for: mission)
         let pulls = (store.state.pulls ?? []).filter { $0.mission == mission.id }
         VStack(alignment: .leading, spacing: Space.xl) {
@@ -455,14 +471,18 @@ struct MissionPanel: View {
                         // One line each, so cards side by side keep the same height whatever their titles.
                         Text(mission.title).font(Typeface.title).fadeTruncated().help(mission.title)
                         HStack(spacing: 0) {
-                            if let leadAgent { Text(String(localized: "Led by \(agentName(leadAgent))") + " · ") }
+                            if let leadAgent { Text([String(localized: "Led by \(agentName(leadAgent))"), appLead.flatMap(store.state.modelName(of:))].compactMap { $0 }.joined(separator: " · ") + " · ") }
                             ElapsedText(store: store, start: mission.createdAt, end: mission.endedAt)
                             Text(" · " + meta)
                         }.font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated().help(mission.root)
                     }
                     .padding(.leading, leadAgent == nil ? WorkspaceStyle.rowTitleInset : 0)
                     Spacer(minLength: WorkspaceStyle.rowSpacer)
-                    StatusLabel(state: mission.state == "active" ? "running" : mission.state, title: localizedCrewLabel(mission.state.capitalized), spins: mission.state == "active")
+                    if mission.state == "active", let appLead, appLead.status != "working", appLead.status != "idle" {
+                        StatusLabel(state: appLead.status, title: appLead.statusTitle)
+                    } else {
+                        StatusLabel(state: mission.state == "active" ? "running" : mission.state, title: localizedCrewLabel(mission.state.capitalized), spins: mission.state == "active")
+                    }
                     if mission.state != "done" { missionMenu }
                     // A filled circle, so the control shows its hit area.
                     Button { toggle() } label: {
@@ -472,9 +492,12 @@ struct MissionPanel: View {
                             .offset(x: expanded ? 0 : Symbol.chevronNudge)
                     }.iconButton().accessibilityLabel(expanded ? String(localized: "Collapse mission") : String(localized: "Expand mission")).help(expanded ? String(localized: "Collapse") : String(localized: "Expand"))
                 }
-                // The title row opens and closes the card; its button keeps its own click.
+                // The title row opens and closes the card, or opens its app lead; its buttons keep their own click.
                 .contentShape(Rectangle())
-                .onTapGesture(perform: toggle)
+                .onTapGesture { if let appLead { store.toggleLead(appLead.id) } else { toggle() } }
+            }
+            if mission.state == "active", let appLead, !appLead.line.isEmpty {
+                Button { store.toggleLead(appLead.id) } label: { LeadLine(lead: appLead) }.buttonStyle(WorkspacePressStyle()).help("Open the conversation")
             }
             if expanded {
                 VStack(alignment: .leading, spacing: Space.xl) {
@@ -543,10 +566,10 @@ struct MissionPanel: View {
         // Closed, the whole card opens it. Open, only the title row closes it, so text inside stays selectable
         // and the job rows and sessions keep their clicks.
         .contentShape(RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius))
-        .gesture(TapGesture().onEnded(toggle), including: expanded ? .subviews : .all)
+        .gesture(TapGesture().onEnded { if let appLead { store.toggleLead(appLead.id) } else { toggle() } }, including: expanded ? .subviews : .all)
     }
     private var finished: Bool {
-        mission.looksFinished(jobs: store.state.jobs, now: store.now, lead: store.state.claude.first { $0.id == mission.owner })
+        appLead?.isOpen != true && mission.looksFinished(jobs: store.state.jobs, now: store.now, lead: store.state.claude.first { $0.id == mission.owner })
     }
     private var locked: Bool { !store.connected || store.actions[mission.actionKey]?.locked == true }
     /// Every action on the mission. An abandoned one can only be marked done; an active one can also be dropped, and
@@ -639,6 +662,48 @@ struct MissionPanel: View {
     }
 }
 
+/// What an app lead last said or is doing, or first what it asks of the user.
+private struct LeadLine: View {
+    let lead: AppLead
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text("Lead").foregroundStyle(.secondary)
+            Text(lead.line).lineLimit(1)
+        }
+        .font(Typeface.callout).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, WorkspaceStyle.rowTitleInset).contentShape(Rectangle())
+    }
+}
+
+/// An app lead with no open mission, such as one that has just started or answers a question.
+private struct LeadCard: View {
+    var store: CrewStore
+    let lead: AppLead
+    var body: some View {
+        Button { store.toggleLead(lead.id) } label: {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                HStack(alignment: .center, spacing: Space.m) {
+                    AgentMark(agent: lead.host, size: MarkSize.list).padding(.leading, WorkspaceStyle.rowTitleInset)
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(lead.title).font(Typeface.title).fadeTruncated().help(lead.title)
+                        HStack(spacing: 0) {
+                            Text([String(localized: "Led by \(agentName(lead.host))"), store.state.modelName(of: lead),
+                                  store.project.isEmpty ? projectName(lead.projectPath, among: store.projects) : nil].compactMap { $0 }.joined(separator: " · ") + " · ")
+                            ElapsedText(store: store, start: lead.startedAt, end: lead.state == "idle" ? lead.activeAt : nil)
+                        }.font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated().help(lead.root)
+                    }
+                    Spacer(minLength: WorkspaceStyle.rowSpacer)
+                    StatusLabel(state: lead.status, title: lead.statusTitle, spins: lead.isBusy)
+                }
+                if !lead.line.isEmpty { LeadLine(lead: lead) }
+            }
+            .card().contentShape(RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius))
+        }
+        .buttonStyle(WorkspacePressStyle())
+        .accessibilityAddTraits(store.selectedLead == lead.id ? .isSelected : [])
+    }
+}
+
 /// A chip that names a pull request's most urgent status and counts the others the lead must act on; it opens the
 /// pull request.
 private struct MissionPullChip: View {
@@ -692,17 +757,32 @@ struct NeedsYouView: View {
     private func matches(_ text: String) -> Bool { store.search.isEmpty || text.localizedCaseInsensitiveContains(store.search) }
     private var jobs: [Job] { store.scopedWaitingJobs.filter { matches("\($0.title) \($0.projectPath) \($0.agent) \($0.waiting?.reason ?? "")") } }
     private var sessions: [ClaudeSession] { store.scopedWaitingSessions.filter { matches("\($0.title) \($0.projectPath) \(agentName($0.agent)) \($0.waitingFor ?? "")") } }
-    /// A job's or a session's request, so the two sort together.
+    private var asks: [Request] {
+        store.scopedWaitingLeads.filter { matches("\($0.title) \($0.projectPath) \(agentName($0.host)) \($0.approvals.map(\.detail).joined(separator: " "))") }
+            .flatMap { lead in lead.approvals.map { .lead(lead, $0) } }
+    }
+    /// A job's, a session's or an app lead's request, so they sort together.
     private enum Request: Identifiable {
-        case job(Job), session(ClaudeSession)
-        var id: String { switch self { case .job(let job): "job:\(job.id)"; case .session(let session): "session:\(session.id)" } }
+        case job(Job), session(ClaudeSession), lead(AppLead, LeadApproval)
+        var id: String {
+            switch self {
+            case .job(let job): "job:\(job.id)"
+            case .session(let session): "session:\(session.id)"
+            case .lead(let lead, let approval): "\(lead.id):\(approval.id)"
+            }
+        }
         /// A session from a daemon that predates `waitingSince` sorts by its last activity.
-        var since: Double { switch self { case .job(let job): job.waiting?.since ?? job.activeAt; case .session(let session): session.waitingSince ?? session.activeAt } }
+        var since: Double {
+            switch self {
+            case .job(let job): job.waiting?.since ?? job.activeAt
+            case .session(let session): session.waitingSince ?? session.activeAt
+            case .lead(_, let approval): approval.at
+            }
+        }
     }
     var body: some View {
-        let jobs = jobs, sessions = sessions
         // Jobs and sessions together, the most recent request first, as on the board.
-        let requests = (jobs.map(Request.job) + sessions.map(Request.session)).sorted { $0.since > $1.since }
+        let requests = (jobs.map(Request.job) + sessions.map(Request.session) + asks).sorted { $0.since > $1.since }
         // Overlay the empty state on the grid instead of stacking it above, so the last leaving card and first
         // arriving card stay in place rather than shifting by the empty state's height.
         ZStack(alignment: .top) {
@@ -713,6 +793,7 @@ struct NeedsYouView: View {
                         switch request {
                         case .job(let job): jobTile(job)
                         case .session(let session): sessionTile(session)
+                        case .lead(let lead, let approval): leadTile(lead, approval)
                         }
                     }
                     .layoutValue(key: Columns.Column.self, value: index % 2)
@@ -721,7 +802,7 @@ struct NeedsYouView: View {
             }
             if store.scopedPendingCount == 0 {
                 EmptyState(title: String(localized: "All caught up"), symbol: "checkmark.circle").transition(.card)
-            } else if jobs.isEmpty && sessions.isEmpty {
+            } else if requests.isEmpty {
                 EmptyState(title: String(localized: "No matching requests"), symbol: "magnifyingglass").transition(.card)
             }
         }
@@ -737,6 +818,15 @@ struct NeedsYouView: View {
         .background { Color.clear.contentShape(.rect).onTapGesture { store.toggleJob(job.id) } }
         .card(padding: 0)
         .accessibilityAction(named: "Show Details") { store.openJob(job.id) }
+    }
+    private func leadTile(_ lead: AppLead, _ approval: LeadApproval) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            requestHeader(agent: lead.host, title: lead.title, project: lead.projectPath, since: approval.at, open: { store.toggleLead(lead.id) }) { EmptyView() }
+                .contentShape(.rect).onTapGesture { store.toggleLead(lead.id) }
+            requestBody { LeadAskView(store: store, lead: lead, approval: approval) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).card()
+        .accessibilityAction(named: "Show Details") { store.openLead(lead.id) }
     }
     /// As on the web board: a lead session is answered in its own app, so its tile says so instead of offering a composer.
     private func sessionTile(_ session: ClaudeSession) -> some View {
@@ -824,9 +914,10 @@ private struct Columns: Layout {
 
 /// A card on the overview or history page.
 private enum Tile: Identifiable {
-    case mission(Mission), loose, finished, sessions
+    case lead(AppLead), mission(Mission), loose, finished, sessions
     var id: String {
         switch self {
+        case .lead(let lead): lead.id
         case .mission(let mission): mission.id
         case .loose: "loose"
         case .finished: "finished"
@@ -847,7 +938,7 @@ struct ProjectSidebar: View {
     var body: some View {
         let projects = store.projects
         // A project's pages show only its own requests, so the sidebar says which other projects have one, as the board's does.
-        let waiting = Set(store.state.waitingJobs.map(\.projectPath) + store.state.waitingSessions.map(\.projectPath))
+        let waiting = Set(store.state.waitingProjectPaths)
         List(selection: Binding<String?>(
             get: { store.project },
             set: { path in store.project = path ?? "" }

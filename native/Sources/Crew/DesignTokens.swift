@@ -171,7 +171,9 @@ enum WorkspaceStyle {
     static let composerInset = Space.m
     static let composerRadius = IconButton.diameter / 2 + composerInset
     /// What the composer covers at the foot of the page, which the page adds below its last card.
-    static let composerRoom = IconButton.diameter + composerInset * 2 + windowInset
+    static let composerRoom = IconButton.diameter + composerInset * 2
+    /// From the window's bottom edge to the composer.
+    static let composerBottom = Space.xxl
     /// A message being typed grows to this height, then scrolls.
     static let composerTextHeight: CGFloat = 220
     static let replyTextHeight: CGFloat = 120

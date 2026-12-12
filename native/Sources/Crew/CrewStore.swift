@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import SwiftUI
 
 struct ActionState: Sendable {
     var pending = false
@@ -93,6 +94,8 @@ final class CrewStore {
     var searchRequest = 0
     /// Counts requests to type in the composer, which takes the focus on each.
     private(set) var composeRequest = 0
+    /// The last of them the composer took, so one made from another page waits for it to appear.
+    @ObservationIgnored var answeredComposeRequest = 0
     static func composeKey(_ project: String) -> String { "compose:\(project)" }
     /// Goes to the composer, on Overview, with `draft` in it if given.
     func compose(_ draft: String? = nil) {
@@ -114,6 +117,7 @@ final class CrewStore {
     }
     var actions: [String: ActionState] = [:]
     var drafts: [String: String] = [:]
+    func draft(_ key: String) -> Binding<String> { Binding(get: { self.drafts[key] ?? "" }, set: { self.drafts[key] = $0 }) }
     /// Missions the user opened or closed; the rest are open while active. Kept here rather than in each card,
     /// so a card keeps its state when the layout moves it between one column and two.
     var missionExpanded: [String: Bool] = [:]

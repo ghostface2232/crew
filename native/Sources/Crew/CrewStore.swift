@@ -46,9 +46,11 @@ final class CrewStore {
     /// image whenever its label is evaluated again, which reading `state` would cause on every event.
     private(set) var pendingCount = 0
     /// Entries the stream sent since it connected, by lead; an open panel lays them over what it fetched.
+    /// They are in order of arrival, so an old entry sent again outlasts the trim. Twice what a panel shows, since such
+    /// entries take places that the newest ones would leave a hole without.
     private(set) var leadLog: [String: [LeadEntry]] = [:]
-    private static let leadLogLimit = 200
-    /// The last message sent to each path, until it is answered; see `postOnce`.
+    private static let leadLogLimit = LeadEntry.limit * 2
+    /// The last message sent to each path, until it is answered or its field cleared; see `postOnce`.
     @ObservationIgnored fileprivate var pendingMessages: [String: LeadMessage] = [:]
     var signInRequired = false
     var connected = false
@@ -122,7 +124,13 @@ final class CrewStore {
     }
     var actions: [String: ActionState] = [:]
     var drafts: [String: String] = [:]
-    func draft(_ key: String) -> Binding<String> { Binding(get: { self.drafts[key] ?? "" }, set: { self.drafts[key] = $0 }) }
+    func draft(_ key: String) -> Binding<String> {
+        Binding(get: { self.drafts[key] ?? "" }, set: { text in
+            self.drafts[key] = text
+            // What is typed after clearing the field is a new message, even in the same words; see `postOnce`.
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.pendingMessages[key] = nil }
+        })
+    }
     /// Missions the user opened or closed; the rest are open while active. Kept here rather than in each card,
     /// so a card keeps its state when the layout moves it between one column and two.
     var missionExpanded: [String: Bool] = [:]
@@ -295,7 +303,8 @@ final class CrewStore {
         case "leadEntry":
             struct Change: Decodable { var id: String; var entry: LeadEntry }
             let change = try JSONDecoder().decode(Change.self, from: event.data)
-            leadLog[change.id] = Array(mergeEntries(leadLog[change.id] ?? [], [change.entry]).suffix(Self.leadLogLimit))
+            let held = (leadLog[change.id] ?? []).filter { $0.seq != change.entry.seq }
+            leadLog[change.id] = (held + [change.entry]).suffix(Self.leadLogLimit)
             return
         case "usage":
             let latest = try JSONDecoder().decode(Usage.self, from: event.data)

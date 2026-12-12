@@ -48,7 +48,7 @@ struct ComposerView: View {
                 // changes, to the room between the line's buttons or above the open composer's bar.
                 MessageField(label: String(localized: "Task for the crew"), prompt: prompt, text: store.draft(key),
                              maxHeight: WorkspaceStyle.composerTextHeight, focusRequest: fieldFocus, onFocus: { focused = $0 },
-                             onImages: { mode == .lead && add($0) }, send: { Task { await send() } })
+                             onImages: mode == .lead ? { add($0) } : nil, send: { Task { await send() } })
                     .padding(.horizontal, expanded ? Space.xl : WorkspaceStyle.composerInset + IconButton.diameter + Space.m)
                     .padding(.top, expanded ? Space.xl : Self.idlePadding)
                     .padding(.bottom, expanded ? WorkspaceStyle.composerInset * 2 + IconButton.diameter : Self.idlePadding)
@@ -124,13 +124,14 @@ struct ComposerView: View {
     }
     @ViewBuilder private var projectChip: some View {
         let names = store.projects
+        let title = target.isEmpty ? mode == .instructions ? String(localized: "Every Project") : String(localized: "Choose Project") : projectName(target, among: names)
         if !store.project.isEmpty {
             chip("folder", projectName(store.project, among: names)).help(store.project)
         } else {
             Button { choosingProject.toggle() } label: {
-                chip("folder", target.isEmpty ? mode == .instructions ? String(localized: "Every Project") : String(localized: "Choose Project") : projectName(target, among: names), trailing: "chevron.down")
+                chip("folder", title, trailing: "chevron.down")
             }
-            .buttonStyle(.plain).accessibilityLabel("Project").help(target.isEmpty ? String(localized: "Project") : target)
+            .buttonStyle(.plain).accessibilityLabel("Project").accessibilityValue(title).help(target.isEmpty ? String(localized: "Project") : target)
             .popover(isPresented: $choosingProject, arrowEdge: .top) {
                 ProjectPicker(projects: names, chosen: target, everyProject: mode == .instructions,
                               choose: { chosen = $0; choosingProject = false; fieldFocus += 1 },
@@ -143,7 +144,9 @@ struct ComposerView: View {
             if let choice { chip(nil, agentName(choice.host), store.state.detail(of: choice), agent: choice.host, trailing: "chevron.down") }
             else { chip(nil, String(localized: "Choose Lead"), trailing: "chevron.down") }
         }
-        .buttonStyle(.plain).accessibilityLabel("Lead").help("Lead")
+        .buttonStyle(.plain).accessibilityLabel("Lead")
+        .accessibilityValue(choice.map { [agentName($0.host), store.state.detail(of: $0)].joined(separator: ", ") } ?? String(localized: "Choose Lead"))
+        .help("Lead")
         // On the chip's arrow, which stays put while a pick changes the chip's words, and so its width.
         .overlay(alignment: .trailing) {
             Color.clear.frame(width: IconButton.diameter).allowsHitTesting(false)
@@ -236,7 +239,8 @@ struct ComposerView: View {
         return true
     }
     private func add(_ urls: [URL]) -> Bool {
-        let found = urls.compactMap { url in
+        // A dropped web link would be fetched here, on the main thread.
+        let found = urls.filter(\.isFileURL).compactMap { url in
             UTType(filenameExtension: url.pathExtension).flatMap { type in Self.imageTypes.first(where: type.conforms(to:)) }.flatMap { $0.preferredMIMEType }.map { (url, $0) }
         }
         guard !found.isEmpty else {

@@ -15,6 +15,8 @@ struct BoardView: View {
     private static let historyPage = 24
     private var pageKey: String { "\(store.project)|\(store.selection ?? "overview")" }
     private var overview: Bool { (store.selection ?? "overview") == "overview" }
+    /// A daemon that predates leads has none to start.
+    private var composes: Bool { overview && store.state.leadHosts != nil }
     var body: some View {
         NavigationSplitView {
             ProjectSidebar(store: store, openSettings: openSettings)
@@ -85,7 +87,7 @@ struct BoardView: View {
             .animation(Motion.reduced(Motion.reflow, reduceMotion), value: store.selectedJob)
             .background(OverlayScrollers())
             .padding(.horizontal, WorkspaceStyle.pageMargin).padding(.top, WorkspaceStyle.pageTop)
-            .padding(.bottom, WorkspaceStyle.pageMargin + (overview ? WorkspaceStyle.composerRoom : 0))
+            .padding(.bottom, WorkspaceStyle.pageMargin + (composes ? WorkspaceStyle.composerRoom : 0))
             .frame(maxWidth: WorkspaceStyle.pageMaxWidth).frame(maxWidth: .infinity)
             // Only the contents change during navigation. Replacing the scroll view itself left the toolbar's scroll edge
             // effect with nothing under it for a few frames, which showed as a light flash at the top.
@@ -102,7 +104,7 @@ struct BoardView: View {
         .contentShape(Rectangle())
         .gesture(TapGesture().onEnded { store.closeDetail() }, including: store.detailOpen ? .all : .subviews)
         .overlay(alignment: .bottom) {
-            if overview {
+            if composes {
                 ComposerView(store: store)
                     .padding(.horizontal, WorkspaceStyle.windowInset).padding(.bottom, WorkspaceStyle.composerBottom)
                     // Centered in what the panel leaves of the page.
@@ -248,7 +250,7 @@ struct BoardView: View {
         let panelIDs = Set(((history ? finished : shownMissions) + recent).map(\.id))
         let loose = jobs.filter { !panelIDs.contains($0.mission ?? "") && (history ? !$0.isActive : $0.isActive) }.sorted { $0.createdAt > $1.createdAt }
         let recentJobs = history ? [] : Array(jobs.filter { !$0.isActive && $0.mission == nil }.sorted { ($0.endedAt ?? 0) > ($1.endedAt ?? 0) }.prefix(4))
-        let leads = history ? [] : store.state.looseLeads(now: store.now).filter { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
+        let leads = history ? [] : store.state.looseLeads(now: store.search.isEmpty ? store.now : nil).filter { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
         let sessions = history ? [] : store.state.ownSessions.filter { (store.project.isEmpty || $0.projectPath == store.project) && matches($0.title) }
         let tiles: [Tile] = leads.map(Tile.lead) + shownMissions.map(Tile.mission) + (loose.isEmpty ? [] : [.loose]) + recent.map(Tile.mission)
         let emptyHistory = history && shownMissions.isEmpty && loose.isEmpty
@@ -277,7 +279,7 @@ struct BoardView: View {
             if emptyHistory || emptyWorkspace {
                 EmptyState(title: store.search.isEmpty ? (emptyHistory ? String(localized: "No completed work yet") : String(localized: "Ready when you are")) : String(localized: "No matching work"),
                            symbol: store.search.isEmpty ? "square.stack.3d.up" : "magnifyingglass",
-                           detail: store.search.isEmpty && !emptyHistory ? String(localized: "Give the crew a task below, or run /crew:run in Claude Code or $crew:run in Codex.") : nil).transition(.card)
+                           detail: store.search.isEmpty && composes ? String(localized: "Give the crew a task below, or run /crew:run in Claude Code or $crew:run in Codex.") : nil).transition(.card)
             }
         }
         if history && finished.count > historyShown {
@@ -382,7 +384,7 @@ struct AgentOverview: View {
         let active = sessions.filter { $0.state != "idle" }
         let jobs = store.state.jobs.filter { $0.agent == agent && $0.isActive && scoped($0.projectPath) }
         open = active.count + leads.count; idle = sessions.count - active.count; self.jobs = jobs.count
-        mark = active.contains { $0.state == "waiting" } || leads.contains { $0.state == "waiting" } || jobs.contains { $0.state == "waiting" } ? "waiting"
+        mark = active.contains { $0.state == "waiting" } || leads.contains { $0.state == "waiting" } || jobs.contains(where: \.waitsOnUser) ? "waiting"
             : active.contains { $0.stalled } || jobs.contains { $0.stalled } ? "stalled"
             : open + self.jobs > 0 ? "working" : "idle"
         title = mark == "waiting" ? String(localized: "Needs you") : mark == "stalled" ? String(localized: "May be stuck") : mark == "working" ? String(localized: "Working")

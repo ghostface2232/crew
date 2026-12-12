@@ -32,6 +32,7 @@ export class CodexAppLead implements LeadHost {
   private port: number;
   private peer?: RpcPeer;
   private session?: string;
+  private confirmSession?: () => void;
   private run?: Run;
   private closing = false;
   private idle?: NodeJS.Timeout;
@@ -45,10 +46,12 @@ export class CodexAppLead implements LeadHost {
     this.port = port;
   }
 
-  async open(resume: string | null, reserve: (session: string, ready?: true) => void): Promise<void> {
+  async open(known: string | null, reserve: (session: string, ready?: true) => void, sessionReady: boolean): Promise<void> {
     clearTimeout(this.idle);
     if (this.peer?.alive && this.session) return;
     if (this.closing) throw new Error('The Codex connection is closing.');
+    // Codex saves a thread with its first turn; until then there is nothing to resume.
+    const resume = sessionReady ? known : null;
     // Crew supplies its instructions directly whether or not Codex has trusted the user's Crew hooks.
     const env = { ...workerEnv(), [WORKER_ENV]: '1', CREW_HOME: this.home, CREW_PORT: String(this.port) };
     const { bin, args, shell } = agentCommand(this.bin, ['app-server'], env);
@@ -56,7 +59,8 @@ export class CodexAppLead implements LeadHost {
       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const peer = new RpcPeer(child, {
       onNotification: (method, params) => queueMicrotask(() => { if (this.peer === peer) this.notification(method, params); }),
-      onRequest: (method, params, id) => this.request(method, params, id),
+      // A request can share a read with the item it is about, so both go through the same queue.
+      onRequest: (method, params, id) => Promise.resolve().then(() => this.request(method, params, id)),
       onExit: (reason) => {
         if (this.peer !== peer) return;
         this.peer = undefined;
@@ -75,9 +79,15 @@ export class CodexAppLead implements LeadHost {
     if (this.closing) throw new Error('The Codex connection is closing.');
     const bridge = path.join(import.meta.dirname, '..', `mcp${path.extname(import.meta.filename)}`);
     const root = realpathSync(checkout ?? this.lead.project);
+    const configs: string[] = [];
+    for (let dir = realpathSync(this.lead.project); ; dir = path.dirname(dir)) {
+      configs.push(path.join(dir, '.codex'));
+      if (dir === root || dir === path.dirname(dir)) break;
+    }
     const filesystem = { ':root': 'read', [root]: 'write', [path.join(root, '.git')]: 'write', ':slash_tmp': 'write',
-      // A lead that could write Codex's project config would give itself servers and hooks that run outside the sandbox.
-      [path.join(root, '.codex')]: 'read',
+      // A lead that could write Codex's project config, which it reads from every folder between the repository and the
+      // project, would give itself servers and hooks that run outside the sandbox.
+      ...Object.fromEntries(configs.map((dir) => [dir, 'read'])),
       ...Object.fromEntries(gitDirs.map((dir) => [dir, 'write'])), [tokenFile(this.home)]: 'deny' };
     const resolved = await peer.request(resume ? 'thread/resume' : 'thread/start', {
       ...(resume ? { threadId: resume } : {}), cwd: this.lead.project, model: this.lead.model ?? null,
@@ -96,7 +106,8 @@ export class CodexAppLead implements LeadHost {
     this.session = resolved.thread.id;
     this.model = typeof resolved.model === 'string' ? resolved.model : undefined;
     this.effort = typeof resolved.reasoningEffort === 'string' ? resolved.reasoningEffort : undefined;
-    reserve(this.session!, true);
+    reserve(this.session!, resume ? true : undefined);
+    this.confirmSession = resume ? undefined : () => reserve(resolved.thread.id, true);
   }
 
   async turn(input: LeadInput, ctl: LeadTurn): Promise<void> {
@@ -148,6 +159,8 @@ export class CodexAppLead implements LeadHost {
   private started(run: Run, id: string): void {
     if (this.run !== run || run.id) return;
     run.id = id;
+    this.confirmSession?.();
+    this.confirmSession = undefined;
     run.ctl.started();
   }
 
@@ -158,6 +171,12 @@ export class CodexAppLead implements LeadHost {
       run.requests.get(p.requestId)?.abort();
       return;
     }
+    // Sub-agents run in threads of their own, and their file approvals name only the item.
+    const itemKey = `${p.threadId}\0${p.item?.id}`;
+    if (method === 'item/started' && p.item?.id) {
+      const { type, server, tool, arguments: args, changes } = p.item;
+      run.items.set(itemKey, { type, server, tool, input: inputText(args, Infinity), files: changes?.length ? fileList(changes, Infinity) : undefined });
+    } else if (method === 'item/completed') run.items.delete(itemKey);
     if (p.threadId !== this.session || (run.id && p.turnId && run.id !== p.turnId)) return;
     const { ctl } = run;
     switch (method) {
@@ -173,7 +192,6 @@ export class CodexAppLead implements LeadHost {
       case 'item/started': {
         const item = p.item;
         if (!item?.id) break;
-        run.items.set(item.id, { type: item.type, server: item.server, tool: item.tool, input: inputText(item.arguments, Infinity), files: fileList(item.changes, Infinity) });
         if (item.type === 'commandExecution') ctl.phase(`Running ${item.command}`);
         if (item.type === 'mcpToolCall') ctl.phase(`Using ${item.server}.${item.tool}`);
         if (item.type === 'reasoning') ctl.phase('Thinking');
@@ -182,7 +200,6 @@ export class CodexAppLead implements LeadHost {
       }
       case 'item/completed':
         if (p.item?.type === 'agentMessage' && typeof p.item.text === 'string') ctl.message(p.item.text);
-        run.items.delete(p.item?.id);
         break;
       case 'turn/plan/updated': {
         const step = p.plan?.find((step: any) => step.status === 'inProgress');
@@ -194,7 +211,7 @@ export class CodexAppLead implements LeadHost {
 
   private async request(method: string, p: any, id: string | number): Promise<unknown> {
     const run = this.run;
-    const item = run?.items.get(p?.targetItemId ?? p?.itemId);
+    const item = run?.items.get(`${p?.threadId}\0${p?.targetItemId ?? p?.itemId}`);
     const reason = typeof p?.reason === 'string' ? detail(p.reason, 2000) : undefined;
     const ask = async (tool: string, detail: string, key?: string) => {
       if (!run || run.ctl.signal.aborted || this.closing) return { approved: false, stopped: true };
@@ -220,7 +237,12 @@ export class CodexAppLead implements LeadHost {
         return answer ? { decision: answer.stopped ? 'cancel' : answer.approved ? 'accept' : deny } : undefined;
       }
       case 'item/fileChange/requestApproval': {
-        const answer = await ask('File change', `Write files: ${p.files ? fileList(p.files, Infinity) : item?.files ?? fileList(undefined)}${p.grantRoot ? `\nGrant root: ${p.grantRoot}` : ''}`);
+        const files = p.files?.length ? fileList(p.files, Infinity) : item?.files;
+        if (!files) {
+          run?.ctl.note('Crew declined a file change that did not name its files.');
+          return { decision: 'decline' };
+        }
+        const answer = await ask('File change', `Write files: ${files}${p.grantRoot ? `\nGrant root: ${p.grantRoot}` : ''}`);
         return answer ? { decision: answer.stopped ? 'cancel' : answer.approved ? 'accept' : 'decline' } : undefined;
       }
       case 'item/permissions/requestApproval': {

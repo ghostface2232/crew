@@ -173,7 +173,7 @@ private struct IssueCard: View {
                 Button { store.startWork(on: issue) } label: { Label("Start Work", systemImage: "play.fill").frame(maxWidth: .infinity) }
                     .pillButton(selected: true)
                     .accessibilityLabel(String(localized: "Start work on #\(issue.number)"))
-                    .disabled(!store.connected)
+                    .disabled(!store.connected || store.state.leadHosts == nil)
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }

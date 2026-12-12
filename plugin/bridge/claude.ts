@@ -250,7 +250,8 @@ export class ClaudeSessions {
         break;
       case 'PostToolUse':
       case 'PostToolUseFailure':
-        s.state = 'working';
+        // A stopped turn's last call can report after the Interrupt, and nothing would end the session again.
+        if (!this.resting.has(id)) s.state = 'working';
         s.inTool = false;
         // The call a prompt asked about is over, answered or not.
         s.waitingFor = null;

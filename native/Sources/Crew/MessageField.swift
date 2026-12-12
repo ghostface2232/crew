@@ -63,7 +63,7 @@ private struct MessageTextView: NSViewRepresentable {
         context.coordinator.parent = self
         view.onFocus = onFocus; view.onImages = onImages; view.maxHeight = maxHeight
         // Not over a syllable still being composed, which setting the string would end.
-        if view.string != text && !view.hasMarkedText() { view.string = text }
+        if view.string != text && !view.hasMarkedText() { view.replaceAll(with: text) }
         view.isEditable = enabled
         view.setAccessibilityLabel(label)
         if context.coordinator.focusRequest != focusRequest {
@@ -128,6 +128,21 @@ private struct MessageTextView: NSViewRepresentable {
         override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
             super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
             delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+        }
+        /// Replaces the text from outside, with the undo steps of the typing it ends: they name ranges of the old text.
+        func replaceAll(with text: String) {
+            breakUndoCoalescing()
+            string = text
+            guard let undoManager else { return }
+            // The window's other fields share the manager and keep their steps.
+            undoManager.removeAllActions(withTarget: self)
+            if let textStorage { undoManager.removeAllActions(withTarget: textStorage) }
+        }
+        /// A text view that takes only text dims Paste for a picture.
+        override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+            if item.action == #selector(paste(_:)), isEditable, onImages != nil,
+               NSPasteboard.general.availableType(from: [.png, .tiff]) != nil { return true }
+            return super.validateUserInterfaceItem(item)
         }
         override func paste(_ sender: Any?) {
             if onImages?(.general) != true { super.paste(sender) }

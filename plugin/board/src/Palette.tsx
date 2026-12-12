@@ -7,9 +7,9 @@ import {
 import type { FluentIcon } from '@fluentui/react-icons';
 import type { Snapshot } from './types.ts';
 import type { Page } from './App.tsx';
-import { isComposing, jobLabel, missionStep, missionStops, NAMES, projectOf, roleLabel, jobRole, sessionAgent } from './model.ts';
+import { isComposing, jobLabel, leadStatus, missionStep, missionStops, NAMES, projectOf, roleLabel, jobRole, ownsSession, sessionAgent } from './model.ts';
 import { AgentMark, Chip, EASE_IN_OUT, EASE_OUT, Icon, reducedMotion, Elapsed, tNodes, useClock, useLanguage, WordReveal } from './ui.tsx';
-import { jobStatusState, missionStateLabel, sessionStateLabel } from './Missions.tsx';
+import { jobStatusState, leadLine, leadStateLabel, missionStateLabel, sessionStateLabel } from './Missions.tsx';
 import { t, translated } from './i18n.ts';
 import { projectIcon } from './projectIcons.ts';
 import { notificationPermission, notificationsWanted, requestNotifications, setNotificationsWanted } from './notify.ts';
@@ -32,6 +32,7 @@ export interface PaletteActions {
   go: (next: { project?: string; page?: Page }) => void;
   openJob: (id: string) => void;
   openSession: (id: string) => void;
+  openLead: (id: string) => void;
   compose: () => void;
   settings: () => void;
   welcome: () => void;
@@ -83,7 +84,7 @@ export function Palette({ state, names, projects, origin, close, actions }: {
   const top = Math.max(origin ? Math.max(8, origin.top) : 72, below);
   // The morph to and from the search control would pass under those buttons, so a palette moved below them fades instead.
   const anchor = below ? undefined : origin;
-  const { jobs, claude, missions, roleInfo, projects: projectSettings } = state;
+  const { jobs, claude, leads, missions, roleInfo, projects: projectSettings } = state;
   const notifyState = useClock(notificationPermission);
   const notifyOn = useClock(() => notifyState === 'granted' && notificationsWanted(), notifyState === 'granted');
   const locale = useLanguage();
@@ -161,6 +162,8 @@ export function Palette({ state, names, projects, origin, close, actions }: {
       });
     }
     for (const session of claude) {
+      // An app lead's own session: the lead is listed below, or its mission above.
+      if (ownsSession({ leads }, session.id)) continue;
       list.push({
         id: `session:${session.id}`, group: 'Lead sessions', title: session.title, subtitle: names.get(projectOf(session)) ?? projectOf(session), agent: sessionAgent(session),
         search: session.title,
@@ -170,6 +173,21 @@ export function Palette({ state, names, projects, origin, close, actions }: {
           chip: [session.stalled ? 'stalled' : session.state, sessionStateLabel(session)],
           lines: [tNodes('Started {time} ago', { time: <Elapsed start={session.startedAt} /> })],
           text: session.waitingFor ?? session.phase,
+        }),
+      });
+    }
+    // A mission's card opens its lead, so those with one are not listed again.
+    for (const lead of [...leads ?? []].sort((a, b) => b.activeAt - a.activeAt)) {
+      if (lead.state === 'stopped' || missions.some((mission) => mission.owner && mission.owner === lead.session)) continue;
+      list.push({
+        id: `lead:${lead.id}`, group: 'Lead sessions', title: lead.title, subtitle: names.get(projectOf(lead)) ?? projectOf(lead), agent: lead.host,
+        search: lead.title,
+        run: () => actions.openLead(lead.id),
+        preview: () => ({
+          eyebrow: t('{agent} · Lead', { agent: NAMES[lead.host] }),
+          chip: [leadStatus(lead), leadStateLabel(lead)],
+          lines: [tNodes('Started {time} ago', { time: <Elapsed start={lead.startedAt} /> })],
+          text: leadLine(lead),
         }),
       });
     }
@@ -187,7 +205,7 @@ export function Palette({ state, names, projects, origin, close, actions }: {
       });
     }
     return list;
-  }, [jobs, claude, missions, roleInfo, projectSettings, names, projects, actions, notifyState, notifyOn, locale, live, configured]);
+  }, [jobs, claude, leads, missions, roleInfo, projectSettings, names, projects, actions, notifyState, notifyOn, locale, live, configured]);
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length) return entries.filter((entry) =>

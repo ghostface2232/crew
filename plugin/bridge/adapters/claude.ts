@@ -80,7 +80,7 @@ export function toolDetail(tool: string, input: ToolInput): string {
 
 export function commandGrantKey(tool: string, input: ToolInput, cwd: string): string | undefined {
   if (tool === 'Bash' && typeof input.command === 'string' && input.command.trim()) {
-    return JSON.stringify([tool, input.command, input.cwd ?? cwd]);
+    return JSON.stringify([tool, input.command, input.cwd ?? cwd, ...(input.dangerouslyDisableSandbox ? ['unsandboxed'] : [])]);
   }
 }
 

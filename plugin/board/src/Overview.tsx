@@ -304,7 +304,7 @@ function agentActivity(state: Snapshot, project: string, agent: string) {
   const idle = sessions.length - active.length;
   const open: { state: string; stalled?: boolean }[] = [...active, ...found.leads.filter((lead) => lead.host === agent)];
   const items: { state: string; stalled?: boolean }[] = [...open, ...jobs];
-  const mark = items.some((item) => item.state === 'waiting') ? 'waiting' : items.some((item) => item.stalled) ? 'stalled' : items.length ? 'working' : 'idle';
+  const mark = open.some((item) => item.state === 'waiting') || jobs.some(waitsOnUser) ? 'waiting' : items.some((item) => item.stalled) ? 'stalled' : items.length ? 'working' : 'idle';
   const title = mark === 'waiting' ? t('Needs you') : mark === 'stalled' ? t('May be stuck') : mark === 'working' ? t('Working')
     : state.agents[agent as WorkerAgent]?.enabled === false ? t('Disabled') : t('Ready');
   // Busy agents say what they have open, lead sessions and jobs apart, and count their idle lead sessions.

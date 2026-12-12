@@ -286,7 +286,9 @@ export function Composer({
         aria-label={label}
         placeholder={placeholder}
         value={draft}
-        disabled={locked}
+        // Disabling it while a message is out would take the focus away.
+        readOnly={state.pending}
+        disabled={state.accepted || disabled}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (!enterSends || event.key !== 'Enter' || event.shiftKey || isComposing(event.nativeEvent)) return;

@@ -2457,11 +2457,11 @@ test.describe('leads started from the board', () => {
   test('the composer is one line until used, and Return starts a lead in its panel', async ({ page, request }) => {
     await openProject(page, 'Crew');
     const box = page.getByRole('group', { name: 'New task' });
-    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toBeHidden();
+    await expect(box.getByRole('button', { name: /^Lead: / })).toBeHidden();
     const idle = (await box.boundingBox())!;
     await page.keyboard.press('n');
     await expect(composer(page)).toBeFocused();
-    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toHaveText('CodexGPT-6.2 Sol · Medium');
+    await expect(box.getByRole('button', { name: /^Lead: / })).toHaveAccessibleName('Lead: Codex, GPT-6.2 Sol · Medium');
     const open = (await box.boundingBox())!;
     expect(open.width).toBeGreaterThan(idle.width);
     expect(Math.round(open.y + open.height)).toBe(Math.round(idle.y + idle.height));
@@ -2493,6 +2493,7 @@ test.describe('leads started from the board', () => {
     await composer(page).fill('Try twice');
     await composer(page).press('Enter');
     await expect(page.getByText('Codex did not start.')).toBeVisible();
+    await expect(composer(page)).toBeFocused();
     await expect(composer(page)).toHaveValue('Try twice');
     await composer(page).press('Enter');
     await expect(page.getByRole('dialog', { name: 'Try twice' })).toBeVisible();
@@ -2509,7 +2510,8 @@ test.describe('leads started from the board', () => {
     await expect(composer(page)).toHaveValue('');
     await openProject(page, 'Crew');
     await expect(composer(page)).toHaveValue('Only once');
-    await expect(composer(page)).toBeDisabled();
+    await expect(composer(page)).toBeEditable({ editable: false });
+    await composer(page).press('Enter');
     held.resolve();
     await expect(page.getByRole('dialog', { name: 'Only once' })).toBeVisible();
     await expect(composer(page)).toHaveValue('');
@@ -2525,7 +2527,7 @@ test.describe('leads started from the board', () => {
     await composer(page).fill('Start here');
     await box.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByRole('menuitemradio', { name: 'Crew', exact: true }).click();
-    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toHaveText('Choose Lead');
+    await expect(box.getByRole('button', { name: /^Lead: / })).toHaveText('Choose Lead');
     await box.getByRole('button', { name: 'Send', exact: true }).click();
     const picker = page.getByRole('dialog', { name: 'Lead' });
     await expect(picker).toBeInViewport({ ratio: 1 });
@@ -2550,7 +2552,7 @@ test.describe('leads started from the board', () => {
     data.leadDefault = { host: 'codex', model: 'gpt-6.2-sol', effort: 'high' };
     await request.post('/__push', { data: { type: 'state', data } });
     await composer(page).click();
-    await page.getByRole('button', { name: 'Lead', exact: true }).click();
+    await page.getByRole('button', { name: /^Lead: / }).click();
     await page.getByRole('radio', { name: 'GPT-6.2 Luna' }).click();
     await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-luna' });
   });
@@ -2560,7 +2562,7 @@ test.describe('leads started from the board', () => {
     data.leadDefault = { host: 'codex', model: 'gpt-6.2-sol' };
     await request.post('/__push', { data: { type: 'state', data } });
     await composer(page).click();
-    await page.getByRole('button', { name: 'Lead', exact: true }).click();
+    await page.getByRole('button', { name: /^Lead: / }).click();
     const bar = page.getByRole('slider', { name: 'Effort' });
     await expect(bar).toHaveAttribute('aria-valuetext', 'Medium, Default');
     const box = (await bar.boundingBox())!;
@@ -2591,7 +2593,7 @@ test.describe('leads started from the board', () => {
     data.leadDefault = { host: 'codex' };
     await request.post('/__push', { data: { type: 'state', data } });
     await composer(page).click();
-    await page.getByRole('button', { name: 'Lead', exact: true }).click();
+    await page.getByRole('button', { name: /^Lead: / }).click();
     await page.getByRole('radio', { name: 'GPT-6.2 Sol' }).click();
     const bar = page.getByRole('slider', { name: 'Effort' });
     await bar.press('End');
@@ -2605,7 +2607,7 @@ test.describe('leads started from the board', () => {
     const box = page.getByRole('group', { name: 'New task' });
     await box.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Quick Question' }).click();
-    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toHaveCount(0);
+    await expect(box.getByRole('button', { name: /^Lead: / })).toHaveCount(0);
     await composer(page).fill('이 코드는 어떻게 동작하나요?');
     await composer(page).press('Enter');
     await expect(page.getByRole('dialog').locator('.facts')).toContainText('RoleQuestion');
@@ -2614,7 +2616,7 @@ test.describe('leads started from the board', () => {
     await page.getByRole('button', { name: 'All projects' }).click();
     await box.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Add to Instructions' }).click();
-    await expect(box.getByRole('button', { name: 'Project', exact: true })).toHaveText('Every Project');
+    await expect(box.getByRole('button', { name: 'Project: Every Project', exact: true })).toBeVisible();
     await composer(page).fill('Keep this requirement');
     await composer(page).press('Enter');
     await expect(page.getByText('Added to the instructions')).toBeVisible();
@@ -2630,6 +2632,51 @@ test.describe('leads started from the board', () => {
     await composer(page).press('Enter');
     await expect(page.getByRole('list', { name: 'Conversation' })).toContainText('1 image');
     expect(await sent(request, '/api/leads')).toMatchObject([{ images: [{ name: 'two.png', type: 'image/png', data: buffer.toString('base64') }] }]);
+  });
+
+  test('copied text with a picture pastes as text, and copied files and screenshots attach', async ({ page }) => {
+    await openProject(page, 'Crew');
+    const box = page.getByRole('group', { name: 'New task' });
+    /** Whether the composer took the paste instead of leaving it to the field. */
+    const paste = (text: string, name: string) => composer(page).evaluate((field, [text, name]) => {
+      const clipboardData = new DataTransfer();
+      if (text) clipboardData.setData('text/plain', text);
+      clipboardData.items.add(new File(['x'], name, { type: 'image/png' }));
+      return !field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, [text, name]);
+    await composer(page).click();
+    expect(await paste('Quarter\tTotal', 'image.png')).toBe(false);
+    await expect(box.getByRole('list', { name: 'Images' })).toHaveCount(0);
+    expect(await paste('', 'image.png')).toBe(true);
+    await expect(box.getByRole('listitem')).toHaveCount(1);
+    // Finder may spell a Korean name decomposed on one side only.
+    expect(await paste('화면.png'.normalize('NFD'), '화면.png')).toBe(true);
+    await expect(box.getByRole('listitem')).toHaveCount(2);
+    await box.getByRole('button', { name: 'Remove image.png' }).click();
+    await box.getByRole('button', { name: 'Remove 화면.png' }).click();
+    await box.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Quick Question' }).click();
+    expect(await paste('', 'image.png')).toBe(false);
+  });
+
+  test('an idle lead whose card has gone opens from search, and an ended mission\'s title opens its lead', async ({ page, request }) => {
+    const data = fixture();
+    data.leads = [lead({ state: 'idle', activeAt: NOW - 48 * 3_600_000 })];
+    await request.post('/__push', { data: { type: 'state', data } });
+    await expect(page.locator('[data-lead="ld-1"]')).toHaveCount(0);
+    await page.keyboard.press('/');
+    await page.getByRole('dialog', { name: 'Search' }).getByRole('combobox').fill('release checklist');
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('dialog', { name: 'Split the release checklist' });
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    Object.assign(data.missions[0], { owner: 'app-session', state: 'done', endedAt: NOW });
+    await request.post('/__push', { data: { type: 'state', data } });
+    const title = page.locator('[data-key="mission-1"]').getByRole('heading').getByRole('button');
+    await title.focus();
+    await title.press('Enter');
+    await expect(panel).toBeVisible();
   });
 
   test('a mission an app lead owns names its model and opens the conversation, where approvals and replies are answered', async ({ page, request }) => {
@@ -2659,6 +2706,7 @@ test.describe('leads started from the board', () => {
     await reply.press('Enter');
     await expect(panel.getByRole('list', { name: 'Conversation' })).toContainText('Push it too');
     await expect(reply).toHaveValue('');
+    await expect(reply).toBeFocused();
     await panel.getByRole('radio', { name: 'Jobs 1' }).click();
     await panel.locator('button[data-job="cx-build"]').click();
     await expect(page.getByRole('dialog').locator('.facts')).toContainText('Implementation');

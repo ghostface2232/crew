@@ -125,6 +125,10 @@ export function LeadPanel({ id, state, close, openJob }: { id: string; state: Sn
     return () => abort.abort();
   }, [id, revision]);
   const streamed = state.leadLog?.[id];
+  // Taken over as they arrive, since the log drops old arrivals and what was fetched would then show through.
+  useEffect(() => {
+    if (streamed) setFetched((held) => mergeEntries(held, streamed));
+  }, [streamed]);
   const entries = useMemo(() => (streamed ? mergeEntries(fetched, streamed) : fetched), [fetched, streamed]);
   const replyKey = `lead:${id}`;
   const [draft, setDraft] = useDraft(replyKey);
@@ -187,7 +191,7 @@ export function LeadPanel({ id, state, close, openJob }: { id: string; state: Sn
                 disabled={!live}
                 draft={draft}
                 setDraft={setDraft}
-                onSend={async (text) => board.receiveLead(await requestOnce<AppLead>(`/api/leads/${id}/messages`, { text }))}
+                onSend={async (text) => board.receiveLead(await requestOnce<AppLead>(`/api/leads/${id}/messages`, { text }, replyKey))}
               />
               <ReplyError actionKey={replyKey} />
             </>

@@ -48,6 +48,9 @@ test('a session counts as in a turn from its prompt until Stop or Interrupt, or 
   assert.equal(sessions.inTurn('s1'), true);
   hook('Interrupt', {});
   assert.equal(sessions.inTurn('s1'), false);
+  // The stopped call reports after the interrupt; nothing would set the session idle again.
+  hook('PostToolUseFailure', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+  assert.equal(sessions.sessions.get('s1')!.state, 'idle');
 });
 
 test('only the main loop keeps a turn going, and a cleared session waits for a prompt', (t) => {

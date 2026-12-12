@@ -443,6 +443,7 @@ const leads = new Leads(HOME, jobs.delivery, (lead) => {
     jobs.delivery.forget(session);
     jobs.delivery.changed();
   },
+  attention: (lead, kind, detail) => notify(lead.host, kind, lead.title, detail),
   log,
 });
 

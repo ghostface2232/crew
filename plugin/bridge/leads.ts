@@ -83,6 +83,8 @@ export interface LeadHost {
     beginHostTurn: () => HostTurn | undefined, approver: Approver): Promise<void>;
   turn(input: LeadInput, ctl: LeadTurn): Promise<void>;
   steer?(input: LeadInput): Promise<boolean>;
+  /** Background work goes on between turns and would end with the process. */
+  readonly busy?: boolean;
   close(shutdown?: boolean): Promise<void> | void;
 }
 type HostFactory = (lead: AppLead) => LeadHost;
@@ -137,6 +139,7 @@ interface LeadHooks {
   entry(id: string, entry: LeadEntry): void;
   prompt(session: string, text: string, at: number): void;
   release(lead: AppLead): void;
+  attention(lead: AppLead, kind: 'waiting' | 'error', detail: string): void;
   log(message: string): void;
 }
 
@@ -201,6 +204,9 @@ export class Leads {
         delete record.hostTurn;
       }
       if (record.turn?.resumed) {
+        // What the host never read goes out with the user's next message.
+        const unread = new Set(record.entries.flatMap((entry) => entry.kind === 'user' && entry.queued ? [entry.seq] : []));
+        record.queue.unshift(...record.turn.messages.filter(({ seq }) => unread.has(seq)));
         delete record.turn;
         this.fail(record, 'Crew restarted twice during this turn. Send a message to continue.');
       } else if (record.turn) {
@@ -235,7 +241,7 @@ export class Leads {
   }
 
   get activeCount(): number {
-    return this.list().filter((lead) => inTurn(lead.state)).length;
+    return this.list().filter((lead) => inTurn(lead.state) || this.hosts.get(lead.id)?.busy).length;
   }
 
   get openedProjects(): string[] {
@@ -350,9 +356,10 @@ export class Leads {
       this.active.delete(id);
       this.hostTurns.delete(id);
     }
-    if (record.lead.state !== 'stopped') {
+    // A failed lead has no turn to stop, and as an idle one it would send its unread messages again at once.
+    if (record.lead.state === 'failed') this.update(record, 'Turn failed');
+    else if (record.lead.state !== 'stopped') {
       record.lead.state = 'idle';
-      delete record.lead.error;
       this.update(record, 'Idle');
     }
     return record.lead;
@@ -362,7 +369,7 @@ export class Leads {
     const record = this.record(id);
     const { lead } = record;
     if (inTurn(lead.state) || this.releasing.has(id) || this.stopping.has(id) || this.active.has(id) || this.hostTurns.has(id) || (record.queue.length && lead.state !== 'failed')) throw new LeadConflict('Stop the current turn before releasing this conversation.');
-    if (!lead.session) throw new LeadConflict('This conversation has no session to resume.');
+    if (!lead.session || !record.sessionReady) throw new LeadConflict('This conversation has no session to resume.');
     if (lead.state !== 'stopped') {
       this.releasing.add(id);
       try {
@@ -450,6 +457,7 @@ export class Leads {
     const entry = this.entry(record, { kind: 'error', text: record.lead.error });
     this.update(record, 'Turn failed');
     this.publish(record, entry);
+    this.hooks.attention(record.lead, 'error', line(error));
   }
 
   private tick(): void {
@@ -676,10 +684,12 @@ export class Leads {
       resolve(answer);
     } });
     signal?.addEventListener('abort', cancel, { once: true });
+    const first = !record.lead.approvals.length;
     record.lead.approvals.push(approval);
     record.lead.state = 'waiting';
     this.update(record, 'Waiting for approval');
     this.publish(record, entry);
+    if (first) this.hooks.attention(record.lead, 'waiting', line(`${approval.tool}: ${detail}`));
     return promise;
   }
 

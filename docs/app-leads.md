@@ -54,8 +54,8 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 
 - `project` must be one the daemon knows, as elsewhere. Only a desktop app, which holds the secret and has a folder picker, can add one.
 - `images` holds up to four `{name, type, data}` with base64 PNG, JPEG, GIF, or WebP data. These two routes accept bodies of up to 20 MB.
-- `GET /api/state` and the first stream frame add `leads`, `leadDefault` (null until the user has chosen), and `leadHosts`: `{codex: {available, models}, claude: {available, models}}` with each model's `id`, `name`, and `efforts`.
-- The stream sends `lead` (a lead without entries), `leadEntry` (`{id, entry}`, sent again with the same `seq` when an entry changes), `leadDefault`, and `projectOpened`.
+- `GET /api/state` and the first stream frame add `openedProjects` (paths opened with `/api/projects/open`), `leads`, `leadDefault` (null until the user has chosen), and `leadHosts`: `{codex: {available, models}, claude: {available, models}}` with each model's `id`, `name`, and `efforts`.
+- The stream sends `lead` (a lead without entries), `leadEntry` (`{id, entry}`, sent again with the same `seq` when an entry changes), `leadDefault`, and `openedProjects` (the whole list).
 
 ```ts
 interface AppLead {

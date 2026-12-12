@@ -72,6 +72,7 @@ node plugin/bridge/cli.ts install    # register this checkout as the Crew plugin
 | Goals, requirements, and acceptance criteria | [docs/requirements.md](docs/requirements.md) |
 | Processes, state in `~/.crew`, how Codex and Antigravity are driven, and Antigravity's terms-of-service risk | [docs/architecture.md](docs/architecture.md) |
 | Lead tools, jobs, worktrees, rounds, follow-ups, and `crew gc` | [docs/jobs.md](docs/jobs.md) |
+| Leads started from the composer: turns, approvals, hosts, and the lead panel | [docs/app-leads.md](docs/app-leads.md) |
 | How news reaches the lead: receipts, hooks, and wake-ups | [docs/delivery.md](docs/delivery.md) |
 | Approval requests and worker questions | [docs/approvals.md](docs/approvals.md) |
 | Sandboxes, `check`, `runs_app`, and sharing the machine | [docs/sandbox.md](docs/sandbox.md) |

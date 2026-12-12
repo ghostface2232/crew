@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crew composer mock</title>
+<style>
+@font-face { font-family: "Pretendard"; src: local("Pretendard Variable"); font-weight: 45 920; }
+:root {
+  color-scheme: light dark;
+  --canvas: #f1f2f4; --stage: #fafbfc; --surface: #fff; --raised: #fff;
+  --row: rgb(0 0 0 / 0.04); --hairline: rgb(0 0 0 / 0.08); --fill: rgb(0 0 0 / 0.06); --fill-strong: rgb(0 0 0 / 0.1);
+  --label: rgb(0 0 0 / 0.85); --secondary: rgb(0 0 0 / 0.5); --tertiary: rgb(0 0 0 / 0.28);
+  --accent: #007aff; --orange: #ff9500; --green: #34c759;
+  --shadow-card: 0 0 0 1px rgb(0 0 0 / 0.032), 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 28px -14px rgb(0 0 0 / 0.18);
+  --shadow-pop: -8px 8px 26px rgb(0 0 0 / 0.14), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --shadow-stage: 0 0 0 1px rgb(0 0 0 / 0.035), 0 1px 3px rgb(0 0 0 / 0.04);
+  --face: "Pretendard", -apple-system, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #1f1f22; --stage: #151518; --surface: #1d1d20; --raised: #34343a;
+    --row: rgb(255 255 255 / 0.06); --hairline: rgb(255 255 255 / 0.08); --fill: rgb(255 255 255 / 0.08); --fill-strong: rgb(255 255 255 / 0.13);
+    --label: rgb(255 255 255 / 0.88); --secondary: rgb(255 255 255 / 0.55); --tertiary: rgb(255 255 255 / 0.45);
+    --accent: #0a84ff; --orange: #ff9f0a; --green: #30d158;
+    --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 0 0 0.5px rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -12px rgb(0 0 0 / 0.75);
+    --shadow-pop: -8px 8px 26px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
+    --shadow-stage: 0 0 0 1px rgb(0 0 0 / 0.45);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--label); font: 450 13px/1.45 var(--face); }
+h1 { font-size: 15px; font-weight: 600; margin: 32px 24px 4px; }
+.note { margin: 0 24px 12px; color: var(--secondary); max-width: 760px; }
+.window { display: grid; grid-template-columns: 200px 1fr; margin: 0 16px 40px; min-height: 560px; border-radius: 22px; background: var(--canvas); box-shadow: 0 0 0 1px var(--hairline); overflow: hidden; }
+.side { padding: 18px 12px; display: grid; align-content: start; gap: 2px; }
+.brand { font-weight: 600; padding: 4px 10px 14px; }
+.side .item { padding: 7px 10px; border-radius: 10px; color: var(--secondary); }
+.side .item.on { background: var(--raised); color: var(--label); box-shadow: 0 0 0 1px var(--hairline); }
+.side .head { padding: 14px 10px 4px; font-size: 11px; color: var(--tertiary); font-weight: 550; }
+.main { display: grid; grid-template-rows: auto 1fr; padding: 8px 8px 8px 0; }
+.topbar { display: flex; gap: 8px; align-items: center; padding: 4px 0 10px; }
+.pill { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--fill); }
+.pill span { padding: 6px 12px; border-radius: 999px; color: var(--secondary); }
+.pill span.on { background: var(--raised); color: var(--label); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.search { margin-left: auto; padding: 6px 14px; border-radius: 999px; background: var(--fill); color: var(--secondary); }
+.stage { background: var(--stage); border-radius: 26px; box-shadow: var(--shadow-stage); padding: 28px 32px; display: grid; gap: 16px; align-content: start; }
+.card { background: var(--surface); border-radius: 26px; box-shadow: var(--shadow-card); padding: 18px 20px; }
+.muted { color: var(--secondary); }
+.small { font-size: 12px; }
+
+/* Composer */
+.composer { position: relative; background: var(--surface); border-radius: 24px; box-shadow: var(--shadow-card); }
+.composer textarea { display: block; width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--label); font: inherit; font-size: 14px; padding: 16px 18px 6px; min-height: 58px; }
+.composer textarea::placeholder { color: var(--tertiary); }
+.bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; color: var(--secondary); white-space: nowrap; }
+.chip:hover, .chip.open { background: var(--fill); color: var(--label); }
+.chip b { font-weight: 550; color: var(--label); }
+.chip svg { width: 15px; height: 15px; flex: none; }
+.icon { width: 30px; padding: 0; justify-content: center; }
+.grow { flex: 1; }
+.send { width: 32px; height: 32px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--fill-strong); color: var(--surface); }
+.send.ready { background: var(--accent); color: #fff; }
+.caret { width: 10px !important; height: 10px !important; opacity: 0.6; }
+
+/* Menus */
+.menu { position: absolute; z-index: 2; background: var(--raised); border-radius: 16px; box-shadow: var(--shadow-pop); padding: 6px; min-width: 260px; }
+.menu .sec { font-size: 11px; font-weight: 550; color: var(--tertiary); padding: 8px 10px 4px; }
+.menu .row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; }
+.menu .row.on { background: var(--fill); }
+.menu .row .right { margin-left: auto; color: var(--secondary); }
+.menu .sep { height: 1px; background: var(--hairline); margin: 6px 4px; }
+.seg { display: flex; gap: 2px; padding: 2px; margin: 4px 6px 6px; border-radius: 10px; background: var(--fill); }
+.seg span { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; color: var(--secondary); font-size: 12px; }
+.seg span.on { background: var(--surface); color: var(--label); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); }
+.check { color: var(--accent); width: 14px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+
+/* Mission conversation */
+.mhead { display: flex; align-items: center; gap: 10px; }
+.mhead .title { font-size: 15px; font-weight: 600; }
+.badge { font-size: 11px; font-weight: 550; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.badge.wait { background: color-mix(in srgb, var(--orange) 18%, transparent); color: color-mix(in srgb, var(--orange) 70%, var(--label)); }
+.ledby { margin-left: auto; color: var(--secondary); font-size: 12px; }
+.track { display: flex; gap: 6px; margin: 12px 0 4px; }
+.track span { flex: 1; height: 4px; border-radius: 2px; background: var(--fill-strong); }
+.track span.done { background: var(--accent); }
+.steps { display: flex; justify-content: space-between; font-size: 11px; color: var(--tertiary); }
+.thread { display: grid; gap: 12px; margin-top: 16px; }
+.msg { max-width: 82%; }
+.msg.user { justify-self: end; background: var(--fill); padding: 9px 14px; border-radius: 18px 18px 6px 18px; }
+.msg.lead { justify-self: start; }
+.msg.lead .who { font-size: 11px; color: var(--tertiary); margin-bottom: 3px; }
+.msg.lead ol { margin: 4px 0 0; padding-left: 18px; }
+.sys { font-size: 12px; color: var(--secondary); display: flex; gap: 8px; align-items: center; }
+.sys::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.ask { border-radius: 16px; background: color-mix(in srgb, var(--orange) 8%, var(--surface)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--orange) 30%, transparent); padding: 12px 14px; display: grid; gap: 8px; }
+.ask code { font-size: 12px; background: var(--row); padding: 2px 6px; border-radius: 6px; }
+.btns { display: flex; gap: 6px; justify-content: flex-end; }
+.btn { padding: 6px 14px; border-radius: 999px; background: var(--fill); font-weight: 550; }
+.btn.pri { background: var(--accent); color: #fff; }
+.reply { margin-top: 14px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ghost { opacity: 0.45; }
+.composer svg { width: 15px; height: 15px; }
+.ledby .dot, .dhead .dot { display: inline-block; margin-right: 6px; }
+.latest { margin-top: 12px; font-size: 12.5px; }
+.floor { position: relative; padding-bottom: 150px; }
+.float { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(640px, calc(100% - 48px)); }
+.float .composer { box-shadow: var(--shadow-pop), var(--shadow-card); }
+.float.narrow { width: min(520px, calc(100% - 40px)); }
+.menu.up { bottom: calc(100% + 8px); }
+.split { display: grid; grid-template-columns: 1fr 380px; gap: 8px; min-height: 620px; }
+.drawer { background: var(--surface); border-radius: 26px; box-shadow: var(--shadow-card); padding: 18px; display: grid; grid-template-rows: auto auto 1fr auto; gap: 12px; }
+.dhead { display: flex; align-items: flex-start; justify-content: space-between; }
+.dhead .title { font-size: 15px; font-weight: 600; }
+.x { color: var(--tertiary); }
+.tabs { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill); }
+.tabs span { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; color: var(--secondary); font-size: 12px; }
+.tabs span.on { background: var(--raised); color: var(--label); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); }
+.drawer .thread { margin-top: 4px; align-content: start; }
+.drawer .msg { max-width: 92%; }
+.dreply { box-shadow: 0 0 0 1px var(--hairline); }
+.card.selected { box-shadow: 0 0 0 2px var(--accent), var(--shadow-card); }
+.window { margin-bottom: 40px; }
+
+/* Idle: one-line pill. Focus (or a draft, or an open menu) expands it. */
+.float { transition: width 220ms cubic-bezier(.2,.8,.2,1); }
+.float:has(.composer.collapsed) { width: min(440px, calc(100% - 48px)); }
+.float.narrow:has(.composer.collapsed) { width: min(380px, calc(100% - 40px)); }
+.composer { transition: border-radius 220ms; }
+.composer.collapsed { display: flex; align-items: center; border-radius: 999px; padding: 0 6px; cursor: text; }
+.composer.collapsed .bar { display: contents; }
+.composer.collapsed .chip:not(.icon), .composer.collapsed .grow, .composer.collapsed .menu { display: none; }
+.composer.collapsed .chip.icon { order: -1; }
+.composer.collapsed textarea { flex: 1; min-height: 44px !important; height: 44px; padding: 12px 6px; overflow: hidden; white-space: nowrap; }
+.composer.collapsed .send { order: 2; width: 30px; height: 30px; }
+.menu[hidden] { display: none; }
+.demo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0 16px 40px; }
+.demo .stage { position: relative; min-height: 190px; }
+.demo .cap { font-size: 12px; color: var(--secondary); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.7-1.5 1.5-1.5H6l1.5 1.5h5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.7 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+  <symbol id="caret" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="up" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+</svg>
+
+<h1>A · Project page: a floating composer at the bottom center</h1>
+<p class="note">Live: click the composer to expand it; it shrinks back to one line when it is empty and loses focus. The page scrolls under it. The folder chip is the project (in All projects it picks one, with Open Folder…). The lead chip picks host and model, opened by clicking it; the last choice is kept as the default. Mission panels stay compact: no thread or reply field in them.</p>
+<div class="window">
+  <nav class="side">
+    <div class="brand">Crew</div>
+    <div class="item">All projects</div>
+    <div class="head">Projects</div>
+    <div class="item on">Crew</div>
+    <div class="item">backlog</div>
+    <div class="item">christmas</div>
+  </nav>
+  <div class="main">
+    <div class="topbar">
+      <div class="pill"><span class="on">Overview</span><span>Needs You</span><span>Activity</span><span>History</span></div>
+      <span class="search">Search ⌘K</span>
+    </div>
+    <div class="stage floor">
+      <div class="card">
+        <div class="mhead">
+          <span class="title">Split the release checklist</span>
+          <span class="badge wait">Needs you</span>
+          <span class="ledby"><span class="dot"></span>Led by Claude · Opus 5.5</span>
+        </div>
+        <div class="track"><span class="done"></span><span class="done"></span><span></span><span></span></div>
+        <div class="steps"><span>Plan</span><span>Build</span><span>Review</span><span>Merge</span></div>
+        <div class="latest"><span class="muted">Lead:</span> Waiting for your approval to merge crew-cx-41a2.</div>
+      </div>
+      <div class="card ghost"><b>Suggested issues</b> <span class="muted">· cards as today; Start Work fills the composer</span></div>
+      <div class="card ghost"><b>Other jobs · Recently finished</b></div>
+      <div class="card ghost" style="height: 120px"></div>
+
+      <div class="float">
+        <div class="composer collapsed live">
+          <textarea placeholder="Give the crew a task, or ask a question" rows="2"></textarea>
+          <div class="bar">
+            <span class="chip icon"><svg><use href="#plus"/></svg></span>
+            <span class="chip"><svg><use href="#folder"/></svg><b>Crew</b></span>
+            <span class="grow"></span>
+            <span class="chip" data-menu><b>Codex</b> GPT-6.2 Sol · Medium <svg class="caret"><use href="#caret"/></svg></span>
+            <button class="send"><svg width="14" height="14"><use href="#up"/></svg></button>
+          </div>
+          <div class="menu up" style="right: 40px;" hidden>
+            <div class="sec">Lead</div>
+            <div class="seg"><span class="on">Codex</span><span>Claude</span></div>
+            <div class="sec">Model</div>
+            <div class="row"><span class="check">✓</span>GPT-6.2 Sol<span class="right">Default</span></div>
+            <div class="row"><span class="check"></span>GPT-6.2 Astra</div>
+            <div class="row"><span class="check"></span>GPT-6.2 Terra</div>
+            <div class="sec">Effort</div>
+            <div class="seg"><span>Low</span><span class="on">Medium</span><span>High</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h1>A′ · Idle and focused, side by side</h1>
+<p class="note">Idle it is a single pill with + and send. Focused it widens and shows the project and lead chips.</p>
+<div class="demo">
+  <div><div class="cap">Idle</div>
+  <div class="stage"><div class="float"><div class="composer collapsed">
+    <textarea placeholder="Give the crew a task, or ask a question" rows="1"></textarea>
+    <div class="bar"><span class="chip icon"><svg><use href="#plus"/></svg></span><span class="chip"><svg><use href="#folder"/></svg><b>Crew</b></span><span class="grow"></span><span class="chip"><b>Codex</b> GPT-6.2 Sol · Medium</span><button class="send"><svg width="14" height="14"><use href="#up"/></svg></button></div>
+  </div></div></div></div>
+  <div><div class="cap">Focused</div>
+  <div class="stage"><div class="float"><div class="composer">
+    <textarea placeholder="Give the crew a task, or ask a question" rows="2"></textarea>
+    <div class="bar"><span class="chip icon"><svg><use href="#plus"/></svg></span><span class="chip"><svg><use href="#folder"/></svg><b>Crew</b></span><span class="grow"></span><span class="chip"><b>Codex</b> GPT-6.2 Sol · Medium</span><button class="send"><svg width="14" height="14"><use href="#up"/></svg></button></div>
+  </div></div></div></div>
+</div>
+
+<h1>B · The + menu</h1>
+<p class="note">Secondary entries: images, a read-only question that skips the lead, and a note for the shared instructions (saved, starts nothing).</p>
+<div class="stage" style="margin: 0 16px 40px; min-height: 300px; position: relative;">
+  <div class="float">
+    <div class="composer">
+      <textarea placeholder="Give the crew a task, or ask a question" rows="2"></textarea>
+      <div class="bar">
+        <span class="chip icon open"><svg><use href="#plus"/></svg></span>
+        <span class="chip"><svg><use href="#folder"/></svg><b>Crew</b></span>
+        <span class="grow"></span>
+        <span class="chip"><b>Claude</b> Opus 5.5 · High</span>
+        <button class="send"><svg width="14" height="14"><use href="#up"/></svg></button>
+      </div>
+      <div class="menu up" style="left: 8px;">
+        <div class="row">Add Images…</div>
+        <div class="sep"></div>
+        <div class="row">Quick Question<span class="right small">read-only, no lead</span></div>
+        <div class="row">Add to Instructions</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h1>C · Clicking the mission opens the lead's detail panel</h1>
+<p class="note">The conversation and its reply field live in the detail panel, as a job's details do today. While the panel is open the page's composer centers in the space left beside it.</p>
+<div class="window">
+  <nav class="side">
+    <div class="brand">Crew</div>
+    <div class="item">All projects</div>
+    <div class="head">Projects</div>
+    <div class="item on">Crew</div>
+    <div class="item">backlog</div>
+  </nav>
+  <div class="main">
+    <div class="topbar">
+      <div class="pill"><span class="on">Overview</span><span>Needs You</span><span>Activity</span><span>History</span></div>
+      <span class="search">Search ⌘K</span>
+    </div>
+    <div class="split">
+      <div class="stage floor">
+        <div class="card selected">
+          <div class="mhead">
+            <span class="title">Split the release checklist</span>
+            <span class="badge wait">Needs you</span>
+          </div>
+          <div class="track"><span class="done"></span><span class="done"></span><span></span><span></span></div>
+          <div class="latest"><span class="muted">Lead:</span> Waiting for your approval to merge crew-cx-41a2.</div>
+        </div>
+        <div class="card ghost" style="height: 90px"></div>
+        <div class="card ghost" style="height: 140px"></div>
+        <div class="float narrow">
+          <div class="composer collapsed live">
+            <textarea placeholder="Give the crew a task, or ask a question" rows="1" style="min-height: 46px"></textarea>
+            <div class="bar">
+              <span class="chip icon"><svg><use href="#plus"/></svg></span>
+              <span class="chip"><svg><use href="#folder"/></svg><b>Crew</b></span>
+              <span class="grow"></span>
+              <span class="chip"><b>Codex</b> Sol · Medium</span>
+              <button class="send"><svg width="14" height="14"><use href="#up"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="drawer">
+        <div class="dhead">
+          <div>
+            <div class="title">Split the release checklist</div>
+            <div class="muted small"><span class="dot"></span>Led by Claude · Opus 5.5 · 12m</div>
+          </div>
+          <span class="x">✕</span>
+        </div>
+        <div class="tabs"><span class="on">Conversation</span><span>Plan</span><span>Jobs 2</span></div>
+        <div class="thread">
+          <div class="msg user">Split the release checklist into its own doc and link it from distribution.md</div>
+          <div class="msg lead"><div class="who">Lead</div>Plan:
+            <ol><li>Move the checklist into docs/release-checklist.md (Codex)</li><li>Link it from distribution.md and AGENTS.md</li><li>Polish the new page's wording (Antigravity)</li></ol>
+          </div>
+          <div class="sys">cx-41a2 finished · Codex · checklist moved</div>
+          <div class="msg lead"><div class="who">Lead</div>Reviewed cx-41a2: the move is clean and nothing was lost. Merging it now.</div>
+          <div class="ask">
+            <div><b>The lead wants to run</b> <code>git merge crew-cx-41a2</code></div>
+            <div class="btns"><span class="btn">Deny</span><span class="btn pri">Allow</span></div>
+          </div>
+        </div>
+        <div class="composer dreply">
+          <textarea placeholder="Reply to the lead" rows="1" style="min-height: 44px; padding-top: 12px;"></textarea>
+          <div class="bar" style="padding-top: 0;"><span class="grow"></span><button class="send"><svg width="14" height="14"><use href="#up"/></svg></button></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script>
+document.querySelectorAll('.composer.live').forEach(c => {
+  const ta = c.querySelector('textarea');
+  const menus = c.querySelectorAll('.menu');
+  const idle = () => !ta.value.trim() && [...menus].every(m => m.hidden);
+  c.addEventListener('mousedown', () => { if (c.classList.contains('collapsed')) { c.classList.remove('collapsed'); setTimeout(() => ta.focus()); } });
+  c.addEventListener('focusin', () => c.classList.remove('collapsed'));
+  c.addEventListener('focusout', () => setTimeout(() => { if (!c.contains(document.activeElement) && idle()) c.classList.add('collapsed'); }));
+  ta.addEventListener('input', () => c.querySelector('.send').classList.toggle('ready', !!ta.value.trim()));
+  c.querySelectorAll('[data-menu]').forEach(chip => chip.addEventListener('mousedown', e => {
+    e.preventDefault(); const m = c.querySelector('.menu'); m.hidden = !m.hidden; chip.classList.toggle('open', !m.hidden);
+  }));
+});
+document.addEventListener('mousedown', e => document.querySelectorAll('.composer.live').forEach(c => {
+  if (!c.contains(e.target)) { c.querySelectorAll('.menu').forEach(m => m.hidden = true); c.querySelectorAll('.chip.open').forEach(x => x.classList.remove('open'));
+    if (!c.querySelector('textarea').value.trim()) c.classList.add('collapsed'); }
+}));
+</script>
+</body>
+</html>

@@ -16,7 +16,7 @@ The requirements are in [requirements.md](requirements.md). Current status again
 | R12 (Cursor) | C2 | Open |
 | R14 (no collisions between agents) | — | Done (`prompts.ts`, `jobs.ts`, [sandbox.md](sandbox.md)) |
 | R15 (approvals with little user involvement) | — | Done for Codex workers (`config.ts` `auto_review`, `jobs.ts` `retryRefused`) and writable Claude workers (`adapters/claude.ts`, automatic mode) |
-| R13 (other leads, own main screen, direct dispatch) | L1, L2 | Partial — board, desktop apps, direct jobs (`Dispatch.tsx`, `DispatchView.swift`), and Codex as a lead done; starting a lead from the app in progress ([app-leads.md](app-leads.md)) |
+| R13 (other leads, own main screen, direct dispatch) | L1, L2 | Partial — board, desktop apps, Codex as a lead, and starting a lead from the app done ([app-leads.md](app-leads.md)) |
 
 Near-term work targets Claude Desktop lead mode, as [requirements.md](requirements.md#3-defaults-and-priorities) sets out.
 
@@ -33,10 +33,10 @@ The board is organized around missions, needs-you requests, activity, and histor
 | Mission | One user command is one card (`MissionPanel`) showing assigned jobs under stages, progress, and outcome (`Job.mission`, `Job.missionStep`). | Done |
 | Needs you | Dedicated `Needs You` view and attention banner (`NeedsYou.tsx`, `BoardView.swift`) answering approvals and questions in place; merge execution stays with the lead. | Done (merge execution open) |
 | Strand drawer | Clicking a job opens `JobDrawer.tsx` / `JobDetailView.swift` with report, changed/out-of-scope files, check receipts, events, and follow-up input. | Done |
-| Command bar | `Dispatch.tsx` / `DispatchView.swift` (`New Job`) sends a command, question, or information note without a lead (`POST /api/jobs`); inline `@codex` syntax and lead mission start remain open. | Partial |
-| Usage gauges | Per-agent usage windows and status in `Overview.tsx` and `BoardView.swift`; New Job disables only agents whose configuration has `enabled: false`. The command bar does not suggest an alternative when an agent is tight. | Partial |
+| Command bar | The composer (`Composer.tsx` / `ComposerView.swift`) starts a lead on a command ([app-leads.md](app-leads.md)), asks a read-only question, or adds to the instructions; inline `@codex` syntax remains open. | Partial |
+| Usage gauges | Per-agent usage windows and status in `Overview.tsx` and `BoardView.swift`; The composer does not suggest an alternative when an agent is tight. | Partial |
 | Progress roll-up | A mission's stage track shows how far it has come (`Missions.tsx`, `BoardView.swift`); the separate progress ring was removed on 2026-11-22 ([missions.md](missions.md#history)). | Done |
-| Intent | `New Job` distinguishes information (global/project instructions or mission note), read-only question (`ask: true`), and command. | Done |
+| Intent | The composer distinguishes a command, a read-only question (`ask: true`), and information (global or project instructions). | Done |
 | Scoped follow-up | `JobDrawer` / `JobDetailView` send follow-ups via `POST /api/jobs/:id/reply`, joining a Codex or Antigravity running turn ([jobs.md](jobs.md#follow-ups-and-sync)); Antigravity refuses one while a request waits. | Done |
 | Rounds | Per-turn commits on job branches (`jobs.ts` `rounds` / `round()`), Keep/Undo buttons, and `roundsNotice` on the worker's next turn. | Done |
 
@@ -121,7 +121,7 @@ Decided 2026-11-25 from independent proposals by Claude, Codex (Astra), and Anti
 - **F1. Wrap-up and autonomy.** Finished missions keep the lead's `summary`, shown on the card. A per-project switch lets the lead push and open a pull request without asking once every outgoing commit has been reviewed and final checks pass; it never merges ([missions.md](missions.md#stages)).
 - **F2. Pull requests watched while away.** Polls per project while the lead session is closed ([missions.md](missions.md#pull-requests)), settling the open item in section 6.
 - **F3. Resume.** Adds a Resume action on stopped jobs, plus a per-project switch that resumes a mission's job after a usage-limit stop once usage resets—never for a finished or dismissed mission ([jobs.md](jobs.md#follow-ups-and-sync)).
-- **F4. Start from an issue.** Shows up to three open project issues assigned to the user or unassigned, each as a card that opens the issue or starts work on it in New Job; dismissed issues are not suggested again ([board.md](board.md#navigation-and-workspace)).
+- **F4. Start from an issue.** Shows up to three open project issues assigned to the user or unassigned, each as a card that opens the issue or puts it in the composer to start work on; dismissed issues are not suggested again ([board.md](board.md#navigation-and-workspace)).
 - **F5. Guards for unattended work.** Enforces per-turn token and wall-time budgets, runs failing checks against the base commit, and sends one automatic fix turn when only the job's change broke the check ([jobs.md](jobs.md#token-use)).
 - **F6. Decisions kept in a mission.** Removed on 2026-11-29: the lead writes the user's choices into job briefs, and lasting decisions go into the project's docs ([missions.md](missions.md#decisions)).
 - **F7. Worktree preflight.** Shows one hint per project when ignored dependency paths exist without a `.worktreeinclude` file ([jobs.md](jobs.md#worktree-includes-and-shared-links)).
@@ -150,7 +150,7 @@ Read 2026-11-25 from `openai/codex`, `anthropics/claude-code`, and `anthropics/c
 
 Done for Codex leads (`mcp.ts`, `codex-lead.ts`, `delivery.ts`, `usage.ts`, `adapters/claude.ts`, `plugin/.codex-plugin/`, `plugin/hooks/codex.json`): one plugin serves Claude Code and Codex, and whichever host starts a conversation leads it, with per-session lead identity, waking, board reporting, and prompt recording ([delivery.md](delivery.md#codex-leads), [architecture.md](architecture.md#bridge-and-state)), elicitation forwarding ([mcp-compatibility.md](mcp-compatibility.md#5-codex-as-a-lead-host)), and Claude Code workers for roles Claude holds under a Codex lead ([sandbox.md](sandbox.md), [approvals.md](approvals.md#claude-worker-approvals)). Claude worker usage-limit handling (`api_error_status` 429 and rejected `rate_limit_event`, read from Claude Code 2.1.328) has not been seen at a real limit; a Claude worker under a Claude lead stays out of scope.
 
-**L2. Own main screen. *(Partial)*** React board (`plugin/board/src/`), role-based direct dispatch (`Dispatch.tsx`, `DispatchView.swift`), native macOS SwiftUI/AppKit app (`native/`), and Windows Electron shell (`desktop/`) are done ([board.md](board.md), [macos-app.md](macos-app.md)). Closing the UI leaves the daemon and jobs running, and the web board stays available. Mission start with a lead, lead selection, and merge execution remain open.
+**L2. Own main screen. *(Partial)*** React board (`plugin/board/src/`), starting a lead with a chosen host and model ([app-leads.md](app-leads.md)), native macOS SwiftUI/AppKit app (`native/`), and Windows Electron shell (`desktop/`) are done ([board.md](board.md), [macos-app.md](macos-app.md)). Closing the UI leaves the daemon and jobs running, and the web board stays available. Merge execution remains open.
 
 **L2a. Distribution. *(Done)*** Implemented via `.github/workflows/release.yml`, `native/Sources/Crew/Updater.swift`, `desktop/updater.ts`, `plugin/bridge/setup.ts`, `Overview.tsx` (`Setup`), and `BoardView.swift` (`SetupCard`): builds and publishes the macOS `.dmg`/`.zip` and Windows installer, self-updates from GitHub Releases, installs/updates the Claude Code and Codex plugins on the bundled Node runtime, and shows a setup checklist ([distribution.md](distribution.md)).
 
@@ -173,7 +173,7 @@ Requirements R4 and R6 (computer use, side chat, visibility in the desktop app) 
 - Midmap was read from its Microsoft Store listing only (released 2026-11-04, Windows x64); its layout and site were not seen.
 - Conductor's status *(settled)*: it joined Meta and announced a cloud shutdown on 2026-11-04, withdrew the shutdown on 2026-11-12–13 (0.94.2 changelog), and continues development, cloud included. [related-work.md](../research/related-work.md) is corrected to match.
 - Antigravity's native `AGENTS.md` support is unverified; A2 does not depend on it.
-- Direct dispatch shape *(settled in `Dispatch.tsx` / `DispatchView.swift`)*: the board’s New Job creates a job without a mission or lead. The lead’s tools use the same `POST /api/jobs` endpoint and pass lead and mission information.
+- Direct dispatch shape *(settled 2026-12-12)*: a command from the app goes to a lead, which the daemon starts ([app-leads.md](app-leads.md)), rather than to a worker with no lead as New Job did.
 - Arrival motion and History paging on the web board: the macOS app drives arrival motion from one place and shows History 24 missions at a time (2026-11-27, [design-tokens.md](design-tokens.md#motion--motion)). The web board, and with it the Windows app, still animates only a card's first appearance and lists every finished mission.
 - PR watches while the owning session is closed *(settled 2026-11-25)*: polled every 10 minutes when turned on for the project, and not otherwise (F2).
 

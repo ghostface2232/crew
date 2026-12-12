@@ -787,7 +787,7 @@
 "Added to the instructions" = "지침에 추가했어요";
 "Allow" = "허용";
 "Allow for This Conversation" = "이 대화에서 허용";
-"Allow this exact command for the rest of this conversation" = "이 대화에서 같은 명령을 계속 허용해요";
+"Allow this exact command for the rest of this conversation" = "이 대화에서 똑같은 명령을 계속 허용해요.";
 "Allowed" = "허용함";
 "Answered" = "응답함";
 "Choose Lead" = "리드 선택";

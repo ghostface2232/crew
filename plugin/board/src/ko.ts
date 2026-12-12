@@ -821,7 +821,7 @@ export const ko: Record<string, string> = {
   'The lead wants to use {tool}': '리드가 {tool} 사용을 요청했어요',
   'Allow': '허용',
   'Allow for This Conversation': '이 대화에서 허용',
-  'Allow this exact command for the rest of this conversation': '이 대화에서 같은 명령을 계속 허용해요',
+  'Allow this exact command for the rest of this conversation': '이 대화에서 똑같은 명령을 계속 허용해요.',
   'Allowed': '허용함',
   'Denied': '거절함',
   'No longer needed': '더 이상 필요 없음',

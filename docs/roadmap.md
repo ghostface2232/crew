@@ -34,7 +34,7 @@ The board is organized around missions, needs-you requests, activity, and histor
 | Needs you | Dedicated `Needs You` view and attention banner (`NeedsYou.tsx`, `BoardView.swift`) answering approvals and questions in place; merge execution stays with the lead. | Done (merge execution open) |
 | Strand drawer | Clicking a job opens `JobDrawer.tsx` / `JobDetailView.swift` with report, changed/out-of-scope files, check receipts, events, and follow-up input. | Done |
 | Command bar | The composer (`Composer.tsx` / `ComposerView.swift`) starts a lead on a command ([app-leads.md](app-leads.md)), asks a read-only question, or adds to the instructions; inline `@codex` syntax remains open. | Partial |
-| Usage gauges | Per-agent usage windows and status in `Overview.tsx` and `BoardView.swift`; The composer does not suggest an alternative when an agent is tight. | Partial |
+| Usage gauges | Per-agent usage windows and status in `Overview.tsx` and `BoardView.swift`; the composer does not suggest an alternative when an agent is tight. | Partial |
 | Progress roll-up | A mission's stage track shows how far it has come (`Missions.tsx`, `BoardView.swift`); the separate progress ring was removed on 2026-11-22 ([missions.md](missions.md#history)). | Done |
 | Intent | The composer distinguishes a command, a read-only question (`ask: true`), and information (global or project instructions). | Done |
 | Scoped follow-up | `JobDrawer` / `JobDetailView` send follow-ups via `POST /api/jobs/:id/reply`, joining a Codex or Antigravity running turn ([jobs.md](jobs.md#follow-ups-and-sync)); Antigravity refuses one while a request waits. | Done |

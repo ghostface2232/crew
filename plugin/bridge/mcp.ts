@@ -1093,6 +1093,7 @@ function render(job: JobView, room?: number): string {
   let hint: string | undefined;
   if (error !== undefined) hint = `The app could not show the prompt to the user (${error}). Ask them in the conversation, then pass their decision on with reply.`;
   else if (dismissed.has(key)) hint = 'The user dismissed the prompt in the app. Ask what they want, then pass it on with reply.';
+  else if (process.env.CREW_APP_LEAD) hint = 'The user can answer this request in Needs You on the Crew board.';
   else if (!canElicit) hint = 'This client cannot show the prompt itself. Ask the user in the conversation, then pass their decision on with reply.';
   return describePaged(job, hint, room);
 }
@@ -1361,7 +1362,7 @@ async function handle(msg: any): Promise<void> {
 
   switch (method) {
     case 'initialize':
-      canElicit = Boolean(params?.capabilities?.elicitation);
+      canElicit = !process.env.CREW_APP_LEAD && Boolean(params?.capabilities?.elicitation);
       showsCards = Boolean(params?.capabilities?.extensions?.[UI_EXTENSION]);
       // Claude Code's session variable wins: a Claude session is never taken for a Codex one.
       host = !process.env.CLAUDE_CODE_SESSION_ID && /^codex/i.test(String(params?.clientInfo?.name ?? '')) ? 'codex' : 'claude';

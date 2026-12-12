@@ -1,0 +1,551 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import fs from 'node:fs';
+import net from 'node:net';
+import { stripTypeScriptTypes } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import vm from 'node:vm';
+import { ClaudeAppLead } from '../plugin/bridge/adapters/claude-lead.ts';
+import { CodexAppLead } from '../plugin/bridge/adapters/codex-lead.ts';
+import { ClaudeSessions } from '../plugin/bridge/claude.ts';
+import { CodexLeads } from '../plugin/bridge/codex-lead.ts';
+import { canonicalPath, leadChoice } from '../plugin/bridge/config.ts';
+import { addNews, Delivery, OFFER_MS } from '../plugin/bridge/delivery.ts';
+import type { DeliveryState } from '../plugin/bridge/delivery.ts';
+import { projectRoot } from '../plugin/bridge/git.ts';
+import type { Job } from '../plugin/bridge/jobs.ts';
+import { LeadConflict, Leads, leadInput, requestId } from '../plugin/bridge/leads.ts';
+import { Missions } from '../plugin/bridge/missions.ts';
+import { saveLeadDefault } from '../plugin/bridge/settings.ts';
+import { writeFakeBin } from './fake-bin.ts';
+
+const source = fs.readFileSync(new URL('../plugin/bridge/daemon.ts', import.meta.url), 'utf8');
+const routeCode = stripTypeScriptTypes(source.slice(source.indexOf('function isOpen('), source.indexOf('\nlet stopping = false;')));
+const knownCode = stripTypeScriptTypes(source.slice(source.indexOf('function knownProject('), source.indexOf('\n/**', source.indexOf('function knownProject('))));
+const readerCode = stripTypeScriptTypes(source.slice(source.indexOf('function readJson('), source.indexOf('\n/**', source.indexOf('function readJson('))));
+
+const common = (file: string) => `const fs = require('node:fs');
+const log = (event) => fs.appendFileSync(${JSON.stringify(file)}, JSON.stringify(event) + '\\n');
+const send = (value) => console.log(JSON.stringify(value));
+const read = require('node:readline').createInterface({ input: process.stdin });
+`;
+
+function fakeCodex(file: string): string {
+  return common(file) + `
+let turn = 0;
+let session;
+let request;
+const finish = () => send({ method: 'turn/completed', params: { threadId: session, turn: { id: String(turn), status: 'completed' } } });
+read.on('line', line => {
+  const msg = JSON.parse(line);
+  const p = msg.params;
+  const reply = result => send({ id: msg.id, result });
+  switch (msg.method) {
+    case 'initialize': return reply({});
+    case 'thread/start':
+    case 'thread/resume':
+      log({ method: msg.method, params: p });
+      session = p.threadId || require('node:crypto').randomUUID();
+      return reply({ thread: { id: session }, model: 'fake-codex', reasoningEffort: 'medium' });
+    case 'turn/start': {
+      const text = p.input.find(input => input.type === 'text')?.text || '';
+      log({ method: msg.method, text });
+      turn++;
+      reply({ turn: { id: String(turn), status: 'inProgress' } });
+      if (text.includes('Hold this turn')) return;
+      const requests = {
+        File: ['item/fileChange/requestApproval', { files: ['/outside/project/file'] }],
+        Permission: ['item/permissions/requestApproval', { permissions: { network: { enabled: true } } }],
+        MCP: ['mcpServer/elicitation/request', { serverName: 'sample', mode: 'form', arguments: { item: 'value' },
+          _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'sample_tool' } }],
+        Unknown: ['item/newProtocol/requestApproval', {}],
+      };
+      if (requests[text]) {
+        request = 'decision-' + turn;
+        const [method, action] = requests[text];
+        return send({ id: request, method, params: { ...action, threadId: session, turnId: String(turn) } });
+      }
+      if (text.startsWith('Approval')) {
+        request = 'decision-' + turn;
+        return send({ id: request, method: 'item/commandExecution/requestApproval',
+          params: { threadId: session, turnId: String(turn), command: text.includes('other') ? 'echo other' : 'echo repeat', cwd: process.cwd() } });
+      }
+      send({ method: 'item/completed', params: { threadId: session, item: { type: 'agentMessage', id: 'text', text: 'Codex response' } } });
+      return finish();
+    }
+    case 'turn/steer':
+      log({ method: msg.method, input: p.input });
+      reply({ turnId: String(turn) });
+      return finish();
+    case 'turn/interrupt':
+      log({ method: msg.method });
+      reply({});
+      return finish();
+    default:
+      if (msg.id === request && request) {
+        log({ method: 'decided', response: msg.result, error: msg.error });
+        finish();
+      }
+  }
+});
+`;
+}
+
+function fakeClaude(file: string, mode: 'default' | 'bypassPermissions'): string {
+  return common(file) + `
+const args = process.argv.slice(2);
+const resume = args.includes('--resume');
+const session = args[args.indexOf(resume ? '--resume' : '--session-id') + 1];
+const mode = ${JSON.stringify(mode)};
+log({ method: resume ? 'resume' : 'start', session });
+let turn = 0;
+const result = (text) => send({ type: 'result', subtype: 'success', result: text });
+read.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.type === 'control_request') {
+    send({ type: 'control_response', response: { request_id: msg.request_id, subtype: 'success', response: { mode: 'default' } } });
+    return;
+  }
+  if (msg.type === 'control_response') {
+    log({ method: 'decided', response: msg.response.response });
+    if (msg.response.response.behavior === 'allow') log({ method: 'tool-ran' });
+    result('Claude approval settled');
+    return;
+  }
+  const text = msg.message.content.find(input => input.type === 'text')?.text || '';
+  log({ method: 'turn', text });
+  if (!turn++) send({ type: 'system', subtype: 'init', session_id: session, permissionMode: mode, model: 'fake-claude' });
+  if (text.startsWith('Approval') || mode !== 'default') {
+    send({ type: 'control_request', request_id: 'permission-' + turn, request: { subtype: 'can_use_tool', tool_name: 'Bash',
+      input: { command: text.includes('other') ? 'echo other' : 'echo repeat' } } });
+    return;
+  }
+  if (text.includes('Hold this turn')) return;
+  result('Claude response');
+  if (text === 'Exit after result') setImmediate(() => process.exit(0));
+});
+`;
+}
+
+async function until<T>(get: () => T | Promise<T>, check: (value: T) => boolean): Promise<T> {
+  let value: T;
+  const expires = performance.now() + 6000;
+  do {
+    value = await get();
+    if (check(value)) return value;
+    await delay(25);
+  } while (performance.now() < expires);
+  assert.fail(`Condition did not arrive: ${JSON.stringify(value)}`);
+}
+
+function harness(t: TestContext, mode: 'default' | 'bypassPermissions' = 'default') {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-app-leads-'));
+  const project = canonicalPath(fs.realpathSync(fs.mkdtempSync(path.join(home, 'project-'))));
+  const file = path.join(home, 'protocol.jsonl');
+  const codexBin = path.join(home, 'codex');
+  const claudeBin = path.join(home, 'claude');
+  writeFakeBin(codexBin, fakeCodex(file));
+  writeFakeBin(claudeBin, fakeClaude(file, mode));
+  const jobs: Job[] = [];
+  const events: [string, unknown][] = [];
+  const log = () => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const save = () => fs.writeFileSync(path.join(home, 'receipts.json'), JSON.stringify(delivery.state));
+  let delivery: Delivery;
+  let leads: Leads;
+  let claude: ClaudeSessions;
+  let missions: Missions;
+  let route: (req: EventEmitter, res: object) => Promise<any>;
+  const broadcast = (type: string, data: unknown) => events.push([type, structuredClone(data)]);
+  const restart = () => {
+    leads?.shutdown();
+    delivery = new Delivery(() => jobs, save);
+    try { delivery.restore(JSON.parse(fs.readFileSync(path.join(home, 'receipts.json'), 'utf8')) as DeliveryState); }
+    catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
+    claude = new ClaudeSessions(120, { onSession: () => {}, onEvent: () => {}, onAttention: () => {} });
+    missions = new Missions(home, () => {});
+    leads = new Leads(home, delivery, (lead) => lead.host === 'codex'
+      ? new CodexAppLead(lead, codexBin, home, 0) : new ClaudeAppLead(lead, claudeBin, home, 0), {
+      lead: (lead) => broadcast('lead', lead),
+      entry: (id, entry) => broadcast('leadEntry', { id, entry }),
+      prompt: (id, text, at) => claude.recordPrompt(id, text, at),
+      release: (lead) => { if (lead.host === 'codex') delivery.host(lead.session!, 'codex'); },
+      log: (message) => t.diagnostic(message),
+    });
+    const context = vm.createContext({
+      Buffer, StringDecoder, URL, HOME: home, path, fs, process, stopping: false, guard: () => {},
+      signedIn: (req: any) => ({ board: req.board }), WORKER_ROUTE: /never-match/,
+      leads, claude, missions, locate: () => {}, jobs: { delivery, list: () => jobs, activeCount: 0 },
+      pulls: { tick: async () => {} }, codex: { threadCwd: async () => project },
+      boardAsset: () => undefined, sealedEvidence: () => false, broadcast, broadcastJob: () => {},
+      state: () => ({ openedProjects: leads.openedProjects, leads: leads.list() }),
+      PORT: 0, TOKEN: 'fake', VERSION: '', BUILD: '', PLUGIN_ROOT: '', mutatingPosts: 0, PARTIAL_ENV: false, healthProof: () => undefined,
+      leadChoice, leadInput, requestId, projectRoot, canonicalPath, saveLeadDefault,
+      HttpError: class extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } },
+    });
+    route = vm.runInContext(knownCode + readerCode + routeCode + '\nroute', context);
+    leads.startScheduling();
+  };
+  restart();
+  t.after(async () => {
+    leads.shutdown();
+    await delay(50);
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const call = (method: string, url: string, body?: object, board = false) => {
+    const req = Object.assign(new EventEmitter(), { method, url, board });
+    const result = route(req, {});
+    if (body) req.emit('data', Buffer.from(JSON.stringify(body)));
+    req.emit('end');
+    return result;
+  };
+  const post = (url: string, body: object = {}, board = false) => call('POST', url, body, board);
+  const open = () => post('/api/projects/open', { path: project });
+  const start = (host: string, text = 'Hello', requestId = 'start') => post('/api/leads', { host, text, project, requestId });
+  const get = (id: string) => call('GET', `/api/leads/${id}`);
+  const send = (id: string, text: string, requestId = text) => post(`/api/leads/${id}/messages`, { requestId, text });
+  const idle = (id: string, turns: number) => until(() => get(id), (lead) => lead.state === 'idle' && lead.turns === turns);
+  const news = (session: string, id: string) => {
+    const job = { id, lead: session, state: 'done', turns: 1, seq: 1 } as Job;
+    addNews(job, 'done', 'Finished job');
+    jobs.push(job);
+    delivery.changed();
+    return job;
+  };
+  return { project, events, log, open, post, call, start, send, get, idle, news, restart,
+    get delivery() { return delivery; }, get claude() { return claude; }, get leads() { return leads; }, get missions() { return missions; } };
+}
+
+test('a retried start and message stay idempotent across concurrent requests and restart', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const [first, second] = await Promise.all([h.start('codex'), h.start('codex')]);
+  assert.equal(first.id, second.id);
+  const lead = await h.idle(first.id, 1);
+  assert.equal(lead.resolvedModel, 'fake-codex');
+  await Promise.all([h.send(lead.id, 'Second message'), h.send(lead.id, 'Second message')]);
+  await h.idle(lead.id, 2);
+  h.restart();
+  assert.equal((await h.start('codex')).id, lead.id);
+  await h.send(lead.id, 'Second message');
+  assert.equal((await h.get(lead.id)).turns, 2);
+  assert.equal(h.log().filter((e) => e.method === 'thread/start').length, 1);
+  assert.equal(h.log().filter((e) => e.method === 'turn/start').length, 2);
+  assert.equal(h.leads.list().length, 1);
+});
+
+test('news batches two jobs, never records a user prompt, and stops after two unacknowledged offers', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const start = await h.start('codex');
+  const lead = await h.idle(start.id, 1);
+  const first = h.news(lead.session, 'cx-000001');
+  await delay(400);
+  const second = h.news(lead.session, 'cx-000002');
+  const greeted = await h.idle(lead.id, 2);
+  const crew = greeted.entries.filter((entry: any) => entry.kind === 'crew');
+  assert.equal(crew.length, 1);
+  assert.deepEqual(crew[0].jobs, [first.id, second.id]);
+  assert.deepEqual(h.claude.recentPrompts(lead.session).map((p) => p.text), ['Hello']);
+  h.delivery.state.offering[lead.session].expiresAt -= OFFER_MS;
+  await h.idle(lead.id, 3);
+  h.delivery.state.offering[lead.session].expiresAt -= OFFER_MS;
+  await delay(2500);
+  assert.equal((await h.get(lead.id)).turns, 3);
+  assert.equal(first.news![0].offers, 2);
+  assert.equal(second.news![0].offers, 2);
+});
+
+test('news acknowledged while a turn is working opens no turn', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const lead = await h.start('codex', 'Hold this turn');
+  const working = await until(() => h.get(lead.id), (lead) => lead.state === 'working');
+  const job = h.news(working.session, 'cx-000003');
+  const { offer } = await h.post('/api/lead/offer', { session: working.session });
+  await h.post('/api/lead/ack', { session: working.session, ack: offer.receipt });
+  await h.send(lead.id, 'Please finish now');
+  await h.idle(lead.id, 1);
+  await delay(2400);
+  assert.equal((await h.get(lead.id)).turns, 1);
+  assert.equal(job.news![0].acked, true);
+  assert.deepEqual(h.claude.recentPrompts(working.session).map((p) => p.text), ['Hold this turn', 'Please finish now']);
+});
+
+test('owned leads skip watchers, Stop offers and Codex notes until release', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const start = await h.start('codex');
+  const { id, session } = await h.idle(start.id, 1);
+  const notes: string[] = [];
+  const waker = new CodexLeads(h.delivery, { add: async (id) => { notes.push(id); return null; }, remove: async () => {} },
+    (id) => Boolean(h.leads.owner(id)));
+  h.delivery.host(session, 'codex');
+  h.news(session, 'cx-000004');
+  const watch = { session, deadline: Date.now() + 20_000 };
+  const stop = { session_id: session, hook_event_name: 'Stop', offer_news: true };
+  assert.equal((await h.post('/api/lead/watch', watch)).watch, null);
+  assert.equal((await h.post('/api/hooks/claude', stop)).offer, undefined);
+  assert.equal((await h.post('/api/lead/offer', { session, automatic: true })).offer, null);
+  await waker.pass();
+  assert.deepEqual(notes, []);
+  const released = await h.post(`/api/leads/${id}/release`);
+  assert.equal(released.lead.state, 'stopped');
+  assert.equal(released.command, `codex resume ${session}`);
+  assert.ok((await h.post('/api/lead/watch', watch)).watch);
+  assert.ok((await h.post('/api/hooks/claude', stop)).offer);
+  h.delivery.state.offering[session].expiresAt -= OFFER_MS;
+  await waker.pass();
+  assert.deepEqual(notes, [session]);
+});
+
+test('a Claude process can exit between turns while its mission stays active', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const start = await h.start('claude', 'Exit after result');
+  const { id, session } = await h.idle(start.id, 1);
+  const mission = h.missions.start({ owner: session, title: 'Keep the mission', project: h.project, root: h.project });
+  h.missions.flush();
+  await h.post('/api/hooks/claude', { session_id: session, hook_event_name: 'SessionEnd' });
+  assert.equal(h.leads.owner(session)?.state, 'idle');
+  assert.equal(h.missions.list().find((m) => m.id === mission.id)?.state, 'active');
+  await delay(100);
+  await h.send(id, 'Continue after the exit');
+  await h.idle(id, 2);
+  assert.deepEqual(h.log().filter((e) => e.method === 'start' || e.method === 'resume').map((e) => [e.method, e.session]),
+    [['start', session], ['resume', session]]);
+});
+
+for (const host of ['codex', 'claude'] as const) {
+  test(`${host} relays approvals and denials, remembers an exact grant and denies on stop`, async (t) => {
+    const h = harness(t);
+    await h.open();
+    const start = await h.start(host, 'Approval first');
+    const route = `/api/leads/${start.id}`;
+    const waiting = () => until(() => h.get(start.id), (lead) => lead.state === 'waiting');
+    const decide = (approvalId: string, decision: string) => h.post(`${route}/decide`, { approvalId, decision, message: 'User decision' }, true);
+    const approval = (await waiting()).approvals[0];
+    assert.equal((await h.call('GET', '/api/health')).active, 1);
+    await assert.rejects(h.post('/api/shutdown', { ifIdle: true }), { status: 409 });
+    await decide(approval.id, 'approve');
+    await assert.rejects(decide(approval.id, 'deny'), LeadConflict);
+    await h.idle(start.id, 1);
+    await h.send(start.id, 'Approval second');
+    await decide((await waiting()).approvals[0].id, 'deny');
+    await h.idle(start.id, 2);
+    await h.send(start.id, 'Approval third');
+    const grant = (await waiting()).approvals[0];
+    assert.equal(grant.canAllowForLead, true);
+    await decide(grant.id, 'allow_for_lead');
+    await h.idle(start.id, 3);
+    await h.send(start.id, 'Approval fourth');
+    await h.idle(start.id, 4);
+    await h.send(start.id, 'Approval other');
+    await waiting();
+    const stopped = await h.post(`${route}/stop`, {}, true);
+    assert.equal(stopped.state, 'idle');
+    assert.equal(stopped.approvals.length, 0);
+    const decisions = h.log().filter((e) => e.method === 'decided').map((e) => e.response.decision ?? e.response.behavior);
+    assert.deepEqual(decisions, host === 'codex'
+      ? ['accept', 'decline', 'accept', 'accept', 'cancel']
+      : ['allow', 'deny', 'allow', 'allow', 'deny']);
+  });
+}
+
+test('a turn cut twice by restart fails after one recovery, and a message continues', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('codex', 'Hold this turn');
+  await until(() => h.get(id), (lead) => lead.state === 'working');
+  h.restart();
+  await until(h.log, (events) => events.filter((e) => e.method === 'turn/start').length === 2);
+  h.restart();
+  assert.equal((await h.get(id)).state, 'failed');
+  await h.send(id, 'Continue after the failure');
+  await h.idle(id, 2);
+  const turns = h.log().filter((e) => e.method === 'turn/start');
+  assert.equal(turns.length, 3);
+  assert.match(turns[1].text, /Crew restarted.*Check the working tree/);
+  assert.match(turns[1].text, /Hold this turn/);
+  assert.doesNotMatch(turns[2].text, /Crew restarted/);
+});
+
+test('Claude Code reporting unsafe permissions never runs the tool', async (t) => {
+  const h = harness(t, 'bypassPermissions');
+  await h.open();
+  const { id } = await h.start('claude');
+  const lead = await until(() => h.get(id), (lead) => lead.state === 'failed');
+  assert.match(lead.error, /bypassPermissions/);
+  assert.ok(!h.log().some((e) => e.method === 'tool-ran'));
+});
+
+test('board credentials may start and message leads for opened folders but cannot open them', async (t) => {
+  const h = harness(t);
+  const input = { requestId: 'test', project: h.project, host: 'codex', text: 'Hello' };
+  await assert.rejects(h.post('/api/projects/open', { path: h.project }, true), { status: 403 });
+  await assert.rejects(h.post('/api/leads', input, true), { status: 400 });
+  assert.equal((await h.open()).project, h.project);
+  assert.deepEqual(h.events.at(-1), ['openedProjects', [h.project]]);
+  h.restart();
+  assert.deepEqual((await h.call('GET', '/api/state', undefined, true)).openedProjects, [h.project]);
+  const saved = await h.post('/api/lead-default', { host: 'claude', effort: 'low' }, true);
+  assert.deepEqual(saved, { host: 'claude', effort: 'low' });
+  const { id } = await h.post('/api/leads', input, true);
+  await h.idle(id, 1);
+  await h.post(`/api/leads/${id}/messages`, { requestId: 'next', text: 'Continue' }, true);
+  await h.idle(id, 2);
+});
+
+test('messages arriving at startup and during a Claude approval run in order', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Approval first');
+  await h.send(id, 'Message while starting');
+  const waiting = await until(() => h.get(id), (lead) => lead.state === 'waiting');
+  await h.send(id, 'Message while waiting');
+  assert.equal(h.log().filter((event) => event.method === 'turn').length, 1);
+  await h.post(`/api/leads/${id}/decide`, { approvalId: waiting.approvals[0].id, decision: 'approve' });
+  const done = await h.idle(id, 3);
+  assert.deepEqual(h.log().filter((event) => event.method === 'turn').map((event) => event.text),
+    ['Approval first', 'Message while starting', 'Message while waiting']);
+  assert.ok(done.entries.every((entry: any) => !entry.queued));
+});
+
+test('concurrent stops share the interruption and preserve a message arriving during stop', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('claude', 'Approval first');
+  await until(() => h.get(id), (lead) => lead.state === 'waiting');
+  const stop = `/api/leads/${id}/stop`;
+  const results = await Promise.all([h.post(stop), h.post(stop), h.send(id, 'Message during stop')]);
+  assert.equal(results[0].state, 'idle');
+  assert.equal(results[1].state, 'idle');
+  await h.idle(id, 2);
+  assert.deepEqual(h.log().filter((event) => event.method === 'decided').map((event) => event.response.behavior), ['deny']);
+  assert.deepEqual(h.log().filter((event) => event.method === 'turn').map((event) => event.text), ['Approval first', 'Message during stop']);
+});
+
+test('the HTTP daemon keeps a single start across restart and projects visible to a signed-in board', { timeout: 20_000 }, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-app-lead-daemon-'));
+  const project = canonicalPath(fs.realpathSync(fs.mkdtempSync(path.join(home, 'project-'))));
+  const gauge = fs.mkdtempSync(path.join(home, 'gauge-'));
+  const log = path.join(home, 'protocol.jsonl');
+  const bin = path.join(home, 'codex');
+  writeFakeBin(bin, fakeCodex(log));
+  const claude = path.join(home, 'claude');
+  writeFakeBin(claude, fakeClaude(log, 'default'));
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ codex: { bin }, claude: { bin: claude }, antigravity: { enabled: false }, notify: false }));
+
+  const reservation = net.createServer();
+  let child: ChildProcess | undefined;
+  let token = '';
+  let origin = '';
+  const api = (url: string, body?: object, credential = token) => fetch(origin + url, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  const stopDaemon = async () => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const closed = once(child, 'exit');
+    try {
+      const res = await api('/api/shutdown', {});
+      await res.text();
+      if (!res.ok) child.kill();
+    } catch { child.kill(); }
+    await closed;
+  };
+  t.after(async () => {
+    await stopDaemon();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  });
+  await new Promise<void>((resolve, reject) => reservation.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const address = reservation.address();
+  assert.ok(address && typeof address !== 'string');
+  const port = address.port;
+  await new Promise<void>((resolve, reject) => reservation.close((err) => err ? reject(err) : resolve()));
+  origin = `http://127.0.0.1:${port}`;
+
+  const boot = async () => {
+    const daemon = spawn(process.execPath, ['plugin/bridge/daemon.ts'], {
+      env: { ...process.env, CREW_HOME: home, CREW_PORT: String(port), CREW_AGENTGAUGE_DIR: gauge },
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    });
+    child = daemon;
+    let output = '';
+    daemon.stdout.on('data', (bytes) => { output += String(bytes); });
+    daemon.stderr.on('data', (bytes) => { output += String(bytes); });
+    await until(async () => {
+      if (daemon.exitCode !== null) assert.fail(output);
+      try { return (await api('/api/health')).json(); }
+      catch { return null; }
+    }, (health) => health?.pid === daemon.pid);
+    token = fs.readFileSync(path.join(home, 'token'), 'utf8').trim();
+    const ticket = await (await api('/api/session/ticket', {})).json();
+    const { credential } = await (await api('/api/session', ticket)).json();
+    assert.equal(typeof credential, 'string');
+    return credential as string;
+  };
+
+  let board = await boot();
+  const input = { project, requestId: 'same-start', host: 'codex', text: 'Hello from HTTP' };
+  assert.equal((await api('/api/projects/open', { path: project }, board)).status, 403);
+  assert.equal((await api('/api/leads', input, board)).status, 400);
+  assert.equal((await api('/api/projects/open', { path: project })).status, 200);
+  const start = () => api('/api/leads', input, board).then((res) => res.json());
+  const [first, second] = await Promise.all([start(), start()]);
+  assert.equal(second.id, first.id);
+  const lead = await until(() => api(`/api/leads/${first.id}`, undefined, board).then((res) => res.json()), (lead) => lead.state === 'idle');
+  await stopDaemon();
+  board = await boot();
+  assert.equal((await start()).session, lead.session);
+  const state = await (await api('/api/state', undefined, board)).json();
+  assert.deepEqual(state.openedProjects, [project]);
+  assert.deepEqual(state.leads.map((lead: any) => lead.id), [lead.id]);
+  assert.equal(state.leadHosts.codex.available, true);
+  assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('"method":"thread/start"')).length, 1);
+
+  const stream = await api('/api/stream', undefined, board);
+  const reader = stream.body!.getReader();
+  let frame = '';
+  const decoder = new TextDecoder();
+  try {
+    while (!frame.includes('\n\n')) {
+      const part = await reader.read();
+      assert.equal(part.done, false);
+      frame += decoder.decode(part.value, { stream: true });
+    }
+    assert.match(frame, /^event: state\n/);
+    assert.deepEqual(JSON.parse(frame.split('\n')[1].slice('data: '.length)).openedProjects, [project]);
+  } finally { await reader.cancel(); }
+});
+
+test('Codex relays file, permission and MCP requests and completes an unknown request with an error', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('codex', 'File');
+  for (const [index, request] of ['File', 'Permission', 'MCP'].entries()) {
+    if (index) await h.send(id, request);
+    const waiting = await until(() => h.get(id), (lead) => lead.state === 'waiting');
+    const [approval] = waiting.approvals;
+    await h.post(`/api/leads/${id}/decide`, { approvalId: approval.id, decision: 'approve' });
+    await h.idle(id, index + 1);
+  }
+  await h.send(id, 'Unknown');
+  const ended = await h.idle(id, 4);
+  const answers = h.log().filter((event) => event.method === 'decided');
+  assert.deepEqual(answers.slice(0, 3).map((event) => event.response), [
+    { decision: 'accept' },
+    { permissions: { network: { enabled: true } }, scope: 'turn' },
+    { action: 'accept', content: {}, _meta: null },
+  ]);
+  assert.equal(answers[3].error.code, -32601);
+  assert.ok(ended.entries.some((entry: any) => entry.kind === 'error' && /item\/newProtocol/.test(entry.text)));
+});

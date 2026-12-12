@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess, ChildProcessWithoutNullStreams, SpawnOptions } from 'node:child_process';
 import readline from 'node:readline';
 import { clipEnd } from './text.ts';
@@ -107,6 +107,12 @@ export class RpcPeer {
     this.onClose('was closed');
   }
 
+  /** An app lead owns its process group, including any commands still running. */
+  closeTree(): void {
+    killProcessTree(this.child, true);
+    this.onClose('was closed');
+  }
+
   private write(message: unknown): void {
     this.child.stdin.write(JSON.stringify(message) + '\n');
   }
@@ -155,6 +161,22 @@ export class RpcPeer {
 /** Killing cmd.exe alone leaves the agent it launched running. */
 export function treeKillCommand(pid: number | undefined, shell: boolean, platform: NodeJS.Platform = process.platform): { bin: string; args: string[] } | null {
   return platform === 'win32' && shell && pid !== undefined ? { bin: 'taskkill', args: ['/pid', String(pid), '/T', '/F'] } : null;
+}
+
+export function killProcessTree(child: ChildProcess, synchronous = false): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const command = treeKillCommand(child.pid, true);
+  if (command) {
+    if (synchronous) {
+      const result = spawnSync(command.bin, command.args, { windowsHide: true, stdio: 'ignore', timeout: 2000 });
+      if (result.status !== 0) child.kill('SIGKILL');
+    } else {
+      execFile(command.bin, command.args, { windowsHide: true }, (err) => { if (err) child.kill('SIGKILL'); });
+    }
+    return;
+  }
+  try { process.kill(-child.pid, 'SIGKILL'); }
+  catch { child.kill('SIGKILL'); }
 }
 
 type TimedOptions = Pick<SpawnOptions, 'cwd' | 'env' | 'shell' | 'windowsHide'> & { timeout: number; maxBuffer?: number };

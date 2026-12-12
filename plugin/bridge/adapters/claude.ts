@@ -1,4 +1,4 @@
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -9,20 +9,22 @@ import type { Config } from '../config.ts';
 import { isGitPath, isInside } from '../git.ts';
 import { isTerminal, noteLeadDecline } from '../jobs.ts';
 import type { Adapter, Job, JobCtl, Probe } from '../jobs.ts';
-import { treeKillCommand } from '../rpc.ts';
+import { killProcessTree } from '../rpc.ts';
 import { clip, clipEnd } from '../text.ts';
+
+export const CLAUDE_STREAM_ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 
 const IDLE_SHUTDOWN_MS = 10 * 60_000;
 const CLOSE_GRACE_MS = 2_000;
 const MODE_TIMEOUT_MS = 30_000;
-const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
+export const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
 /**
  * Crew's worker MCP tools that only read or report. `browser` starts a process outside the worker's limits, so it asks
  * in the manual mode; the automatic mode judges it as it judges a command.
  */
 const UNATTENDED_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'].map((name) => `mcp__crew__${name}`);
 
-type ToolInput = Record<string, unknown>;
+export type ToolInput = Record<string, unknown>;
 type Approval = { id: string; input: ToolInput; reason: string; grant?: { key: string; label: string } };
 type Decision = { behavior: 'allow'; updatedInput: ToolInput } | { behavior: 'deny'; message: string };
 type Usage = {
@@ -32,7 +34,7 @@ type Usage = {
   output_tokens?: number;
 };
 
-function toolPath(input: ToolInput, tool?: string): string | undefined {
+export function toolPath(input: ToolInput, tool?: string): string | undefined {
   const file = tool === 'NotebookEdit' ? input.notebook_path
     : tool === 'Write' || tool === 'Edit' ? input.file_path : input.file_path ?? input.notebook_path;
   return typeof file === 'string' ? file : undefined;
@@ -71,12 +73,12 @@ function oneLine(text: string): string {
   return text.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
 }
 
-function toolDetail(tool: string, input: ToolInput): string {
+export function toolDetail(tool: string, input: ToolInput): string {
   const target = typeof input.command === 'string' ? input.command : toolPath(input, tool);
   return target ? `${tool}: ${oneLine(target)}` : tool;
 }
 
-function commandGrantKey(tool: string, input: ToolInput, cwd: string): string | undefined {
+export function commandGrantKey(tool: string, input: ToolInput, cwd: string): string | undefined {
   if (tool === 'Bash' && typeof input.command === 'string' && input.command.trim()) {
     return JSON.stringify([tool, input.command, input.cwd ?? cwd]);
   }
@@ -129,7 +131,7 @@ function launchClaude(config: Config, ctl: JobCtl, resume?: string) {
   // A read-only job gets Write for its evidence directory alone (canEdit).
   const tools = ['Read', ...(sandbox === 'workspace-write' ? ['Edit'] : []), 'Write', 'Glob', 'Grep', 'Bash', 'WebFetch', 'WebSearch'];
   if (kind === 'delegate' && difficulty === 'hard') tools.push('Agent');
-  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+  const args = [...CLAUDE_STREAM_ARGS,
     '--permission-mode', permissionMode(ctl.job), '--permission-prompt-tool', 'stdio', '--restricted', '--tools',
     tools.join(','), '--strict-mcp-config'];
   // Restricted mode keeps the file tools to the working directories; the lead's attachments and the worker's
@@ -153,18 +155,7 @@ function launchClaude(config: Config, ctl: JobCtl, resume?: string) {
     const mcpFile = path.join(files, 'mcp.json');
     writeFileSync(mcpFile, mcp, { mode: 0o600 });
     args.push('--mcp-config', mcpFile);
-    if (agentCommand(config.claude.bin, [], env).shell) {
-      const promptFile = path.join(files, 'instructions.txt');
-      writeFileSync(promptFile, instructions, { mode: 0o600 });
-      args.push('--append-system-prompt-file', promptFile);
-    } else {
-      args.push('--append-system-prompt', instructions);
-    }
-    const launch = agentCommand(config.claude.bin, args, env);
-    const child = spawn(launch.bin, launch.args ?? [], {
-      cwd, env, shell: launch.shell, detached: process.platform !== 'win32',
-      windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const child = spawnClaude(config.claude.bin, args, cwd, env, instructions, files);
     return { child, cleanup };
   } catch (err) {
     cleanup();
@@ -172,21 +163,23 @@ function launchClaude(config: Config, ctl: JobCtl, resume?: string) {
   }
 }
 
-function killTree(child: ChildProcessWithoutNullStreams, synchronous = false): void {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-  const command = treeKillCommand(child.pid, true);
-  if (command) {
-    if (synchronous) {
-      const result = spawnSync(command.bin, command.args, { windowsHide: true, stdio: 'ignore', timeout: CLOSE_GRACE_MS });
-      if (result.status !== 0) child.kill('SIGKILL');
-    } else {
-      execFile(command.bin, command.args, { windowsHide: true }, (err) => { if (err) child.kill('SIGKILL'); });
-    }
-    return;
+export function spawnClaude(bin: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, instructions: string, files: string): ChildProcessWithoutNullStreams {
+  if (agentCommand(bin, [], env).shell) {
+    const promptFile = path.join(files, 'instructions.txt');
+    writeFileSync(promptFile, instructions, { mode: 0o600 });
+    args.push('--append-system-prompt-file', promptFile);
+  } else {
+    args.push('--append-system-prompt', instructions);
   }
-  try { process.kill(-child.pid, 'SIGKILL'); }
-  catch { child.kill('SIGKILL'); }
+  const launch = agentCommand(bin, args, env);
+  return spawn(launch.bin, launch.args ?? [], {
+    cwd, env, shell: launch.shell, detached: process.platform !== 'win32',
+    windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+  });
 }
+
+export const claudeControlResponse = (id: string, response: Decision) =>
+  ({ type: 'control_response', response: { subtype: 'success', request_id: id, response } });
 
 class Session {
   ctl: JobCtl;
@@ -295,12 +288,12 @@ class Session {
       this.pending.length = 0;
       if (mode !== 'cancel' && mode !== 'budget') this.child.stdin.end();
       if (mode === 'graceful') {
-        this.forceClose = setTimeout(() => killTree(this.child), CLOSE_GRACE_MS).unref();
+        this.forceClose = setTimeout(() => killProcessTree(this.child), CLOSE_GRACE_MS).unref();
       }
     }
     if (mode !== 'graceful') {
       clearTimeout(this.forceClose);
-      killTree(this.child, mode === 'shutdown');
+      killProcessTree(this.child, mode === 'shutdown');
     }
     if (mode === 'shutdown') this.cleanLaunchFiles();
     return this.closed.promise;
@@ -343,7 +336,7 @@ class Session {
   }
 
   private respond(id: string, response: Decision): void {
-    this.write({ type: 'control_response', response: { subtype: 'success', request_id: id, response } });
+    this.write(claudeControlResponse(id, response));
   }
 
   private allow({ id, input }: Approval): void {

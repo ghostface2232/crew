@@ -318,7 +318,7 @@ test('notification routes require authentication; boundaries acknowledge confirm
     WORKER_ROUTE: /^\/api\/jobs\/[\w-]+\/(?:questions|siblings|browser)$/,
     HttpError: class extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } },
     readJson: async (req: any) => { reads++; if (req.stopDuringBody) context.stopping = true; return req.body; },
-    jobs: h.jobs, view: (job: unknown) => job, broadcast: () => {}, broadcastJob: () => {},
+    jobs: h.jobs, leads: { owner: () => undefined }, view: (job: unknown) => job, broadcast: () => {}, broadcastJob: () => {},
     claude: { sessions: new Map(), ingest: () => { ingested++; } }, locate: () => {},
     missions: { list: () => [], followUpHint: (session: string) => `hint for ${session}`, resumeText: (session: string) => `plan of ${session}`, finish: (id: string, input: unknown) => ({ id, input }) },
     pulls: { list: () => [], tick: async (session: string) => { appeared.push(session); } },
@@ -534,7 +534,7 @@ test('a watcher whose long poll was cut off is replaced at once, as after its se
   const context = vm.createContext({
     URL, AbortController, PORT: 0, stopping: false, guard: () => {}, signedIn: () => true, WORKER_ROUTE: /^$/,
     HttpError: class extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } },
-    readJson: async (req: any) => req.body, jobs: h.jobs, view: (job: unknown) => job, broadcast: () => {}, pulls: { tick: async () => {} },
+    readJson: async (req: any) => req.body, jobs: h.jobs, leads: { owner: () => undefined }, view: (job: unknown) => job, broadcast: () => {}, pulls: { tick: async () => {} },
     missions: { list: () => openMissions },
   });
   const route = vm.runInContext(`${stripTypeScriptTypes(handler)}; route`, context);

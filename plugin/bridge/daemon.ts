@@ -8,6 +8,9 @@ import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
 import { boardAsset, BOARD_CSP } from './assets.ts';
 import { boardCredential, boardExpiry, ensureToken, evidenceSeal, healthProof, sameToken, SESSION_COOKIE } from './auth.ts';
+import { ClaudeAppLead } from './adapters/claude-lead.ts';
+import { CodexAppLead } from './adapters/codex-lead.ts';
+import { Leads, LeadConflict, leadInput, requestId } from './leads.ts';
 import { antigravityAdapter } from './adapters/antigravity.ts';
 import { claudeAdapter } from './adapters/claude.ts';
 import { CodexAdapter } from './adapters/codex.ts';
@@ -17,7 +20,7 @@ import { daemonRecord, DAEMON_PORT_GRACE_MS, listening, probeDaemon } from './cl
 import { clientJson } from './text.ts';
 import { ClaudeSessions } from './claude.ts';
 import type { ClaudeSession } from './claude.ts';
-import { agentCommand, agentEnv, canonicalPath, HOME, installed, isRole, JOB_ID, LEDGER_ASIDE, loadConfig, PLUGIN_ROOT, PORTS, projectSettings, ROLE_INFO, ROLES, VERSION, WORKERS } from './config.ts';
+import { agentCommand, agentEnv, canonicalPath, CLAUDE_EFFORTS, HOME, installed, isRole, JOB_ID, leadChoice, LEDGER_ASIDE, loadConfig, PLUGIN_ROOT, PORTS, projectSettings, ROLE_INFO, ROLES, VERSION, WORKERS } from './config.ts';
 import type { Config, Holder } from './config.ts';
 import { evidenceType, openEvidence } from './evidence.ts';
 import { projectRoot } from './git.ts';
@@ -38,7 +41,7 @@ import type { Registration, SetupItem } from './setup.ts';
 import { toastCommand } from './toast.ts';
 import { ANTIGRAVITY_MODELS, antigravityModels, codexModels } from './tiers.ts';
 import type { ModelChoice } from './tiers.ts';
-import { appendInstructions, instructionsFile, readInstructions, saveLanguage, savePeerRatings, saveProgressCards, savePreset, saveProjectSettings, saveRoles, saveTurnTokenBudget, writeInstructions } from './settings.ts';
+import { appendInstructions, instructionsFile, readInstructions, saveLanguage, saveLeadDefault, savePeerRatings, saveProgressCards, savePreset, saveProjectSettings, saveRoles, saveTurnTokenBudget, writeInstructions } from './settings.ts';
 import { agentGaugeDir, fromCodexLimits, parseCache, route as routeWork, UsageMonitor } from './usage.ts';
 import type { RouteKind } from './usage.ts';
 import type { EventKind, Job, JobsHooks } from './jobs.ts';
@@ -74,7 +77,7 @@ const server = http.createServer((req, res) => {
       res.end(clientJson(result));
     },
     (err) => {
-      const status = err instanceof HttpError ? err.status : 400;
+      const status = err instanceof HttpError ? err.status : err instanceof LeadConflict ? 409 : 400;
       if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json' });
       res.end(clientJson({ error: String(err?.message ?? err) }));
     },
@@ -335,7 +338,7 @@ function pullView(watch: PullWatch) {
 const pulls: Pulls = new Pulls({
   gh,
   mission: (id) => missions.list().find((mission) => mission.id === id),
-  present: (session) => jobs.delivery.present(session),
+  present: (session) => Boolean(leads.owner(session)) || jobs.delivery.present(session),
   away: (root) => projectSettings(liveConfig(), root).watchAway === true,
   save: () => jobs.flush(),
   changed: (watch) => {
@@ -414,6 +417,7 @@ fs.watchFile(path.join(HOME, 'config.json'), { interval: 2000 }, () => {
   broadcast('modelScores', modelScores());
   broadcast('progressCards', live.progressCards);
   broadcast('projects', live.projects);
+  broadcast('leadDefault', live.lead);
   broadcast('turnTokenBudget', live.turnTokenBudget);
   usage.setModels(usageModels(live));
 });
@@ -424,9 +428,44 @@ const claude = new ClaudeSessions(config.stallSeconds, {
   onAttention: (session, kind, detail) => notify(session.host ?? 'claude', kind, session.title, detail),
 });
 
-// Codex lead sessions have no hook that can wake them later, so the daemon queues a note to them (codex-lead.ts).
-const codexLeads = new CodexLeads(jobs.delivery, codexQueue(config.codex.bin), (session, now) => claude.inTurn(session, now));
+const leads = new Leads(HOME, jobs.delivery, (lead) => {
+  const live = loadConfig();
+  return lead.host === 'codex' ? new CodexAppLead(lead, live.codex.bin, HOME, PORT) : new ClaudeAppLead(lead, live.claude.bin, HOME, PORT);
+}, {
+  lead: (lead) => broadcast('lead', lead),
+  entry: (id, entry) => broadcast('leadEntry', { id, entry }),
+  prompt: (session, text, at) => claude.recordPrompt(session, text, at),
+  release: (lead) => {
+    const session = lead.session!;
+    if (lead.host === 'codex') jobs.delivery.host(session, 'codex');
+    jobs.delivery.forget(session);
+    jobs.delivery.changed();
+  },
+  log,
+});
+
+const codexLeads = new CodexLeads(jobs.delivery, codexQueue(config.codex.bin),
+  (session, now) => Boolean(leads.owner(session)) || claude.inTurn(session, now));
 codexLeads.start();
+leads.startScheduling();
+
+function installedLeadBin(bin: string): boolean {
+  try {
+    const env = agentEnv();
+    const command = agentCommand(bin, [], env);
+    const file = command.shell ? command.bin.slice(1, -1) : command.bin;
+    const candidates = /[\\/]/.test(file) ? [file] : (env.PATH ?? '').split(path.delimiter).map((dir) => path.join(dir, file));
+    return candidates.some((candidate) => {
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return fs.statSync(candidate).isFile();
+      } catch { return false; }
+    });
+  } catch { return false; }
+}
+
+const claudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']]
+  .map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS }));
 
 function state() {
   const live = liveConfig();
@@ -437,6 +476,13 @@ function state() {
     now: Date.now(),
     stallSeconds: config.stallSeconds,
     jobs: jobs.list().map(jobSummary),
+    leads: leads.list(),
+    leadDefault: live.lead,
+    leadHosts: {
+      codex: { available: installedLeadBin(live.codex.bin), models: codexModels() },
+      claude: { available: installedLeadBin(live.claude.bin), models: claudeModels },
+    },
+    openedProjects: leads.openedProjects,
     missions: missions.list(),
     pulls: pulls.list().map(pullView),
     claude: [...claude.sessions.values()],
@@ -503,6 +549,8 @@ function locate(session: ClaudeSession | undefined): void {
  */
 function knownProject(project: string): void {
   const known = [
+    ...leads.openedProjects,
+    ...leads.list().flatMap((lead) => [lead.project, lead.root]),
     ...jobs.list().flatMap((job) => [job.project, job.root]),
     ...[...claude.sessions.values()].flatMap((s) => [s.cwd, s.root]),
     ...missions.list().flatMap((mission) => [mission.project, mission.root]),
@@ -532,6 +580,7 @@ class HttpError extends Error {
 
 function readJson(req: http.IncomingMessage): Promise<any> {
   if (bodies.has(req)) return Promise.resolve(bodies.get(req));
+  const limit = /^\/api\/leads(?:\/[\w-]+\/messages)?$/.test(new URL(req.url ?? '/', 'http://127.0.0.1').pathname) ? 20 : 4;
   return new Promise((resolve, reject) => {
     let body = '';
     let bytes = 0;
@@ -541,7 +590,7 @@ function readJson(req: http.IncomingMessage): Promise<any> {
     req.on('data', (chunk) => {
       if (overflow) return;
       bytes += Buffer.byteLength(chunk);
-      if (bytes > 4 * 1024 * 1024) {
+      if (bytes > limit * 1024 * 1024) {
         overflow = true;
         body = '';
         reject(new HttpError(413, 'body too large'));
@@ -604,6 +653,9 @@ const TICKET_MS = 60_000;
  * route added for the lead or the CLI is not the board's until it is listed here.
  */
 const BOARD_POSTS = [
+  /^\/api\/leads$/,
+  /^\/api\/leads\/[\w-]+\/(?:messages|decide|stop|release)$/,
+  /^\/api\/lead-default$/,
   /^\/api\/issues\/dismiss$/,
   /^\/api\/jobs$/,
   /^\/api\/jobs\/[\w-]+\/(?:reply|cancel|rounds\/\d+)$/,
@@ -696,7 +748,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
     }
     if (pathname === '/api/health') {
       const proof = healthProof(TOKEN, url.searchParams.get('challenge'));
-      return { name: 'crew', version: VERSION, build: BUILD, root: PLUGIN_ROOT, pid: process.pid, active: jobs.activeCount + mutatingPosts, ...(PARTIAL_ENV ? { partialEnv: true } : {}), ...(proof ? { proof } : {}) };
+      return { name: 'crew', version: VERSION, build: BUILD, root: PLUGIN_ROOT, pid: process.pid, active: jobs.activeCount + leads.activeCount + mutatingPosts, ...(PARTIAL_ENV ? { partialEnv: true } : {}), ...(proof ? { proof } : {}) };
     }
     if (pathname === '/api/state') {
       const session = url.searchParams.get('lead_session');
@@ -846,6 +898,54 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
     return undefined;
   }
 
+  if (method === 'POST' && pathname === '/api/projects/open') {
+    const body = await readJson(req);
+    if (typeof body?.path !== 'string' || !path.isAbsolute(body.path)) throw new HttpError(400, 'Give an absolute folder path.');
+    const project = canonicalPath(await fs.promises.realpath(body.path));
+    if (!(await fs.promises.stat(project)).isDirectory()) throw new HttpError(400, 'The path must name a folder.');
+    if (leads.openProject(project)) broadcast('openedProjects', leads.openedProjects);
+    return { project };
+  }
+  if (method === 'POST' && pathname === '/api/lead-default') {
+    const saved = saveLeadDefault(HOME, await readJson(req));
+    broadcast('leadDefault', saved);
+    return saved;
+  }
+  if (method === 'POST' && pathname === '/api/leads') {
+    const body = await readJson(req);
+    const id = requestId(body?.requestId);
+    const existing = leads.byRequest(id);
+    if (existing) return existing;
+    const project = body.project;
+    if (typeof project !== 'string') throw new HttpError(400, 'project must be a folder path.');
+    knownProject(project);
+    const choice = leadChoice(body);
+    const input = leadInput(body);
+    const root = canonicalPath((await projectRoot(project)) ?? project);
+    if (stopping) throw new HttpError(503, 'The Crew daemon is shutting down. Try again in a moment.');
+    return leads.start(id, project, root, choice, input);
+  }
+  const leadRoute = /^\/api\/leads\/([\w-]+)(?:\/(messages|decide|stop|release))?$/.exec(pathname);
+  if (leadRoute) {
+    const [, id, action] = leadRoute;
+    const lead = leads.get(id);
+    if (!lead) throw new HttpError(404, 'Unknown lead.');
+    if (method === 'GET' && !action) return lead;
+    if (method === 'POST') {
+      const body = await readJson(req);
+      if (stopping) throw new HttpError(503, 'The Crew daemon is shutting down. Try again in a moment.');
+      if (action === 'messages') return leads.message(id, requestId(body?.requestId), body);
+      if (action === 'stop') return leads.stop(id);
+      if (action === 'release') return leads.release(id);
+      if (action === 'decide') {
+        const { approvalId, decision, message } = body ?? {};
+        if (typeof approvalId !== 'string' || !['approve', 'deny', 'allow_for_lead'].includes(decision) ||
+          (message !== undefined && (typeof message !== 'string' || message.length > 8000))) throw new HttpError(400, 'Invalid approval decision.');
+        return leads.decide(id, approvalId, decision, message);
+      }
+    }
+  }
+
   const roundRoute = /^\/api\/jobs\/([\w-]+)\/rounds\/(\d+)$/.exec(pathname);
   if (roundRoute && method === 'POST') {
     const body = await readJson(req);
@@ -870,7 +970,15 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
     }
     if (method === 'POST') {
       const body = await readJson(req);
-      if (action === 'reply') return view(await jobs.reply(id, body));
+      if (action === 'reply') {
+        if (leads.owner(body?.lead_session) && (body.decision === 'approve' || body.decision === 'allow_for_job')) {
+          const job = jobs.get(id);
+          if (job.lead !== body.lead_session || (!job.waiting?.lead && body.approvals !== 'lead')) {
+            throw new HttpError(403, 'Ask the user to answer this worker approval in Needs You on the Crew board.');
+          }
+        }
+        return view(await jobs.reply(id, body));
+      }
       if (action === 'cancel') return view(await jobs.cancel(id));
       if (action === 'discard') return view(await jobs.discard(id));
       if (action === 'delivered') throw new HttpError(400, 'Delivery requires a receipt echoed through /api/lead/ack.');
@@ -993,8 +1101,9 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       const session = body.session;
       if (typeof session !== 'string' || !session.trim() || session.length > 200) throw new HttpError(400, 'A lead session id is required.');
       const delivery = jobs.delivery;
+      const owner = leads.owner(session);
       // A session that was not open a moment ago is back: read its pull requests now rather than at their next turn.
-      if (delivery.touch(session)) void pulls.tick(session);
+      if (!owner && delivery.touch(session)) void pulls.tick(session);
       switch (pathname.slice('/api/lead/'.length)) {
         case 'ack': {
           const ignored = delivery.ack(session, body.ack);
@@ -1014,11 +1123,12 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
         // A Codex lead's MCP server runs from the plugin's folder, so it learns its project here, from the thread.
         case 'hello': {
           if (body.host !== 'codex') throw new HttpError(400, 'host must be codex');
+          if (owner) return { cwd: owner.project };
           delivery.host(session, 'codex', Date.now(), body.desktop === true);
           if (delivery.desktopOf(session)) claude.desktop(session);
           return { cwd: await codex.threadCwd(session).catch(() => null) };
         }
-        case 'watch': return { watch: delivery.watch(session, body.deadline, Date.now(), missions.list().some((m) => m.owner === session && m.state === 'active')) };
+        case 'watch': return { watch: owner ? null : delivery.watch(session, body.deadline, Date.now(), missions.list().some((m) => m.owner === session && m.state === 'active')) };
         case 'heartbeat': return { watch: delivery.heartbeat(session, body.generation) };
         case 'release':
           delivery.release(session, body.generation);
@@ -1027,6 +1137,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
           if (typeof body.receipt === 'string') delivery.shown(session, body.receipt, 'stop');
           return {};
         case 'offer': {
+          if (owner && (body.automatic === true || body.generation !== undefined)) return { offer: null };
           if (body.automatic !== undefined && typeof body.automatic !== 'boolean') throw new HttpError(400, 'automatic must be boolean');
           const options = { automatic: body.automatic === true, watcher: body.generation, ids: body.job_ids, bytes: body.bytes,
             source: body.tool_response === true && !body.automatic && body.generation === undefined && body.wait !== true ? 'tool' as const : undefined };
@@ -1057,8 +1168,9 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       const session = payload?.session_id;
       const event = payload?.hook_event_name;
       const main = typeof session === 'string' && session.trim() && session.length <= 200 && !payload.agent_id;
-      if (event === 'SessionEnd' && typeof session === 'string') delivery.forget(session);
-      claude.ingest(payload);
+      const owner = leads.owner(session);
+      if (event === 'SessionEnd' && typeof session === 'string' && !owner) delivery.forget(session);
+      if (!owner) claude.ingest(payload);
       // A Codex desktop thread is known from its hello, which may come before or after the session's first hook.
       if (typeof session === 'string' && delivery.desktopOf(session)) claude.desktop(session);
       locate(claude.sessions.get(session));
@@ -1068,7 +1180,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       if ((event === 'Stop' || event === 'UserPromptSubmit') && delivery.boundary(session, event === 'Stop' && payload.stop_hook_active === true)) {
         for (const job of jobs.list().filter((job) => job.lead === session)) broadcastJob(job);
       }
-      if (event === 'Stop' && payload.offer_news === true && !payload.stop_hook_active) {
+      if (!owner && event === 'Stop' && payload.offer_news === true && !payload.stop_hook_active) {
         if (delivery.touch(session)) void pulls.tick(session);
         return { offer: delivery.offer(session, { automatic: true, source: 'stop' }) };
       }
@@ -1228,8 +1340,8 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
     if (pathname === '/api/shutdown') {
       const { expectedPid, ifIdle } = await readJson(req);
       if (expectedPid !== undefined && expectedPid !== process.pid) throw new HttpError(409, 'The Crew daemon changed before shutdown.');
-      // Re-check active jobs here in case work started after the client's health check.
-      if (ifIdle && (jobs.activeCount > 0 || mutatingPosts > 0)) throw new HttpError(409, `${jobs.activeCount} job(s) are active and ${mutatingPosts} mutating request(s) are in flight, so the daemon keeps running.`);
+      // Re-check activity in case work started after the client's health check.
+      if (ifIdle && jobs.activeCount + leads.activeCount + mutatingPosts > 0) throw new HttpError(409, `${jobs.activeCount} job(s) and ${leads.activeCount} lead(s) are active, and ${mutatingPosts} mutating request(s) are in flight, so the daemon keeps running.`);
       stopping = true;
       setImmediate(shutdown);
       return {};
@@ -1254,6 +1366,7 @@ function shutdown(): void {
   };
   attempt('stop checks', stopChecks);
   attempt('stop waking Codex leads', () => codexLeads.stop());
+  attempt('stop app leads', () => leads.shutdown());
   attempt('stop Codex', () => codex.shutdown());
   attempt('stop Antigravity', () => antigravity.shutdown());
   attempt('stop Claude workers', () => claudeWorker.shutdown());

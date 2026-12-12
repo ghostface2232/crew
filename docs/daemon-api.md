@@ -81,6 +81,8 @@ Each status event has the shape `{seq, ts, agent, session_id, job_id, project, k
 
 See [jobs.md](jobs.md) for round changes and question jobs, and [approvals.md](approvals.md#questions-to-the-lead) for worker question and tool routes.
 
+The [app lead contract](app-leads.md#http) lists the conversation, approval, default, and open-folder routes and stream events. Health and idle shutdown count app leads opening or running a turn or waiting on approval.
+
 ## Issue suggestions
 
 `GET /api/issues?project=<path>` accepts a project already known to the daemon and returns `{ project, repo, issues, checkedAt, error? }`. An unknown project gets HTTP 400. `repo` is the GitHub `owner/name`, or `null` when unavailable. `checkedAt` is the time of the check in epoch milliseconds. A failed lookup returns an empty list and a short error.

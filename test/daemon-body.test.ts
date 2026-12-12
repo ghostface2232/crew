@@ -45,6 +45,7 @@ test('state and phase broadcasts carry job summaries independent of history leng
   const context = vm.createContext({
     jobs: { list: () => jobs, recent: [] }, missions: { list: () => [] }, pulls: { list: () => [] }, pullView: () => {},
     liveConfig: () => config, config, refreshAntigravityModels: () => {}, claude: { sessions: new Map() },
+    leads: { list: () => [], openedProjects: [] }, installedLeadBin: () => false, codexModels: () => [], claudeModels: [],
     VERSION: '', ROLE_INFO: [], codex: {}, agents: () => ({}), usage: { current: () => ({}) }, modelScores: () => [],
     jobSummary, broadcast: (kind: string, value: unknown) => events.push([kind, value]),
     loadJobs: (hooks: object) => hooks,
@@ -123,7 +124,7 @@ function reader(overrides: Record<string, unknown> = {}) {
   const context = vm.createContext({
     Buffer, StringDecoder, URL, PORT: 0, stopping: false, guard: () => {}, signedIn: () => false, sameToken: () => false, TOKEN: '',
     WORKER_ROUTE: /^\/api\/jobs\/[\w-]+\/(?:questions|siblings|browser)$/,
-    claude: { ingest: () => {}, sessions: new Map() }, locate: () => {},
+    claude: { ingest: () => {}, sessions: new Map() }, leads: { owner: () => undefined, activeCount: 0 }, locate: () => {},
     JSON: { parse: (body: string) => { parses++; return JSON.parse(body); } },
     HttpError: class extends Error {
       status: number;
@@ -314,7 +315,7 @@ test('an auto-resume promise requires an AgentGauge window reading for that agen
 
 test('first session events use the canonical cwd until the session root is known', () => {
   const start = source.indexOf('const claude = new ClaudeSessions(');
-  const hook = vm.runInNewContext(stripTypeScriptTypes(source.slice(start, source.indexOf('// Codex lead sessions', start)))
+  const hook = vm.runInNewContext(stripTypeScriptTypes(source.slice(start, source.indexOf('const leads =', start)))
     + '; claude.onEvent', {
     config: {},
     ClaudeSessions: class { constructor(_seconds: unknown, hooks: object) { Object.assign(this, hooks); } },

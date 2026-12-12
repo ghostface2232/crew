@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalPath, isProjectIcon, PROJECT_SWITCHES, resolveConfig, TURN_TOKEN_CHOICES, validTurnTokenBudget } from './config.ts';
+import { canonicalPath, isProjectIcon, leadChoice, PROJECT_SWITCHES, resolveConfig, TURN_TOKEN_CHOICES, validTurnTokenBudget } from './config.ts';
 import type { Config, ProjectSettings } from './config.ts';
 import { readInstructions } from './instructions.ts';
 import type { SharedScope } from './instructions.ts';
@@ -27,6 +27,20 @@ function writeAtomic(file: string, text: string): void {
   const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
   fs.writeFileSync(temp, text, { flag: 'wx' });
   fs.renameSync(temp, file);
+}
+
+export function saveLeadDefault(home: string, input: unknown): NonNullable<Config['lead']> {
+  const lead = leadChoice(input);
+  const file = path.join(home, 'config.json');
+  let current: Record<string, unknown> = {};
+  try {
+    current = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${file} was left untouched: ${(err as Error).message}`);
+  }
+  if (!current || typeof current !== 'object' || Array.isArray(current)) throw new Error(`${file} does not hold a settings object.`);
+  writeAtomic(file, `${JSON.stringify({ ...current, lead }, null, 2)}\n`);
+  return lead;
 }
 
 /**

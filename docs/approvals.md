@@ -59,6 +59,10 @@ When `auto_review` denies or times out (`item/autoApprovalReview/completed`), th
 
 Crew sets `auto_review.circuit_break_action = "strict"`, which Codex 0.172 accepts (2026-11-25). In upstream Codex source at `cec14d27`, three consecutive denials or ten out of the last fifty trigger a circuit breaker. Codex sends `guardianWarning` and ends the turn as `interrupted`, attaching `tooManyDenials` in strict mode. Crew treats an interruption it did not request as a failure. When a circuit breaker stops the turn, Crew tells the lead and points to that turn's recorded refusals when available.
 
+## App lead approvals
+
+The daemon relays an [app lead’s requests](app-leads.md#hosts) to the board or app. For a separate worker request, the user answers in Needs You unless they gave the lead that job’s approvals.
+
 ## Questions to the lead
 
 Each job receives a small per-job MCP server (`plugin/bridge/worker-mcp.ts`) with six tools and an optional peer rating tool.

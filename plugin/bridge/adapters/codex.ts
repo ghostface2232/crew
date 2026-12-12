@@ -26,7 +26,7 @@ interface Pending {
   resolve(answer: Answer | null): void;
 }
 
-interface ItemDetails {
+export interface ItemDetails {
   turnId?: string;
   type: string;
   server?: string;
@@ -77,7 +77,7 @@ const IDLE_SHUTDOWN_MS = 10 * 60_000;
  * ACL pass over every writable and protected path: 6 to 29 s on a quiet machine, and over a minute when the setup
  * runs of other jobs' commands queue ahead of it. The shared timeout failed those jobs while the thread was still starting.
  */
-const THREAD_TIMEOUT_MS = 180_000;
+export const THREAD_TIMEOUT_MS = 180_000;
 const PROBE_TIMEOUT_MS = 15_000;
 const PROBE_CONFIRM_MS = 3_000;
 const STALE_THREAD_MS = 7 * 24 * 60 * 60_000;
@@ -127,7 +127,7 @@ function classify(info: unknown): { limit?: true; fixedLimit?: true; next?: stri
   }
 }
 
-function errorMessage(error: { message?: string; additionalDetails?: string | null } | undefined, fallback = ''): string {
+export function errorMessage(error: { message?: string; additionalDetails?: string | null } | undefined, fallback = ''): string {
   return [error?.message || fallback, error?.additionalDetails].filter(Boolean).join('\n');
 }
 
@@ -1003,10 +1003,7 @@ export class CodexAdapter implements Adapter {
       case 'item/commandExecution/requestApproval': {
         // A decline lets Codex continue the turn even when it only advertises accept and cancel.
         const deny = p.kind === 'writeStdin' ? 'cancel' : 'decline';
-        const command = p.command ? `Run:\n${reviewedAction({ type: 'command', command: p.command, cwd: p.cwd })}` : '';
-        const network = p.networkApprovalContext ? `Network access: ${detail(p.networkApprovalContext.host ?? '(target missing)')} (${detail(p.networkApprovalContext.protocol ?? 'protocol missing')})` : '';
-        const permissions = p.additionalPermissions ? `Additional permissions:\n${permissionText(p.additionalPermissions)}` : '';
-        const description = detail([command, network, permissions].filter(Boolean).join('\n') + why, 8000);
+        const { command, network, description } = commandApproval(p, why);
         const abortApproval = (by: RefusedBy = 'Crew') => {
           // A child approval can abort its own turn without stopping the job's turn.
           if (run && this.runs.get(threadId) === run) {
@@ -1038,10 +1035,7 @@ export class CodexAdapter implements Adapter {
       case 'item/permissions/requestApproval': {
         const answer = await ask('approval', `Grant permissions:\n${permissionText(p.permissions)}${why}`);
         if (!answer) return;
-        const granted: Record<string, unknown> = {};
-        if (answer.approve && p.permissions?.network) granted.network = p.permissions.network;
-        if (answer.approve && p.permissions?.fileSystem) granted.fileSystem = p.permissions.fileSystem;
-        return { permissions: granted, scope: 'turn' };
+        return permissionResponse(p, answer.approve);
       }
       case 'item/tool/requestUserInput': {
         const questions: any[] = p.questions ?? [];
@@ -1093,13 +1087,28 @@ function hold(held: Map<string, number>, key: string): () => void {
   };
 }
 
+export function commandApproval(p: any, why: string) {
+  const command = p.command ? `Run:\n${reviewedAction({ type: 'command', command: p.command, cwd: p.cwd })}` : '';
+  const network = p.networkApprovalContext ? `Network access: ${detail(p.networkApprovalContext.host ?? '(target missing)')} (${detail(p.networkApprovalContext.protocol ?? 'protocol missing')})` : '';
+  const permissions = p.additionalPermissions ? `Additional permissions:\n${permissionText(p.additionalPermissions)}` : '';
+  const description = detail([command, network, permissions].filter(Boolean).join('\n') + why, 8000);
+  return { command, network, description };
+}
+
+export function permissionResponse(p: any, approve: boolean) {
+  const granted: Record<string, unknown> = {};
+  if (approve && p.permissions?.network) granted.network = p.permissions.network;
+  if (approve && p.permissions?.fileSystem) granted.fileSystem = p.permissions.fileSystem;
+  return { permissions: granted, scope: 'turn' };
+}
+
 /** Bound free-form provider text before putting it in a report or approval prompt. */
-function detail(text: string, limit = 4000): string {
+export function detail(text: string, limit = 4000): string {
   return text.length > limit ? `${clip(text, limit)}… (truncated)` : text;
 }
 
 /** Render only tool input; environment fields are never part of an approval display. */
-function inputText(input: unknown): string {
+export function inputText(input: unknown): string {
   if (input === undefined) return 'input missing';
   let text = '';
   let truncated = false;
@@ -1125,12 +1134,12 @@ function inputText(input: unknown): string {
   return truncated ? `${text}… (truncated)` : text.slice(0, -1);
 }
 
-function fileList(files: any): string {
+export function fileList(files: any): string {
   if (!Array.isArray(files) || !files.length) return 'exact action unavailable (files missing)';
   return detail(files.slice(0, 100).map((file) => typeof file === 'string' ? file : file.path ?? '(path missing)').join(', ') + (files.length > 100 ? '… (truncated)' : ''));
 }
 
-function permissionText(permissions: any): string {
+export function permissionText(permissions: any): string {
   const lines: string[] = [];
   if (permissions?.network?.enabled !== undefined) lines.push(`Network: ${permissions.network.enabled ? 'enabled' : 'disabled'}`);
   const files = permissions?.fileSystem;
@@ -1152,7 +1161,7 @@ function toolInput(action: any, item?: ItemDetails): string {
     ? item.input ?? 'input missing' : 'input missing (started item unavailable)';
 }
 
-function toolRequest(params: any, item?: ItemDetails): string {
+export function toolRequest(params: any, item?: ItemDetails): string {
   const action = { server: params.serverName, toolName: params._meta?.tool_name, arguments: params.arguments };
   return detail(`Use the tool ${detail(action.server ?? '(server missing)')}.${detail(action.toolName ?? '(unnamed)')}\nArguments:\n${toolInput(action, item)}${params.message ? `\nMessage: ${detail(params.message, 2000)}` : ''}${params.reason ? `\nReason: ${detail(params.reason, 2000)}` : ''}`, 8000);
 }
@@ -1196,7 +1205,7 @@ function reviewedAction(action: any, item?: ItemDetails): string {
   }
 }
 
-function textInput(text: string) {
+export function textInput(text: string) {
   return { type: 'text', text, text_elements: [] };
 }
 

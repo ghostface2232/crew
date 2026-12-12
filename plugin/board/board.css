@@ -1011,7 +1011,7 @@ dialog.icon-picker {
 .tab[aria-current="page"] svg { color: var(--accent); }
 @media (hover: hover) { .tab:hover { color: var(--label); } }
 .search-pill { min-height: 36px; padding: 0 14px 0 12px; gap: 7px; }
-.search-pill { margin-inline-start: auto; transition: opacity 120ms ease-out, background-color 160ms ease-out; }
+.search-pill { justify-content: flex-start; width: 200px; margin-inline-start: auto; transition: opacity 120ms ease-out, background-color 160ms ease-out; }
 .search-pill svg { color: var(--secondary); }
 .search-pill[data-hidden] { opacity: 0; }
 .connection { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 999px; corner-shape: round; color: var(--secondary); font-size: 12px; white-space: nowrap; }
@@ -1561,7 +1561,7 @@ dialog.palette-layer::backdrop { background: var(--scrim-light); animation: fade
 
 /* Keep the top bar on one row when space narrows (`useFold` in Shell.tsx): Search folds to an icon first,
    then the sidebar folds away, then all page tabs together so tabs are never partially labeled. */
-.topbar-bar[data-fold] .search-pill { width: 36px; padding: 0; }
+.topbar-bar[data-fold] .search-pill { justify-content: center; width: 36px; padding: 0; }
 .topbar-bar[data-fold="icons"] .tab { --inset: 9px; padding-inline-end: 9px; }
 .topbar-bar[data-fold] .search-label,
 .topbar-bar[data-fold="icons"] .tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

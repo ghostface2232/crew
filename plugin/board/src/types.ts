@@ -20,9 +20,50 @@ export type Roles = Config['roles'];
 /** An older daemon sends no models; the settings then take a typed model and effort. */
 export type Agents = Record<WorkerAgent, Worker & { enabled: boolean; models?: ModelChoice[] }>;
 export type BoardPull = Omit<PullWatch, 'news' | 'newsSeq' | 'reviews'>;
+/** A lead the daemon runs, started from the composer (docs/app-leads.md). */
+export interface AppLead {
+  id: string;
+  requestId: string;
+  project: string;
+  root: string;
+  host: LeadHost;
+  /** As the user chose; absent means the host's own default. */
+  model?: string;
+  effort?: string;
+  /** As the host reports. */
+  resolvedModel?: string;
+  resolvedEffort?: string;
+  session: string | null;
+  title: string;
+  state: 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed';
+  phase: string;
+  latest: string;
+  error?: string;
+  approvals: LeadApproval[];
+  startedAt: number;
+  activeAt: number;
+  turns: number;
+}
+export type LeadHost = 'codex' | 'claude';
+export interface LeadApproval { id: string; tool: string; detail: string; reason?: string; at: number; canAllowForLead: boolean }
+export type LeadEntry = { seq: number; at: number } & (
+  | { kind: 'user'; text: string; images?: number; queued?: boolean }
+  | { kind: 'lead'; text: string }
+  | { kind: 'crew'; text: string; jobs: string[] }
+  | { kind: 'approval'; approvalId: string; tool: string; detail: string; decision?: 'approved' | 'denied' | 'allowed' | 'expired' }
+  | { kind: 'error'; text: string }
+);
+export interface LeadChoice { host: LeadHost; model?: string; effort?: string }
 export interface BoardState {
   now: number;
   jobs: JobSummary[];
+  /** Absent, with the three after it, from a daemon that cannot start leads. */
+  leads?: AppLead[];
+  /** Null until the user has chosen. */
+  leadDefault?: LeadChoice | null;
+  leadHosts?: Record<LeadHost, { available: boolean; models: ModelChoice[] }>;
+  /** Folders added with Open Folder, which may have no work yet. */
+  openedProjects?: string[];
   missions: Mission[];
   pulls?: BoardPull[];
   claude: ClaudeSession[];
@@ -62,6 +103,8 @@ export interface IssueList {
 }
 export type Connection = 'connecting' | 'live' | 'lost' | 'unauthorized';
 export interface Snapshot extends BoardState {
+  /** Entries the stream sent since it connected, by lead; an open panel lays them over what it fetched. */
+  leadLog?: Record<string, LeadEntry[]>;
   connection: Connection;
   revision: number;
   clockSkew: number;
@@ -119,6 +162,8 @@ export interface DesktopBridge {
     /** Turns it on or off, and answers what Windows then says. */
     set(open: boolean): Promise<boolean>;
   };
+  /** Asks for a folder and adds it as a project; null when the user cancels. Absent in an app older than this board. */
+  openProject?(): Promise<string | null>;
 }
 
 /** What Crew needs and whether each is in place (`GET /api/setup`). The plugins, `crew` command and Codex hooks can be installed here, and Crew's Codex hooks trusted. */

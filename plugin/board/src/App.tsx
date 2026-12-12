@@ -1,24 +1,25 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
-  bundleIcon, AddRegular, AlertFilled, AlertRegular, ArrowCircleDownRegular, ArrowClockwiseRegular,
+  bundleIcon, AlertFilled, AlertRegular, ArrowCircleDownRegular, ArrowClockwiseRegular,
   ArrowRight16Filled, ClockFilled, ClockRegular, ErrorCircleRegular, FlashFilled, FlashRegular,
   FolderRegular, GridFilled, GridRegular, IconsRegular, LockClosedKeyRegular, PanelLeftRegular, SearchRegular, SettingsRegular,
   PinOffRegular, PinRegular, StackFilled, StackRegular, WifiOffRegular,
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import { board } from './store.ts';
-import { request } from './api.ts';
+import { drafts, request } from './api.ts';
 import type { ProjectSettings } from './types.ts';
 import { formatDate, longDay } from './dates.ts';
-import { detailFromFragment, eventsIn, isNewJobKey, knownProjects, projectNames, projectOf, searchShortcut, waitsOnUser } from './model.ts';
+import { detailFromFragment, eventsIn, isComposeKey, knownProjects, ownsSession, projectNames, projectOf, searchShortcut, waitsOnUser } from './model.ts';
 import { AskHost, ClockProvider, ContextMenu, CopyMenu, Icon, tNodes, LeavingContext, PANEL_EXIT_MS, RollingNumber, SHEET_EXIT_MS, useClock, useLanguage, useLinger, useStableItems } from './ui.tsx';
 import appIcon from './icons/CrewAppIcon.png';
 import { Activity, History, Workspace } from './Overview.tsx';
 import { NeedsYou } from './NeedsYou.tsx';
 import { JobDrawer, SessionDrawer } from './JobDrawer.tsx';
 import { Settings } from './Settings.tsx';
-import { Dispatch } from './Dispatch.tsx';
+import { composerKey, StartComposer } from './Composer.tsx';
+import { LeadPanel } from './LeadPanel.tsx';
 import { captureLayout, dropLayout, playLayout } from './flip.ts';
 import { Palette } from './Palette.tsx';
 import { Onboarding } from './Onboarding.tsx';
@@ -78,25 +79,26 @@ export function App() {
   const [view, setView] = useState(storedView);
   const [settings, setSettings] = useState<boolean | 'about'>(false);
   const update = useAppUpdate();
-  /** Where a sheet grows from: the control that opened it, or nothing for a keyboard shortcut. */
-  const [dispatching, setDispatching] = useState<{ id: number; origin?: DOMRect; draft?: string } | null>(null);
-  const dispatches = useRef(0);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [palette, setPalette] = useState<{ origin?: DOMRect } | null>(null);
   const [welcome, setWelcome] = useState(false);
   const [detail, setDetail] = useState(detailFromHash);
   const { project, page } = view;
-  const { jobs, claude, missions } = state;
-  const known = useMemo(() => knownProjects({ jobs, claude, missions }), [jobs, claude, missions]);
+  const { jobs, claude, missions, leads, openedProjects } = state;
+  const known = useMemo(() => knownProjects({ jobs, claude, missions, leads, openedProjects }), [jobs, claude, missions, leads, openedProjects]);
   const projects = useStableItems(project && !known.includes(project) ? [...known, project].sort() : known);
   const names = useMemo(() => projectNames(projects), [projects]);
   const waitingJobs = useMemo(() => jobs.filter(waitsOnUser)
     .sort((a, b) => (a.waiting?.since ?? 0) - (b.waiting?.since ?? 0)), [jobs]);
-  const waitingSessions = useMemo(() => claude.filter((session) => session.state === 'waiting'), [claude]);
+  const waitingSessions = useMemo(() => claude.filter((session) => session.state === 'waiting' && !ownsSession({ leads }, session.id)), [claude, leads]);
+  const waitingLeads = useMemo(() => (leads ?? []).filter((lead) => lead.approvals.length > 0), [leads]);
   // The tab title counts every project's requests; the page and its tabs count only those in view.
-  const allPending = waitingJobs.length + waitingSessions.length;
+  const approvals = (items: typeof waitingLeads) => items.reduce((sum, lead) => sum + lead.approvals.length, 0);
+  const allPending = waitingJobs.length + waitingSessions.length + approvals(waitingLeads);
   const scopedJobs = useMemo(() => project ? waitingJobs.filter((job) => projectOf(job) === project) : waitingJobs, [waitingJobs, project]);
   const scopedSessions = useMemo(() => project ? waitingSessions.filter((session) => projectOf(session) === project) : waitingSessions, [waitingSessions, project]);
-  const pending = scopedJobs.length + scopedSessions.length;
+  const scopedLeads = useMemo(() => project ? waitingLeads.filter((lead) => projectOf(lead) === project) : waitingLeads, [waitingLeads, project]);
+  const pending = scopedJobs.length + scopedSessions.length + approvals(scopedLeads);
   const events = useMemo(() => eventsIn(project, state), [project, state.events, jobs, claude, state.missions]);
   const activityJobs = useMemo(() => project ? jobs.filter((job) => projectOf(job) === project) : jobs, [jobs, project]);
   const activityMissions = useMemo(() => project ? missions.filter((mission) => projectOf(mission) === project) : missions, [missions, project]);
@@ -184,24 +186,28 @@ export function App() {
   const openJob = useCallback((id: string) => show(currentDetail.current === id ? '' : id), [show]);
   const showSession = useCallback((id: string) => show(`session:${id}`), [show]);
   const openSession = useCallback((id: string) => show(currentDetail.current === `session:${id}` ? '' : `session:${id}`), [show]);
+  const openLead = useCallback((id: string) => show(currentDetail.current === `lead:${id}` ? '' : `lead:${id}`), [show]);
   const closeDetail = useCallback(() => show(''), [show]);
   // A closed panel stays up while it slides out; a different one replaces it at once.
   const [panel, panelLeaving] = useLinger(detail, PANEL_EXIT_MS);
   // Settings stay up while they settle out, as the panel does.
   const [shownSettings, settingsLeaving] = useLinger(settings === true ? 'open' : settings || '', SHEET_EXIT_MS);
-  // New Job and the welcome sheet too. Each New Job is its own sheet, so one opened while the last settles out is fresh.
-  const [shownDispatch, dispatchLeaving] = useLinger(dispatching ? String(dispatching.id) : '', SHEET_EXIT_MS);
-  const [keptDispatch, setKeptDispatch] = useState(dispatching);
-  if (dispatching && dispatching !== keptDispatch) setKeptDispatch(dispatching);
   const [shownWelcome, welcomeLeaving] = useLinger(welcome ? 'open' : '', SHEET_EXIT_MS);
-  /** After New Job, the job's own project, so the new job is in view, as the app goes there. */
-  const openNewJob = (id: string, root?: string) => {
-    if (root && (project !== root || page !== 'overview')) go({ project: root, page: 'overview' });
+  /** What the composer started, with its own project behind it, as the app goes there. */
+  const openStarted = (id: string, root: string) => {
+    if (project !== root) go({ project: root, page: 'overview' });
     show(id);
   };
-  const newJob = useCallback((origin?: Element | null, draft?: string) => {
-    if (live) setDispatching({ id: ++dispatches.current, origin: origin?.getBoundingClientRect(), draft });
-  }, [live]);
+  /** Brings the composer out from any page, with a task to add to what is already typed there. */
+  const compose = useCallback((draft?: string) => {
+    const key = composerKey(project);
+    const held = drafts.get(key).trim();
+    if (draft && !held.includes(draft)) drafts.set(key, held ? `${held}\n\n${draft}` : draft);
+    flushSync(() => go({ page: 'overview' }));
+    const field = composer.current;
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(field.value.length, field.value.length);
+  }, [project, go]);
   const openPalette = () => setPalette({ origin: searchButton.current?.getBoundingClientRect() });
   const openSettings = useCallback(() => {
     // First, so the settings dialog returns focus to the drawer's button when it closes.
@@ -216,7 +222,7 @@ export function App() {
     fold();
     setWelcome(true);
   }, [fold]);
-  const paletteActions = useMemo(() => ({ go, openJob: show, openSession: showSession, newJob: () => newJob(), settings: openSettings, welcome: openWelcome }), [go, show, showSession, newJob, openSettings, openWelcome]);
+  const paletteActions = useMemo(() => ({ go, openJob: show, openSession: showSession, compose: () => compose(), settings: openSettings, welcome: openWelcome }), [go, show, showSession, compose, openSettings, openWelcome]);
   // The desktop app greets a new user once, on a first install; it owes no guide after an update.
   useEffect(() => {
     void desktop?.welcome?.pending().then((pending) => pending && setWelcome(true), () => {});
@@ -227,7 +233,7 @@ export function App() {
   notifier.current ??= new Notifier();
   notifier.current.onOpen = (id) => id && show(id);
   useEffect(() => board.connect(undefined, notifier.current!), []);
-  // Shortcuts that stay clear of the browser's: ⌘K or / to search, N for a new job, 1–4 for the pages.
+  // Shortcuts that stay clear of the browser's: ⌘K or / to search, N for a new task, 1–4 for the pages.
   const keys = useRef<(event: KeyboardEvent) => void>(null);
   keys.current = (event) => {
     if (event.defaultPrevented || state.connection === 'unauthorized') return;
@@ -241,9 +247,9 @@ export function App() {
     if (event.key === '/') {
       event.preventDefault();
       openPalette();
-    } else if (isNewJobKey(event)) {
+    } else if (isComposeKey(event)) {
       event.preventDefault();
-      newJob();
+      compose();
     } else if (/^[1-4]$/.test(event.key)) {
       go({ page: PAGES()[Number(event.key) - 1][0] });
     }
@@ -253,7 +259,7 @@ export function App() {
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
   }, []);
-  const scope = useMemo(() => ({ state, project, names, selected: detail, openJob, openSession }), [state, project, names, detail, openJob, openSession]);
+  const scope = useMemo(() => ({ state, project, names, selected: detail, openJob, openSession, openLead }), [state, project, names, detail, openJob, openSession, openLead]);
   const pageItems = useMemo(() => PAGES().map(([id, label, icon]) => ({ id, label, icon, count: id === 'needs' ? pending : undefined })), [pending, shown]);
   if (state.connection === 'unauthorized') {
     return (
@@ -271,6 +277,8 @@ export function App() {
       </main>
     );
   }
+  // Absent from a daemon that cannot start leads.
+  const composes = page === 'overview' && Boolean(state.leadHosts);
   const title = project ? (names.get(project) ?? project) : TITLES()[page];
   return (
     <ClockProvider skew={state.clockSkew}>
@@ -319,7 +327,7 @@ export function App() {
         </aside>
         {drawer && <div className="sidebar-scrim" aria-hidden="true" onClick={fold} />}
         {/* While the drawer is out over it, the page is out of reach, so Tab stays in the drawer. */}
-        <div className="workspace" inert={drawer}>
+        <div className="workspace" inert={drawer} data-panel={(panel && !panelLeaving) || undefined}>
           <header className="topbar">
             <button
               className="icon topbar-sidebar"
@@ -346,13 +354,9 @@ export function App() {
                 <Icon icon={SearchRegular} />
                 <span className="search-label">{t('Search')}</span>
               </button>
-              <button className="new-job prominent" disabled={!live} title={t('New job (N)')} aria-keyshortcuts="N" onClick={(event) => newJob(event.currentTarget)}>
-                <Icon icon={AddRegular} />
-                <span className="new-job-label">{t('New Job')}</span>
-              </button>
             </div>
           </header>
-          <main className="page" key={`${project}\n${page}`}>
+          <main className="page" data-composer={composes || undefined} key={`${project}\n${page}`}>
             {state.connection === 'lost' && (
               <div className="banner" role="alert" data-flip="banner">
                 <Icon icon={WifiOffRegular} />
@@ -385,21 +389,17 @@ export function App() {
               )}
             </header>
             {page === 'needs' ? (
-              <NeedsYou jobs={scopedJobs} sessions={scopedSessions} pending={pending} projectName={(path) => (project ? undefined : names.get(path) ?? path)} openJob={openJob} openSession={openSession} />
+              <NeedsYou jobs={scopedJobs} sessions={scopedSessions} leads={scopedLeads} pending={pending} projectName={(path) => (project ? undefined : names.get(path) ?? path)} openJob={openJob} openSession={openSession} openLead={openLead} />
             ) : page === 'activity' ? (
               <Activity events={events} jobs={activityJobs} missions={activityMissions} openJob={openJob} />
             ) : page === 'history' ? (
               <History {...scope} />
             ) : (
-              <Workspace {...scope} newJob={newJob} openPage={selectPage} />
+              <Workspace {...scope} startWork={compose} openPage={selectPage} />
             )}
           </main>
+          {composes && <StartComposer key={project} state={state} project={project} names={names} projects={projects} field={composer} open={openStarted} />}
         </div>
-        <LeavingContext value={dispatchLeaving}>
-          {shownDispatch && keptDispatch && (
-            <Dispatch key={shownDispatch} state={state} project={project} origin={keptDispatch.origin} draft={keptDispatch.draft} openJob={openNewJob} close={() => setDispatching(null)} />
-          )}
-        </LeavingContext>
         <LeavingContext value={welcomeLeaving}>
           {shownWelcome && <Onboarding close={() => setWelcome(false)} />}
         </LeavingContext>
@@ -416,6 +416,8 @@ export function App() {
         <LeavingContext value={panelLeaving}>
           {panel.startsWith('session:') ? (
             <SessionDrawer key={panel} id={panel.slice(8)} state={state} close={closeDetail} />
+          ) : panel.startsWith('lead:') ? (
+            <LeadPanel key={panel} id={panel.slice(5)} state={state} close={closeDetail} openJob={show} />
           ) : (
             panel && <JobDrawer key={panel} id={panel} state={state} close={closeDetail} />
           )}
@@ -449,16 +451,16 @@ function ProjectNav({ projects, names, project, state, go }: {
   const [peek, setPeek] = useState<{ dir: string; top: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hover = matchMedia('(hover: hover)').matches;
-  const { jobs, claude } = state;
+  const { jobs, claude, leads } = state;
   const dots = useMemo(() => {
     const dots = new Map<string, 'waiting' | 'working'>();
-    for (const item of [...jobs, ...claude]) {
+    for (const item of [...jobs, ...claude, ...leads ?? []]) {
       const dir = projectOf(item);
       if ('kind' in item ? waitsOnUser(item) : item.state === 'waiting') dots.set(dir, 'waiting');
       else if ((item.state === 'running' || item.state === 'working') && !dots.has(dir)) dots.set(dir, 'working');
     }
     return dots;
-  }, [jobs, claude]);
+  }, [jobs, claude, leads]);
   // Pinned projects in the order they were pinned, as in the app. The sort is stable, so two pinned in the same
   // millisecond keep the list's order.
   const pinTime = (dir: string) => state.projects?.[dir]?.pinned;

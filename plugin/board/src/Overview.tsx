@@ -1,7 +1,7 @@
 import { Children, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  AddRegular, ArrowRight16Filled, ArrowUpRight16Filled, ChatMultipleRegular, CheckmarkCircle16Regular,
+  ArrowRight16Filled, ArrowUpRight16Filled, ChatMultipleRegular, CheckmarkCircle16Regular,
   CheckmarkCircleRegular, ChevronDown16Regular, ChevronUp16Regular, CircleMultipleConcentric16Regular,
   DismissRegular, ErrorCircle16Regular, ErrorCircleRegular, LayerRegular, SearchRegular, StackRegular,
 } from '@fluentui/react-icons';
@@ -11,21 +11,22 @@ import type { JobSummary, CrewEvent, IssueList, Mission, SetupState, Snapshot, W
 import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } from './dates.ts';
 import { request } from './api.ts';
 import {
-  dailyCounts, elapsed, endedPerHour, eventsIn, holdersOf, jobLabel, leadMission, limitWindowLabel, NAMES, projectOf, relativeDuration, rolesOf, runningPerHour,
+  dailyCounts, elapsed, endedPerHour, eventsIn, holdersOf, jobLabel, leadMission, leadModel, leadOfSession, limitWindowLabel, looseLeads, NAMES, openSessions, projectOf, relativeDuration, rolesOf, runningPerHour,
   sessionAgent, shownWindows, usageWindowName, unsettled, waitsOnUser,
 } from './model.ts';
 import { AgentMark, Chip, EmptyState, Icon, RollingNumber, StatusIcon, tNodes, useFade, useClock, useLanguage, useStableItems } from './ui.tsx';
-import { JobRow, jobKind, jobStatusState, MissionPanel, SessionRow } from './Missions.tsx';
+import { JobRow, jobKind, jobStatusState, LeadCard, MissionPanel, SessionRow } from './Missions.tsx';
 import { t, translated } from './i18n.ts';
 
 export interface Scope {
   state: Snapshot;
   project: string;
   names: Map<string, string>;
-  /** The open detail panel: a job id or `session:<id>`. */
+  /** The open detail panel: a job id, `session:<id>`, or `lead:<id>`. */
   selected: string;
   openJob: (id: string) => void;
   openSession: (id: string) => void;
+  openLead: (id: string) => void;
 }
 export const matches = (search: string, text: string) => !search || text.toLowerCase().includes(search.toLowerCase());
 const inProject = (project: string, item: Parameters<typeof projectOf>[0]) => !project || projectOf(item) === project;
@@ -171,11 +172,12 @@ function kpiClock(jobs: JobSummary[]) {
 export const Kpis = memo(function Kpis({ state, project }: { state: Snapshot; project: string }) {
   useLanguage();
   const jobs = useMemo(() => state.jobs.filter((job) => inProject(project, job)), [state.jobs, project]);
-  const sessions = state.claude.filter((session) => inProject(project, session));
+  const { sessions, leads, working: workingSessions } = openSessions(state, (item) => inProject(project, item));
+  const approvals = leads.flatMap((lead) => lead.approvals);
   const waiting = jobs.filter(waitsOnUser);
   const waitingSessions = sessions.filter((session) => session.state === 'waiting');
-  const waitingCount = waiting.length + waitingSessions.length;
-  const oldest = Math.min(...waiting.map((job) => job.waiting?.since ?? Infinity), ...waitingSessions.map((session) => session.activeAt));
+  const waitingCount = waiting.length + waitingSessions.length + approvals.length;
+  const oldest = Math.min(...waiting.map((job) => job.waiting?.since ?? Infinity), ...waitingSessions.map((session) => session.activeAt), ...approvals.map((approval) => approval.at));
   const missingSince = waiting.some((job) => job.waiting?.since == null);
   const waitingFoot = useClock((now) =>
     waitingCount ? t('Oldest waiting {time}', { time: elapsed(now - (missingSince ? Math.min(oldest, now) : oldest)) }) : t('Nothing waiting'),
@@ -183,7 +185,6 @@ export const Kpis = memo(function Kpis({ state, project }: { state: Snapshot; pr
   const sparkJobs = useStableItems(jobs, (a, b) => a.state === b.state && a.createdAt === b.createdAt && a.endedAt === b.endedAt);
   const getSparks = useMemo(() => kpiClock(sparkJobs), [sparkJobs]);
   const [runningSpark, doneSpark, failedSpark] = useClock(getSparks, jobs.length > 0);
-  const workingSessions = sessions.filter((session) => session.state === 'working').length;
   const metrics = [
     // Lead sessions count like jobs, as they already do under Needs you.
     { label: t('In progress'), state: 'working', count: jobs.filter((job) => job.state === 'running').length + workingSessions,
@@ -232,7 +233,7 @@ export const Kpis = memo(function Kpis({ state, project }: { state: Snapshot; pr
       </div>
     </section>
   );
-}, (a, b) => a.project === b.project && a.state.jobs === b.state.jobs && a.state.claude === b.state.claude);
+}, (a, b) => a.project === b.project && a.state.jobs === b.state.jobs && a.state.claude === b.state.claude && a.state.leads === b.state.leads);
 
 /** Orange from 70% used and red from 90% or at the limit, as the app colors usage. */
 const usageLevel = (ratio: number, status?: string) => (status === 'exhausted' || ratio >= 0.9 ? 'high' : ratio >= 0.7 || status === 'tight' ? 'mid' : undefined);
@@ -304,10 +305,12 @@ function shownStatus(provider: ProviderUsage, status: ProviderUsage['windows'][n
 
 function agentActivity(state: Snapshot, project: string, agent: string) {
   const jobs = state.jobs.filter((job) => job.agent === agent && job.endedAt == null && inProject(project, job));
-  const sessions = state.claude.filter((session) => sessionAgent(session) === agent && inProject(project, session));
-  const open = sessions.filter((session) => session.state !== 'idle');
-  const idle = sessions.length - open.length;
-  const items: { state: string; stalled: boolean }[] = [...open, ...jobs];
+  const found = openSessions(state, (item) => inProject(project, item));
+  const sessions = found.sessions.filter((session) => sessionAgent(session) === agent);
+  const active = sessions.filter((session) => session.state !== 'idle');
+  const idle = sessions.length - active.length;
+  const open: { state: string; stalled?: boolean }[] = [...active, ...found.leads.filter((lead) => lead.host === agent)];
+  const items: { state: string; stalled?: boolean }[] = [...open, ...jobs];
   const mark = items.some((item) => item.state === 'waiting') ? 'waiting' : items.some((item) => item.stalled) ? 'stalled' : items.length ? 'working' : 'idle';
   const title = mark === 'waiting' ? t('Needs you') : mark === 'stalled' ? t('May be stuck') : mark === 'working' ? t('Working')
     : state.agents[agent as WorkerAgent]?.enabled === false ? t('Disabled') : t('Ready');
@@ -377,7 +380,7 @@ export const AgentPanel = memo(function AgentPanel({ state, project }: { state: 
     </Panel>
   );
 }, (a, b) => a.project === b.project &&
-  a.state.jobs === b.state.jobs && a.state.claude === b.state.claude &&
+  a.state.jobs === b.state.jobs && a.state.claude === b.state.claude && a.state.leads === b.state.leads &&
   a.state.agents === b.state.agents && a.state.usage === b.state.usage &&
   a.state.limits === b.state.limits && a.state.roles === b.state.roles &&
   a.state.roleSettings === b.state.roleSettings && a.state.roleInfo === b.state.roleInfo);
@@ -624,10 +627,10 @@ const labelText = (label: string) => label.charAt(0).toUpperCase() + label.slice
 
 /**
  * Open issues of the project's repository that are the user's to start: assigned to them, or to no one. Each is a card,
- * as in the app, that opens the issue or starts work on it in New Job, or is dismissed for good. Says nothing when there
+ * as in the app, that opens the issue or puts it in the composer, or is dismissed for good. Says nothing when there
  * are none or gh cannot list them.
  */
-function IssueSuggestions({ project, live, startWork }: { project: string; live: boolean; startWork: (draft: string, origin: Element) => void }) {
+function IssueSuggestions({ project, live, startWork }: { project: string; live: boolean; startWork: (draft: string) => void }) {
   const [found, setFound] = useState<IssueList | null>(null);
   const [error, setError] = useState('');
   const [dismissing, setDismissing] = useState<string | null>(null);
@@ -681,14 +684,14 @@ function IssueSuggestions({ project, live, startWork }: { project: string; live:
               <button aria-label={t('Open issue #{number}', { number: issue.number })} onClick={() => window.open(issue.url, '_blank', 'noopener,noreferrer')}>
                 {t('Open Issue')}
               </button>
-              {/* New Job opens with the issue as its task; sending it, and to whom, stays the user's choice. */}
+              {/* The composer opens with the issue as its task; sending it, and to whom, stays the user's choice. */}
               <button
                 className="tinted"
                 disabled={!live}
                 aria-label={t('Start work on #{number}', { number: issue.number })}
-                onClick={(event) => startWork(`Work on issue #${issue.number}: ${issue.title}
+                onClick={() => startWork(`Work on issue #${issue.number}: ${issue.title}
 
-${issue.url}`, event.currentTarget)}
+${issue.url}`)}
               >
                 {t('Start Work')}
               </button>
@@ -709,7 +712,8 @@ export const withCode = (text: string) => text.split(/`([^`\n]+)`/).map((part, i
 
 const noJobs: JobSummary[] = [];
 
-function useMissionPanels({ jobs, pulls, claude, missions }: Snapshot) {
+function useMissionPanels(state: Snapshot, openLead: (id: string) => void) {
+  const { jobs, pulls, claude, missions } = state;
   const byMission = useMemo(() => {
     const groups = new Map<string, JobSummary[]>();
     for (const job of jobs) {
@@ -733,24 +737,30 @@ function useMissionPanels({ jobs, pulls, claude, missions }: Snapshot) {
   return (mission: Mission, project = '') => {
     const missionJobs = byMission.get(mission.id) ?? noJobs;
     const owner = mission.owner ? sessions.get(mission.owner) : undefined;
+    const appLead = leadOfSession(state, mission.owner);
     return {
+      appLead,
+      leadModel: appLead && leadModel(appLead, state),
+      openLead,
       jobs: project ? missionJobs.filter((job) => inProject(project, job)) : missionJobs,
       missionJobs,
       owner,
-      lead: mission.state === 'active' && owner && leadMission(owner, missions)?.id === mission.id ? owner : undefined,
+      // An app lead has its own line on the card, in place of its session's row.
+      lead: mission.state === 'active' && owner && !appLead && leadMission(owner, missions)?.id === mission.id ? owner : undefined,
       pulls: pullsByMission.get(mission.id),
     };
   };
 }
 
 /** The overview or a project: what is going on now, with the agents and the crew's rhythm beside it. */
-export function Workspace({ state, project, names, selected, openJob, openSession, newJob, openPage }: Scope & {
-  newJob: (origin?: Element | null, draft?: string) => void;
+export function Workspace({ state, project, names, selected, openJob, openSession, openLead, startWork, openPage }: Scope & {
+  /** Puts a task in the composer. */
+  startWork: (draft: string) => void;
   openPage: (selection: string) => void;
 }) {
   const jobs = useMemo(() => project ? state.jobs.filter((job) => inProject(project, job)) : state.jobs, [state.jobs, project]);
   const times = useStableItems(useMemo(() => jobs.map((job) => job.createdAt), [jobs]));
-  const missionPanel = useMissionPanels(state);
+  const missionPanel = useMissionPanels(state, openLead);
   const missions = state.missions.filter((mission) => inProject(project, mission)).sort((a, b) => b.createdAt - a.createdAt);
   const active = missions.filter((mission) => mission.state === 'active');
   const recent = missions.filter((mission) => mission.state !== 'active').slice(0, 2);
@@ -760,7 +770,11 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
     .filter((job) => job.endedAt != null && !job.mission)
     .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
     .slice(0, 4);
-  const sessions = state.claude.filter((session) => inProject(project, session));
+  const sessions = state.claude.filter((session) => inProject(project, session) && !leadOfSession(state, session.id));
+  const scopedLeads = (state.leads ?? []).filter((lead) => inProject(project, lead));
+  // By the hour, since a lead leaves a day after its last activity.
+  const hour = useClock((now) => Math.floor(now / 3_600_000), scopedLeads.length > 0);
+  const leads = looseLeads(scopedLeads, state.missions, hour * 3_600_000);
   const panel = (mission: Mission, index: number) => (
     <MissionPanel
       key={mission.id}
@@ -774,7 +788,7 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
     />
   );
   const row = (job: JobSummary, index: number) => <JobRow key={job.id} job={job} selected={selected === job.id} openJob={openJob} kind={jobKind(job, state)} index={index} />;
-  const empty = !jobs.length && !missions.length && !sessions.length;
+  const empty = !jobs.length && !missions.length && !sessions.length && !leads.length;
   // The same events Activity shows, so the live feed and its All link agree.
   const events = useMemo(() => eventsIn(project, state), [project, state.events, state.jobs, state.claude, state.missions]);
   return (
@@ -783,7 +797,10 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
       <div className="dash">
         <div className="dash-main">
           {!project && <Setup />}
-          {project && <IssueSuggestions project={project} live={state.connection === 'live'} startWork={(draft, origin) => newJob(origin, draft)} />}
+          {project && <IssueSuggestions project={project} live={state.connection === 'live'} startWork={startWork} />}
+          {leads.map((lead, index) => (
+            <LeadCard key={lead.id} lead={lead} model={leadModel(lead, state)} projectName={project ? undefined : names.get(projectOf(lead))} selected={selected === `lead:${lead.id}`} openLead={openLead} index={index} />
+          ))}
           {active.map(panel)}
           {loose.length > 0 && (
             <Panel label={t('Other jobs')} style={{ '--i': active.length } as CSSProperties} action={<Icon icon={StackRegular} />}>
@@ -806,12 +823,7 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
             </Panel>
           )}
           {empty && (
-            <EmptyState title={t('Ready when you are')} icon={LayerRegular} detail={t('Hand a task to an agent, or run /crew:run in Claude Code or $crew:run in Codex.')}>
-              <button className="prominent" disabled={state.connection !== 'live'} onClick={(event) => newJob(event.currentTarget)}>
-                <Icon icon={AddRegular} />
-                {t('New Job')}
-              </button>
-            </EmptyState>
+            <EmptyState title={t('Ready when you are')} icon={LayerRegular} detail={t('Give the crew a task below, or run /crew:run in Claude Code or $crew:run in Codex.')} />
           )}
         </div>
         <aside className="dash-side" aria-label={t('Agents and activity')}>
@@ -830,13 +842,13 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
 
 type SortKey = 'title' | 'agent' | 'project' | 'state' | 'duration' | 'ended';
 /** Finished work: ended missions, then every ended job in a table to filter and sort. */
-export const History = memo(function History({ state, project, names, selected, openJob, openSession }: Scope) {
+export const History = memo(function History({ state, project, names, selected, openJob, openSession, openLead }: Scope) {
   const locale = useLanguage();
   const [filter, setFilter] = useState<'' | 'done' | 'failed' | 'cancelled'>('');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: 'ended', up: false });
   const { roleInfo } = state;
-  const missionPanel = useMissionPanels(state);
+  const missionPanel = useMissionPanels(state, openLead);
   const ended = useStableItems(useMemo(() => state.jobs.filter((job) => inProject(project, job) && job.endedAt != null), [state.jobs, project]));
   const missions = useMemo(() => state.missions
     .filter((mission) => inProject(project, mission) && mission.state !== 'active' && matches(search, mission.title))
@@ -920,7 +932,7 @@ export const History = memo(function History({ state, project, names, selected, 
   );
 }, (a, b) =>
   a.project === b.project && a.names === b.names && a.selected === b.selected &&
-  a.openJob === b.openJob && a.openSession === b.openSession &&
+  a.openJob === b.openJob && a.openSession === b.openSession && a.openLead === b.openLead && a.state.leads === b.state.leads &&
   a.state.jobs === b.state.jobs && a.state.missions === b.state.missions &&
   a.state.roleInfo === b.state.roleInfo && a.state.pulls === b.state.pulls);
 

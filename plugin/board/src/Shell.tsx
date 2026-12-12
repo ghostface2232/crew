@@ -211,7 +211,7 @@ export type Fold = '' | 'buttons' | 'icons';
 /** Windows this narrow always fold the sidebar into a drawer, however little the top bar needs. */
 const DRAWER = '(max-width: 760px)';
 /**
- * Narrowing folds the window in one order: Search and New Job fold to icons, then the sidebar becomes a drawer
+ * Narrowing folds the window in one order: Search folds to an icon, then the sidebar becomes a drawer
  * (`narrow`, which widens the bar), then all page tabs fold to icons together. Widening undoes it in reverse.
  * Measures rendered label widths instead of fixed breakpoints so thresholds follow the language.
  * Animates control widths on transitions; `names` triggers re-measurement when labels change.
@@ -230,8 +230,8 @@ export function useFold(names: unknown): [Fold, boolean, (element: HTMLElement |
   const hidden = useRef(new Set<Element>());
   const shown = useRef(fold);
   shown.current = fold;
-  const controls = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.tab, .search-pill, .new-job')];
-  const words = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.tab-label, .search-label, .new-job-label')];
+  const controls = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.tab, .search-pill')];
+  const words = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.tab-label, .search-label')];
   /**
    * Whether the sidebar must fold for the tabs to keep their names. Asks what room the bar would have beside the
    * sidebar, so the answer is the same with the sidebar shown or folded: the bar's trailing edge does not move.
@@ -258,7 +258,7 @@ export function useFold(names: unknown): [Fold, boolean, (element: HTMLElement |
     const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
     const full = [...bar.children].reduce((sum, child) => sum + (child as HTMLElement).offsetWidth + gap, -gap) + DRAG_ROOM;
     // When folded, each button shrinks to a circle equal to its height.
-    const buttons = [...bar.querySelectorAll<HTMLElement>('.search-pill, .new-job')].reduce((sum, button) => sum + button.offsetWidth - button.offsetHeight, 0);
+    const buttons = [...bar.querySelectorAll<HTMLElement>('.search-pill')].reduce((sum, button) => sum + button.offsetWidth - button.offsetHeight, 0);
     needs.current = { full, buttons: full - buttons - DRAG_ROOM };
     setMeasuring(false);
     const nextNarrow = decideNarrow(bar);

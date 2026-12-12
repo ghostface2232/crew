@@ -1,5 +1,5 @@
 import { jobSummary } from '../../bridge/job-summary.ts';
-import type { BoardJob, JobSummary, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
+import type { AppLead, BoardJob, JobSummary, LeadEntry, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
 import { onUnauthorized, stream } from './api.ts';
 import type { Notifier } from './notify.ts';
 
@@ -36,8 +36,19 @@ function notificationsChanged(type: string, value: unknown, previous: Snapshot) 
     return (old?.state === 'waiting') !== (session.state === 'waiting') ||
       (session.state === 'waiting' && (old?.waitingId ?? old?.waitingFor ?? '') !== (session.waitingId ?? session.waitingFor ?? ''));
   }
+  if (type === 'lead') {
+    const lead = value as AppLead;
+    const old = previous.leads?.find((item) => item.id === lead.id);
+    return lead.approvals.map((item) => item.id).join() !== (old?.approvals ?? []).map((item) => item.id).join();
+  }
   return false;
 }
+
+/** How many streamed entries of one lead are kept; a panel opened later fetches the rest. */
+const LEAD_LOG = 200;
+/** Entries by their place in the conversation; one sent again replaces its earlier copy. */
+export const mergeEntries = (held: LeadEntry[], incoming: LeadEntry[]) =>
+  [...new Map([...held, ...incoming].map((entry) => [entry.seq, entry])).values()].sort((a, b) => a.seq - b.seq);
 
 /** One transport, independent of React. Snapshots replace history after a daemon restart. */
 export class BoardStore {
@@ -138,6 +149,20 @@ export class BoardStore {
         break;
       case 'mission':
         this.update({ missions: replace(current.missions, value as Mission) });
+        break;
+      case 'lead':
+        this.update({ leads: replace(current.leads ?? [], value as AppLead) });
+        break;
+      case 'leadEntry': {
+        const { id, entry } = value as { id: string; entry: LeadEntry };
+        this.update({ leadLog: { ...current.leadLog, [id]: mergeEntries(current.leadLog?.[id] ?? [], [entry]).slice(-LEAD_LOG) } });
+        break;
+      }
+      case 'leadDefault':
+        this.update({ leadDefault: value as BoardState['leadDefault'] });
+        break;
+      case 'openedProjects':
+        this.update({ openedProjects: value as string[] });
         break;
       case 'pull':
         this.update({ pulls: replace(current.pulls ?? [], value as BoardPull) });

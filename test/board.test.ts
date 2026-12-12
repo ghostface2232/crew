@@ -5,7 +5,7 @@ import { BoardStore, mergeEvents } from '../plugin/board/src/store.ts';
 import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } from '../plugin/board/src/dates.ts';
 import { Notifier } from '../plugin/board/src/notify.ts';
 import { setLanguage } from '../plugin/board/src/i18n.ts';
-import { detailFromFragment, elapsed, isComposing, shownWindows, eventsIn, evidenceSide, evidenceTurn, orderEvidence, jobLabel, leadMission, limitWindowLabel, projectNames, unsettled, isNewJobKey, missionStops, missionStep, missionStopPosition, missionJobStep, missionLooksFinished, pullIsStale, pullStatuses, relativeDuration, searchShortcut, usageWindowName, waitsOnUser, STOP_OF_STAGE } from '../plugin/board/src/model.ts';
+import { detailFromFragment, elapsed, isComposing, shownWindows, eventsIn, evidenceSide, evidenceTurn, orderEvidence, jobLabel, leadMission, limitWindowLabel, projectNames, unsettled, isComposeKey, missionStops, missionStep, missionStopPosition, missionJobStep, missionLooksFinished, pullIsStale, pullStatuses, relativeDuration, searchShortcut, usageWindowName, waitsOnUser, STOP_OF_STAGE } from '../plugin/board/src/model.ts';
 import type { BoardJob, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission } from '../plugin/board/src/types.ts';
 import type { ProviderUsage } from '../plugin/bridge/usage.ts';
 
@@ -359,8 +359,8 @@ test('a fragment that is not valid percent-encoding opens no panel instead of fa
   assert.equal(detailFromFragment('#cx-1%E0%A4%A'), '');
 });
 
-test('N opens New Job by its place on the keyboard under an input source for another script, and not while composing', () => {
-  const press = (key: string, code: string, isComposing = false) => isNewJobKey({ key, code, isComposing });
+test('N opens the composer by its place on the keyboard under an input source for another script, and not while composing', () => {
+  const press = (key: string, code: string, isComposing = false) => isComposeKey({ key, code, isComposing });
   assert.equal(press('n', 'KeyN'), true);
   assert.equal(press('N', 'KeyN'), true);
   // Korean on macOS, then on Windows.

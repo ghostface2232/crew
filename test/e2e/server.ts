@@ -1,12 +1,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fixture, job, TEST_CREDENTIAL, TEST_TICKET } from './fixtures.ts';
+import { fixture, job, lead, TEST_CREDENTIAL, TEST_TICKET } from './fixtures.ts';
 import { jobSummary } from '../../plugin/bridge/job-summary.ts';
 import { boardAsset, BOARD_CSP } from '../../plugin/bridge/assets.ts';
 import { resolveConfig } from '../../plugin/bridge/config.ts';
+import type { LeadEntry } from '../../plugin/board/src/types.ts';
 
 let state = fixture();
+let entries: Record<string, LeadEntry[]> = {};
 let instructions = 'Prefer minimal changes.\n';
 let requests: { route: string; body: unknown }[] = [];
 // Off, the server answers a page that sends nothing, as the daemon answers the desktop app's signed requests.
@@ -34,6 +36,7 @@ const server = http.createServer(async (req, res) => {
   };
   if (url.pathname === '/__reset') {
     state = fixture();
+    entries = {};
     instructions = 'Prefer minimal changes.\n';
     requests = [];
     traffic = [];
@@ -53,6 +56,8 @@ const server = http.createServer(async (req, res) => {
     if (body.type === 'job')
       state.jobs = state.jobs.map((job) => (job.id === body.data.id ? { ...job, ...body.data } : job));
     if (body.type === 'state') state = body.data;
+    if (body.type === 'lead') state.leads = [...(state.leads ?? []).filter((item) => item.id !== body.data.id), body.data];
+    if (body.type === 'leadEntry') entries[body.data.id] = [...(entries[body.data.id] ?? []).filter((entry) => entry.seq !== body.data.entry.seq), body.data.entry];
     if (body.type === 'usage') state.usage = body.data;
     if (body.type === 'preset' || body.type === 'language') Object.assign(state, body.data);
     if (body.type === 'disconnect') {
@@ -124,6 +129,36 @@ const server = http.createServer(async (req, res) => {
     state.language = body.language ?? null;
     send('language', { language: state.language });
     return json({ language: state.language });
+  }
+  if (url.pathname === '/api/lead-default') {
+    state.leadDefault = body;
+    send('leadDefault', body);
+    return json(body);
+  }
+  if (url.pathname === '/api/leads' && req.method === 'POST') {
+    const started = lead({ requestId: body.requestId, project: body.project, root: body.project, host: body.host, model: body.model, effort: body.effort, resolvedModel: undefined, title: body.text.split('\n')[0] });
+    state.leads = [...state.leads ?? [], started];
+    entries[started.id] = [{ seq: 1, at: state.now, kind: 'user', text: body.text, ...(body.images ? { images: body.images.length } : {}) }];
+    send('lead', started);
+    return json(started);
+  }
+  const leadMatch = /^\/api\/leads\/([^/]+)(?:\/(\w+))?$/.exec(url.pathname);
+  if (leadMatch) {
+    const found = state.leads?.find((item) => item.id === leadMatch[1]);
+    if (!found) return json({ error: 'Lead not found' }, 404);
+    const log = entries[found.id] ??= [];
+    if (req.method === 'GET') return json({ ...found, entries: log });
+    if (leadMatch[2] === 'messages') {
+      const entry: LeadEntry = { seq: (log.at(-1)?.seq ?? 0) + 1, at: state.now, kind: 'user', text: body.text };
+      log.push(entry);
+      found.state = 'working';
+      send('leadEntry', { id: found.id, entry });
+    }
+    if (leadMatch[2] === 'decide') found.approvals = found.approvals.filter((item) => item.id !== body.approvalId);
+    if (leadMatch[2] === 'stop') Object.assign(found, { state: 'idle', approvals: [] });
+    if (leadMatch[2] === 'release') found.state = 'stopped';
+    send('lead', found);
+    return json(leadMatch[2] === 'release' ? { lead: found, command: `claude --resume ${found.session}` } : found);
   }
   const missionMatch = /^\/api\/missions\/([^/]+)$/.exec(url.pathname);
   if (missionMatch) {

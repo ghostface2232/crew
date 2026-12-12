@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { resolveConfig } from '../../plugin/bridge/config.ts';
 import type { BoardPull, Mission } from '../../plugin/board/src/types.ts';
-import { fixture, job, NOW, TEST_CREDENTIAL, TEST_TICKET } from './fixtures.ts';
+import { fixture, job, lead, NOW, TEST_CREDENTIAL, TEST_TICKET } from './fixtures.ts';
 
 test.beforeEach(async ({ page, request }) => {
   await request.post('/__reset');
@@ -20,7 +20,8 @@ const openSettings = async (page: Page, tab?: string) => {
 };
 // The first match: the app's own page is named Crew, as a project folder may be, and it leads the list.
 const settingsPage = (page: Page, name: string) => page.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name, exact: true }).first().click();
-const newJob = (page: Page) => page.getByRole('button', { name: 'New Job', exact: true }).click();
+const composer = (page: Page) => page.getByRole('textbox', { name: 'Task for the crew' });
+const openProject = (page: Page, name: string) => page.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name, exact: true }).click();
 /** Picks an option by its text from one of the board's own selects. */
 const pick = async (select: Locator, option: string) => {
   await select.click();
@@ -124,16 +125,16 @@ test('the palette matches pages by name, not by their description', async ({ pag
   await expect(page.getByRole('option', { name: /^Activity/ })).toBeVisible();
 });
 
-test('the palette offers New Job only while live and Settings only once the roles have arrived', async ({ page, request }) => {
+test('the palette offers New Task only while live and Settings only once the roles have arrived', async ({ page, request }) => {
   const search = page.getByRole('combobox', { name: 'Search work, projects and actions' });
   await page.route('**/api/stream', (route) => route.abort());
   await request.post('/__push', { data: { type: 'disconnect' } });
   await expect(page.getByText('Lost the connection to Crew. Reconnecting…')).toBeVisible();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await search.fill('new job');
-  await expect(page.getByRole('option', { name: /^New Job/ })).toHaveCount(0);
+  await search.fill('new task');
+  await expect(page.getByRole('option', { name: /^New Task/ })).toHaveCount(0);
   await page.unroute('**/api/stream');
-  await expect(page.getByRole('option', { name: /^New Job/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /^New Task/ })).toBeVisible();
   await request.post('/__push', { data: { type: 'state', data: { ...fixture(), roles: {} } } });
   await search.fill('settings');
   await expect(page.getByRole('option', { name: /^Settings/ })).toHaveCount(0);
@@ -353,9 +354,9 @@ test('choosing a language switches the board in place, so a browser tab stays si
   await expect(page.getByText('Live', { exact: true })).toBeVisible();
 });
 
-test('a language change from another board preserves the open new job draft and its focus', async ({ page, request }) => {
-  await newJob(page);
-  const draft = page.getByRole('dialog').locator('textarea').first();
+test('a language change from another board preserves an unsent task and its focus', async ({ page, request }) => {
+  // By its shortcut, since its name is translated.
+  const draft = page.locator('textarea[aria-keyshortcuts="N"]');
   await draft.fill('Keep the open draft');
   await request.post('/api/language', { data: { language: 'ko' } });
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
@@ -874,27 +875,12 @@ test('the detail panel shows what verified the result and nothing for jobs witho
   await expect(followed.locator('.exchange-entry').nth(2)).toContainText('Lead · turn 2');
 });
 
-test('project filtering scopes requests and New Job follows roles', async ({ page, request }) => {
+test('project filtering scopes requests', async ({ page }) => {
   await page.getByRole('navigation').getByRole('button', { name: 'Other', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Other', exact: true, level: 1 })).toBeVisible();
   // The waiting request is Crew's: the sidebar marks Crew, and Other's page has nothing to point to.
   await expect(page.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: 'Crew', exact: true })).toHaveAccessibleDescription('Needs you');
   await expect(page.getByRole('button', { name: /needs your attention/ })).toHaveCount(0);
-  await newJob(page);
-  await expect(page.getByRole('textbox', { name: 'Project directory' })).toHaveValue('/workspace/Other');
-  await page.getByRole('combobox', { name: 'Role', exact: true }).click();
-  await page.getByRole('option', { name: 'Cross-review', exact: true }).click();
-  await page.getByRole('textbox', { name: 'New job instructions' }).fill('Review the accessibility changes');
-  await page.getByRole('button', { name: 'Send Job' }).click();
-  await expect(page.getByRole('button', { name: 'Close details' })).toBeVisible();
-  const calls = await (await request.get('/__requests')).json();
-  const created = calls.find((call: { route: string }) => call.route === '/api/jobs');
-  expect(created.body).toMatchObject({
-    role: 'review',
-    kind: 'review',
-    cwd: '/workspace/Other',
-    review: { target: { type: 'uncommittedChanges' }, mode: 'adversarial' },
-  });
 });
 
 test('a role Claude holds offers Claude\'s models and efforts, and presets show Claude\'s effort', async ({ page, request }) => {
@@ -921,7 +907,7 @@ test('roles settings group every role, let one follow its parent, and store what
   const refactor = page.getByRole('region', { name: 'Refactoring' });
   await expect(refactor.getByRole('checkbox', { name: 'Same as Implementation' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Refactoring: Codex' })).toBeDisabled();
-  // A debate cannot be started from New Job, but it can be assigned here.
+  // A debate cannot be started from the composer, but it can be assigned here.
   await expect(page.getByRole('checkbox', { name: 'Debate: Codex' })).toBeVisible();
   // A typed setting is stored when its field is left, not while it is typed.
   await page.getByLabel('Implementation Codex reasoning effort').fill('high');
@@ -1135,47 +1121,6 @@ test('a role changed elsewhere while Settings is open is kept by the next change
   await lastBody(request, '/api/roles').toEqual({ roles: { delegate: { codex: { model: 'local-draft', effort: 'high' } }, review: { codex: { model: 'remote-review' } } } });
 });
 
-test('New Job gives wording to Antigravity and other work to Codex when a role has both', async ({ page }) => {
-  const data = fixture();
-  data.roles = resolveConfig({ roles: { delegate: { agents: ['codex', 'antigravity'] }, polish: { agents: ['codex', 'antigravity'] } } }).roles;
-  await page.request.post('/__push', { data: { type: 'state', data } });
-  await newJob(page);
-  const assigned = page.getByRole('combobox', { name: 'Assigned to' });
-  await expect(assigned).toHaveText('Codex');
-  await pick(page.getByRole('combobox', { name: 'Role', exact: true }), 'Wording');
-  await expect(assigned).toHaveText('Antigravity');
-});
-
-test('New Job picks among a role\'s worker holders, and a role only Claude holds starts from Claude', async ({ page, request }) => {
-  const data = fixture();
-  data.roles = resolveConfig({ roles: { delegate: { agents: ['codex', 'antigravity'] }, polish: { agents: ['claude'] } } }).roles;
-  await request.post('/__push', { data: { type: 'state', data } });
-  await newJob(page);
-  await page.getByRole('textbox', { name: 'Project directory' }).fill('/workspace/Crew');
-  const assigned = page.getByRole('combobox', { name: 'Assigned to' });
-  await expect(assigned).toHaveText('Codex');
-  await pick(assigned, 'Antigravity');
-  await page.getByRole('textbox', { name: 'New job instructions' }).fill('Build the piece');
-  await pick(page.getByRole('combobox', { name: 'Role', exact: true }), 'Wording');
-  await expect(page.getByText('Claude, in a lead session', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send Job' })).toBeDisabled();
-  await pick(page.getByRole('combobox', { name: 'Role', exact: true }), 'Implementation');
-  await page.getByRole('button', { name: 'Send Job' }).click();
-  await expect(page.getByRole('button', { name: 'Close details' })).toBeVisible();
-  const calls = await (await request.get('/__requests')).json();
-  expect(calls.find((call: { route: string }) => call.route === '/api/jobs').body).toMatchObject({ role: 'delegate', agent: 'antigravity' });
-});
-
-test('New Job leaves out a holder its role cannot use, which the daemon would refuse', async ({ page, request }) => {
-  const data = fixture();
-  data.roles = resolveConfig({ roles: { verify: { agents: ['codex', 'antigravity'] } } }).roles;
-  await request.post('/__push', { data: { type: 'state', data } });
-  await newJob(page);
-  await pick(page.getByRole('combobox', { name: 'Role', exact: true }), 'Review that runs the app');
-  await expect(page.getByRole('combobox', { name: 'Assigned to' })).toHaveCount(0);
-  await expect(page.getByRole('dialog').locator('.field', { hasText: 'Assigned to' })).toContainText('Codex');
-});
-
 test('each project has its own instructions page', async ({ page, request }) => {
   await openSettings(page, 'Other');
   // Beside the sidebar the page has no title row; its stage carries the name.
@@ -1230,7 +1175,7 @@ test('the live Overview has no endless animations during active work', async ({ 
     .map((animation) => (animation as CSSAnimation).animationName))).toEqual([]);
 });
 
-test('New Job and Welcome settle out when they close, as Settings does', async ({ page }) => {
+test('Welcome settles out when it closes, as Settings does', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const leaves = async (open: () => Promise<void>, name: string) => {
     await open();
@@ -1249,7 +1194,6 @@ test('New Job and Welcome settle out when they close, as Settings does', async (
     expect(await page.evaluate(() => (window as any).leaving)).toBe(true);
     await expect(sheet).toHaveCount(0);
   };
-  await leaves(() => page.getByRole('button', { name: 'New Job', exact: true }).click(), 'New Job');
   await leaves(async () => {
     await page.getByRole('button', { name: 'Search', exact: false }).first().click();
     await page.keyboard.type('Welcome');
@@ -1281,41 +1225,11 @@ test('entrances let go once played, so a mission\'s menu opens above the cards a
   })).toBe(true);
 });
 
-test('New Job sends the role, so a review that runs the app goes to its holder', async ({ page, request }) => {
-  await newJob(page);
-  await page.getByRole('textbox', { name: 'Project directory' }).fill('/workspace/Crew');
-  await pick(page.getByRole('combobox', { name: 'Role', exact: true }), 'Review that runs the app');
-  await expect(page.locator('#dispatch-caption')).toHaveText('Reviews uncommitted changes by running the app in a snapshot of them.');
-  expect(await optionsOf(page.getByRole('combobox', { name: 'Role', exact: true }))).not.toContain('Debate');
-  await page.getByRole('textbox', { name: 'New job instructions' }).fill('Check the board runs');
-  await page.getByRole('button', { name: 'Send Job' }).click();
-  await expect(page.getByRole('button', { name: 'Close details' })).toBeVisible();
-  const calls = await (await request.get('/__requests')).json();
-  expect(calls.find((call: { route: string }) => call.route === '/api/jobs').body).toMatchObject({ role: 'verify', kind: 'review' });
-});
-
-test('a chosen project survives reload and All projects lets New Job go elsewhere', async ({ page, request }) => {
+test('a chosen project survives reload', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: 'Crew', exact: true }).click();
   await page.reload();
   await expect(page.getByText('Live', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Crew', exact: true, level: 1 })).toBeVisible();
-  await newJob(page);
-  const directory = page.getByRole('textbox', { name: 'Project directory' });
-  await expect(directory).toHaveValue('/workspace/Crew');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'All projects' }).click();
-  await newJob(page);
-  await expect(directory).toHaveValue('');
-  await directory.fill('/workspace/New');
-  await page.getByRole('textbox', { name: 'New job instructions' }).fill('Implement the new project');
-  await page.getByRole('button', { name: 'Send Job' }).click();
-  await expect(page.getByRole('button', { name: 'Close details' })).toBeVisible();
-  const calls = await (await request.get('/__requests')).json();
-  expect(calls.find((call: { route: string }) => call.route === '/api/jobs').body).toMatchObject({
-    cwd: '/workspace/New', project: '/workspace/New',
-  });
-  // The new job's project opens, so the job is in view, as the app goes there.
-  expect(await page.evaluate(() => [localStorage.getItem('crew.scope'), localStorage.getItem('crew.page')])).toEqual(['/workspace/New', 'overview']);
 });
 
 test('a project row\'s context menu changes its icon, and an unknown icon shows the folder', async ({ page, request }) => {
@@ -1570,7 +1484,7 @@ for (const width of [1440, 390])
     const stage = page.locator('main.page');
     expect(await stage.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await expect(stage.locator('.share')).toHaveCSS('padding-inline-start', width === 390 ? '16px' : '22px');
-    await expect(page.locator('.topbar .prominent')).toHaveCSS('background-image', 'none');
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCSS('background-image', 'none');
     expect(await page.locator('.chip svg').first().evaluate((element) => element.tagName)).toBe('svg');
     expect(await page.locator('.agent-mark').first().evaluate((element) => getComputedStyle(element).maskImage)).not.toBe('none');
     // A window as tall as the stage's content captures the whole page, which the document's full-page capture no longer reaches.
@@ -1592,7 +1506,7 @@ for (const width of [1440, 390])
 test('stage scrolls with keyboard focus outside it, out under its own rounded edge', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 600 });
   const stage = page.locator('main.page');
-  await page.getByRole('button', { name: 'New Job', exact: true }).focus();
+  await page.getByRole('button', { name: 'Search', exact: true }).focus();
   await page.keyboard.press('PageDown');
   await expect.poll(() => stage.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   // No inset border clips the content along a line inside the stage, in forced colors or otherwise.
@@ -1625,13 +1539,13 @@ test('the top bar keeps its controls on one row at every width', async ({ page }
       const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
       const middle = (selector: string) => Math.round(box(selector).top + box(selector).height / 2);
       const lastTab = [...element.querySelectorAll('.tab')].at(-1)!.getBoundingClientRect();
-      return { rows: [middle('.search-pill'), middle('.new-job'), middle('.tabs')], overlap: lastTab.right > box('.search-pill').left + 0.5 };
+      return { rows: [middle('.search-pill'), middle('.tabs')], overlap: lastTab.right > box('.search-pill').left + 0.5 };
     });
     if (overlap || rows.some((row) => Math.abs(row - rows[0]) > 2) || await bar.evaluate((element) => element.scrollWidth > element.clientWidth)) split.push(width);
   }
   expect(split, 'widths where the top bar splits or overflows').toEqual([]);
   // The bar's own width decides how far it folds, so the Windows app's caption buttons (about 150px) count. Narrowing
-  // folds in one order, and widening unfolds in reverse: Search and New Job to icons, then the sidebar into a drawer,
+  // folds in one order, and widening unfolds in reverse: Search to an icon, then the sidebar into a drawer,
   // then the tabs to icons. The tabs never lose their names while the sidebar is beside them.
   const STEPS = ['labeled', 'buttons', 'drawer', 'icons'];
   const step = () => page.evaluate(() => {
@@ -1672,14 +1586,14 @@ test('a jump in width folds the top bar without its controls running past its en
     const start = performance.now();
     const tick = () => {
       const end = bar.getBoundingClientRect().right;
-      const right = bar.querySelector('.new-job')!.getBoundingClientRect().right;
+      const right = bar.querySelector('.search-pill')!.getBoundingClientRect().right;
       if (bar.dataset.fold && right > end + 0.5) found.push(Math.round(right - end));
       if (performance.now() - start < 800) requestAnimationFrame(tick);
       else resolve(found);
     };
     requestAnimationFrame(tick);
   }));
-  await page.setViewportSize({ width: 800, height: 800 });
+  await page.setViewportSize({ width: 700, height: 800 });
   expect(await past).toEqual([]);
   await expect(page.locator('.topbar-bar')).toHaveAttribute('data-fold', /.+/);
 });
@@ -1754,11 +1668,11 @@ test('320px sheets keep controls within the viewport and support reduced motion'
   await expect(toggle).toBeFocused();
   await toggle.click();
   await page.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: 'All projects' }).click();
-  await newJob(page);
-  const job = page.getByRole('dialog');
-  expect(await job.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await expect(page.getByRole('button', { name: 'Send Job' })).toBeInViewport();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await composer(page).click();
+  const box = page.getByRole('group', { name: 'New task' });
+  expect(await box.evaluate((element) => element.getBoundingClientRect().left >= 0 && element.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
+  await page.keyboard.press('Escape');
   await page.locator('button[data-job="cx-build"]').click();
   const panel = page.getByRole('dialog');
   expect(await panel.evaluate((element) => element.getBoundingClientRect().right <= innerWidth)).toBe(true);
@@ -1997,61 +1911,6 @@ test('a round lock survives reopening and errors can retry', async ({ page, requ
   await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible();
 });
 
-test('command intent retains the existing implementation request', async ({ page, request }) => {
-  await newJob(page);
-  await page.getByLabel('Project directory').fill('/workspace/Crew');
-  await expect(page.getByRole('radio', { name: 'Command' })).toBeChecked();
-  await page.getByRole('textbox', { name: 'New job instructions' }).fill('Implement the feature');
-  await page.getByRole('button', { name: 'Send Job' }).click();
-  await expect(page.getByRole('button', { name: 'Close details' })).toBeVisible();
-  const calls = await (await request.get('/__requests')).json();
-  expect(calls.find((call: { route: string }) => call.route === '/api/jobs').body).toEqual({
-    role: 'delegate', kind: 'delegate', cwd: '/workspace/Crew', project: '/workspace/Crew', task: 'Implement the feature', isolation: 'worktree',
-  });
-});
-
-test('question intent hides command options, keeps Return as a newline, and labels the read-only job', async ({ page, request }) => {
-  await newJob(page);
-  await page.getByLabel('Project directory').fill('/workspace/Crew');
-  await pick(page.getByRole('combobox', { name: 'Role', exact: true }), 'Wording');
-  await expect(page.getByRole('textbox', { name: 'Allowed files or directories' })).toBeVisible();
-  await page.getByRole('radio', { name: 'Question' }).click();
-  await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: 'Allowed files or directories' })).toHaveCount(0);
-  const field = page.getByRole('textbox', { name: 'New job instructions' });
-  await field.fill('이 코드는 어떻게 동작하나요?');
-  await field.press('Enter');
-  expect(await (await request.get('/__requests')).json()).toHaveLength(0);
-  await page.getByRole('button', { name: 'Ask Question', exact: true }).click();
-  await expect(page.getByRole('dialog').locator('.facts')).toContainText('RoleQuestion');
-  await page.getByRole('button', { name: 'Close details' }).click();
-  await expect(page.locator('button[data-job="cx-direct"] .job-row-text span')).toContainText('Question');
-  const calls = await (await request.get('/__requests')).json();
-  expect(calls.find((call: { route: string }) => call.route === '/api/jobs').body).toEqual({
-    kind: 'delegate', ask: true, task: '이 코드는 어떻게 동작하나요?', cwd: '/workspace/Crew',
-  });
-});
-
-for (const target of ['mission:mission-1', 'project', 'global'])
-  test(`information intent saves to ${target} without starting a job`, async ({ page, request }) => {
-    await newJob(page);
-    await page.getByLabel('Project directory').fill('/workspace/Crew');
-    await page.getByRole('radio', { name: 'Information' }).click();
-    const destinations: Record<string, string> = {
-      'mission:mission-1': fixture().missions[0].title, project: "This project's shared instructions", global: "Every project's shared instructions",
-    };
-    await pick(page.getByLabel('Information destination'), destinations[target]);
-    await expect(page.getByText('Adds information only. This starts no work.')).toBeVisible();
-    await page.getByRole('textbox', { name: 'New job instructions' }).fill('Keep this requirement');
-    await page.getByRole('button', { name: 'Save Information' }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    const calls = await (await request.get('/__requests')).json();
-    expect(calls).toEqual(target.startsWith('mission:')
-      ? [{ route: '/api/missions/mission-1', body: { note: 'Keep this requirement' } }]
-      : [{ route: '/api/instructions', body: { append: 'Keep this requirement', project: target === 'global' ? null : '/workspace/Crew' } }]);
-    if (target.startsWith('mission:')) await expect(page.locator('[data-key="mission-1"]').getByText('Keep this requirement')).toBeVisible();
-  });
-
 test('mission notes show when expanded', async ({ page }) => {
   const card = page.locator('[data-key="mission-1"]');
   await expect(card.getByText('Keep keyboard navigation available.')).toBeVisible();
@@ -2071,29 +1930,6 @@ test('rounds render oldest first and waiting jobs cannot change them', async ({ 
   await expect(rounds.locator('.round').last()).toContainText('Turn 2');
   await expect(rounds.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await expect(rounds.getByRole('button', { name: 'Keep' })).toBeDisabled();
-});
-
-test('information offers only active missions in the chosen project and retains failed drafts', async ({ page, request }) => {
-  const data = fixture();
-  data.missions.push(
-    { ...data.missions[0], id: 'ended', title: 'Ended mission', state: 'done' },
-    { ...data.missions[0], id: 'elsewhere', title: 'Another project mission', project: '/workspace/Other', root: '/workspace/Other' },
-  );
-  await request.post('/__push', { data: { type: 'state', data } });
-  await newJob(page);
-  await page.getByLabel('Project directory').fill('/workspace/Crew');
-  await page.getByRole('radio', { name: 'Information' }).click();
-  const destination = page.getByRole('combobox', { name: 'Information destination' });
-  expect(await optionsOf(destination)).toHaveLength(3);
-  await pick(destination, data.missions[0].title);
-  const field = page.getByRole('textbox', { name: 'New job instructions' });
-  await field.fill('정보를 유지해요');
-  await field.press('Enter');
-  expect(await (await request.get('/__requests')).json()).toHaveLength(0);
-  await page.route('**/api/missions/mission-1', (route) => route.fulfill({ status: 409, json: { error: 'Mission is no longer active' } }));
-  await page.getByRole('button', { name: 'Save Information' }).click();
-  await expect(page.getByText('Mission is no longer active')).toBeVisible();
-  await expect(field).toHaveValue('정보를 유지해요\n');
 });
 
 test.describe('authenticated daemon', () => {
@@ -2424,21 +2260,6 @@ test('a job\'s facts name its model, and a long note is cut with what was left o
   await expect(panel.getByRole('region', { name: 'Notes' })).toContainText('… and 3 more lines');
 });
 
-test('New Job shows who takes a question, and says when only the lead can', async ({ page, request }) => {
-  await newJob(page);
-  await page.getByRole('radio', { name: 'Question' }).click();
-  await expect(page.getByRole('dialog').getByText('Assigned to')).toBeVisible();
-  // A changed intent is a draft, so leaving asks first.
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Discard this job draft?' }).getByRole('button', { name: 'Discard' }).click();
-  const data = fixture();
-  data.roles = { ...data.roles, delegate: { agents: ['claude'] } };
-  await request.post('/__push', { data: { type: 'state', data } });
-  await newJob(page);
-  await page.getByRole('radio', { name: 'Question' }).click();
-  await expect(page.getByText('Start this job from a Claude Code or Codex session: Claude Code does it itself or in a subagent, and Codex hands it to a Claude worker.')).toBeVisible();
-});
-
 test('the Crew page puts the check on the status row and an update action beside the note', async ({ page }) => {
   await page.addInitScript(() => {
     const listeners = new Set<(update: unknown) => void>();
@@ -2602,7 +2423,7 @@ test('the desktop app greets a first install once, and the palette shows the gui
   await expect(guide).toHaveCount(0);
 });
 
-test('a project offers its issues as cards that open the issue or start work in New Job, and a dismissed one goes', async ({ page, request }) => {
+test('a project offers its issues as cards that open the issue or put it in the composer, and a dismissed one goes', async ({ page, request }) => {
   const issue = (number: number, title: string, labels: string[]) => ({ number, title, url: `https://github.com/octo/crew/issues/${number}`, assignees: [], labels, updatedAt: '2026-11-25T00:00:00Z' });
   let issues = [issue(12, 'Board crashes when a mission has no stages', ['bug', 'p1']), issue(13, 'Add a dark mode toggle', []), issue(14, 'Document the CLI', ['docs']), issue(15, 'Fourth issue waits its turn', [])];
   const dismissed: string[] = [];
@@ -2622,9 +2443,172 @@ test('a project offers its issues as cards that open the issue or start work in 
   await section.getByRole('button', { name: 'Dismiss #12' }).click();
   expect(dismissed).toEqual(['https://github.com/octo/crew/issues/12']);
   await expect(section.getByText('Fourth issue waits its turn')).toBeVisible();
-  // Start Work fills in New Job; sending stays the user's.
+  // Start Work fills in the composer; sending stays the user's.
   await section.getByRole('button', { name: 'Start work on #13' }).click();
-  await expect(page.getByRole('textbox', { name: 'New job instructions' })).toHaveValue('Work on issue #13: Add a dark mode toggle\n\nhttps://github.com/octo/crew/issues/13');
+  await expect(composer(page)).toHaveValue('Work on issue #13: Add a dark mode toggle\n\nhttps://github.com/octo/crew/issues/13');
   const calls = await (await request.get('/__requests')).json();
-  expect(calls.some((call: { route: string }) => call.route === '/api/jobs')).toBe(false);
+  expect(calls.some((call: { route: string }) => call.route === '/api/leads')).toBe(false);
+});
+
+test.describe('leads started from the board', () => {
+  const sent = async (request: APIRequestContext, route: string) =>
+    (await (await request.get('/__requests')).json()).filter((call: { route: string }) => call.route === route).map((call: { body: unknown }) => call.body);
+
+  test('the composer is one line until used, and Return starts a lead in its panel', async ({ page, request }) => {
+    await openProject(page, 'Crew');
+    const box = page.getByRole('group', { name: 'New task' });
+    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toBeHidden();
+    const idle = (await box.boundingBox())!;
+    await page.keyboard.press('n');
+    await expect(composer(page)).toBeFocused();
+    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toHaveText('CodexGPT-6.2 Sol · Medium');
+    const open = (await box.boundingBox())!;
+    expect(open.width).toBeGreaterThan(idle.width);
+    expect(Math.round(open.y + open.height)).toBe(Math.round(idle.y + idle.height));
+    await composer(page).fill('Split the checklist');
+    await composer(page).press('Shift+Enter');
+    await expect(composer(page)).toHaveValue('Split the checklist\n');
+    await composer(page).press('Enter');
+    const panel = page.getByRole('dialog', { name: 'Split the checklist' });
+    await expect(panel.getByRole('list', { name: 'Conversation' })).toContainText('Split the checklist');
+    const [body] = await sent(request, '/api/leads');
+    expect(body).toEqual({ requestId: expect.any(String), project: '/workspace/Crew', host: 'codex', model: 'gpt-6.2-sol', effort: 'medium', text: 'Split the checklist' });
+    await expect(composer(page)).toHaveValue('');
+    // The composer centers in what the panel leaves, clear of it, and a press there keeps the panel open.
+    await settle(page);
+    const beside = (await box.boundingBox())!;
+    expect(beside.x + beside.width).toBeLessThanOrEqual((await panel.boundingBox())!.x);
+    await composer(page).click();
+    await expect(panel).toBeVisible();
+  });
+
+  test('a failed start keeps the draft, and sending it again is the same request', async ({ page }) => {
+    await openProject(page, 'Crew');
+    const ids: string[] = [];
+    await page.route('**/api/leads', async (route) => {
+      ids.push(route.request().postDataJSON().requestId);
+      if (ids.length === 1) await route.fulfill({ status: 500, json: { error: 'Codex did not start.' } });
+      else await route.continue();
+    });
+    await composer(page).fill('Try twice');
+    await composer(page).press('Enter');
+    await expect(page.getByText('Codex did not start.')).toBeVisible();
+    await expect(composer(page)).toHaveValue('Try twice');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Try twice' })).toBeVisible();
+    expect(ids[0]).toBe(ids[1]);
+  });
+
+  test('a first task asks for its project and lead before it is sent', async ({ page, request }) => {
+    const data = fixture();
+    data.leadDefault = null;
+    data.leadHosts!.codex.available = false;
+    await request.post('/__push', { data: { type: 'state', data } });
+    const box = page.getByRole('group', { name: 'New task' });
+    await composer(page).fill('Start here');
+    await box.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Crew', exact: true }).click();
+    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toHaveText('Choose Lead');
+    await box.getByRole('button', { name: 'Send', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Lead' });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    await expect(picker.getByRole('radio', { name: 'Codex' })).toBeDisabled();
+    await expect(picker.getByRole('radio', { checked: true })).toHaveCount(0);
+    expect(await sent(request, '/api/leads')).toEqual([]);
+    await picker.getByRole('radio', { name: 'Claude' }).click();
+    await picker.getByRole('radio', { name: 'Opus' }).click();
+    await picker.getByRole('radio', { name: 'High', exact: true }).click();
+    await lastBody(request, '/api/lead-default').toEqual({ host: 'claude', model: 'opus', effort: 'high' });
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(composer(page)).toBeFocused();
+    await composer(page).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Crew', exact: true, level: 1 })).toBeVisible();
+    expect(await sent(request, '/api/leads')).toMatchObject([{ project: '/workspace/Crew', host: 'claude', model: 'opus', effort: 'high' }]);
+  });
+
+  test('a new model drops an effort it does not take', async ({ page, request }) => {
+    const data = fixture();
+    data.leadDefault = { host: 'codex', model: 'gpt-6.2-sol', effort: 'high' };
+    await request.post('/__push', { data: { type: 'state', data } });
+    await composer(page).click();
+    await page.getByRole('button', { name: 'Lead', exact: true }).click();
+    await page.getByRole('radio', { name: 'GPT-6.2 Luna' }).click();
+    await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-luna' });
+  });
+
+  test('a quick question goes to a read-only worker, and an instruction starts nothing', async ({ page, request }) => {
+    await openProject(page, 'Crew');
+    const box = page.getByRole('group', { name: 'New task' });
+    await box.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Quick Question' }).click();
+    await expect(box.getByRole('button', { name: 'Lead', exact: true })).toHaveCount(0);
+    await composer(page).fill('이 코드는 어떻게 동작하나요?');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('dialog').locator('.facts')).toContainText('RoleQuestion');
+    expect(await sent(request, '/api/jobs')).toEqual([{ kind: 'delegate', ask: true, task: '이 코드는 어떻게 동작하나요?', cwd: '/workspace/Crew' }]);
+    await page.getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('button', { name: 'All projects' }).click();
+    await box.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Add to Instructions' }).click();
+    await expect(box.getByRole('button', { name: 'Project', exact: true })).toHaveText('Every Project');
+    await composer(page).fill('Keep this requirement');
+    await composer(page).press('Enter');
+    await expect(page.getByText('Added to the instructions')).toBeVisible();
+    expect(await sent(request, '/api/instructions')).toEqual([{ append: 'Keep this requirement', project: null }]);
+  });
+
+  test('images go with the task', async ({ page, request }) => {
+    await openProject(page, 'Crew');
+    const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await page.locator('input[type="file"]').setInputFiles([{ name: 'one.png', mimeType: 'image/png', buffer }, { name: 'two.png', mimeType: 'image/png', buffer }]);
+    await page.getByRole('button', { name: 'Remove one.png' }).click();
+    await composer(page).fill('Match this');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('list', { name: 'Conversation' })).toContainText('1 image');
+    expect(await sent(request, '/api/leads')).toMatchObject([{ images: [{ name: 'two.png', type: 'image/png', data: buffer.toString('base64') }] }]);
+  });
+
+  test('a mission an app lead owns names its model and opens the conversation, where approvals and replies are answered', async ({ page, request }) => {
+    const data = fixture();
+    const approval = { id: 'ask-1', tool: 'Bash', detail: 'git merge crew-cx-build', at: NOW - 30_000, canAllowForLead: true };
+    data.missions[0].owner = 'app-session';
+    data.missions[0].lead = 'claude';
+    // Its hooks report the same session, which must not count or show twice.
+    data.claude.push({ ...data.claude[0], id: 'app-session', title: 'Hook copy', state: 'waiting', waitingFor: 'Bash' });
+    data.leads = [lead({ state: 'waiting', approvals: [approval], latest: 'Reviewed cx-build.' })];
+    data.jobs = [data.jobs[0]];
+    await request.post('/__push', { data: { type: 'state', data } });
+    await request.post('/__push', { data: { type: 'leadEntry', data: { id: 'ld-1', entry: { seq: 1, at: NOW, kind: 'approval', approvalId: 'ask-1', tool: 'Bash', detail: approval.detail } } } });
+    const card = page.locator('[data-key="mission-1"]');
+    await expect(card.locator('.mission-meta')).toContainText('Led by Claude · Opus 5.5');
+    await expect(card).toContainText('Asks to run git merge crew-cx-build');
+    await expect(page.getByText('Hook copy')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '1 request needs your attention' })).toBeVisible();
+    await card.locator('.mission-meta').click();
+    const panel = page.getByRole('dialog', { name: 'Split the release checklist' });
+    await expect(panel.getByText('git merge crew-cx-build', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Allow', exact: true }).click();
+    await lastBody(request, '/api/leads/ld-1/decide').toEqual({ approvalId: 'ask-1', decision: 'approve' });
+    await expect(page.getByRole('button', { name: /needs your attention/ })).toHaveCount(0);
+    const reply = panel.getByRole('textbox', { name: 'Reply' });
+    await reply.fill('Push it too');
+    await reply.press('Enter');
+    await expect(panel.getByRole('list', { name: 'Conversation' })).toContainText('Push it too');
+    await expect(reply).toHaveValue('');
+    await panel.getByRole('radio', { name: 'Jobs 1' }).click();
+    await panel.locator('button[data-job="cx-build"]').click();
+    await expect(page.getByRole('dialog').locator('.facts')).toContainText('Implementation');
+  });
+
+  test('a lead with no mission has its own card, and releasing it leaves the command to resume it', async ({ page, request }) => {
+    await request.post('/__push', { data: { type: 'lead', data: lead({ state: 'idle', latest: 'Answered.' }) } });
+    await page.locator('[data-lead="ld-1"]').click();
+    const panel = page.getByRole('dialog', { name: 'Split the release checklist' });
+    await panel.getByRole('button', { name: 'Continue in Terminal' }).click();
+    await page.getByRole('dialog', { name: 'Continue in a terminal?' }).getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Resume Command' })).toBeVisible();
+    await expect(panel.getByRole('textbox')).toHaveCount(0);
+    await expect(page.locator('.page [data-lead="ld-1"]')).toHaveCount(0);
+  });
 });

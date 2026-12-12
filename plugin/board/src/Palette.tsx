@@ -32,7 +32,7 @@ export interface PaletteActions {
   go: (next: { project?: string; page?: Page }) => void;
   openJob: (id: string) => void;
   openSession: (id: string) => void;
-  newJob: () => void;
+  compose: () => void;
   settings: () => void;
   welcome: () => void;
 }
@@ -87,14 +87,14 @@ export function Palette({ state, names, projects, origin, close, actions }: {
   const notifyState = useClock(notificationPermission);
   const notifyOn = useClock(() => notifyState === 'granted' && notificationsWanted(), notifyState === 'granted');
   const locale = useLanguage();
-  // Offered when the top bar's New Job and the sidebar's Settings are.
-  const live = state.connection === 'live';
+  // Offered when the composer and the sidebar's Settings are.
+  const live = state.connection === 'live' && Boolean(state.leadHosts);
   const configured = Object.keys(state.roles).length > 0;
   const entries = useMemo(() => {
     const list: Entry[] = [];
     if (live) list.push({
-      id: 'new-job', group: 'Actions', title: t('New Job'), subtitle: t('Hand a task to an agent'), icon: AddRegular,
-      run: actions.newJob, preview: () => ({ eyebrow: t('Action'), lines: [t('Shortcut: N')], text: t('Give a command, ask a question, or add information for the crew.') }),
+      id: 'new-task', group: 'Actions', title: t('New Task'), subtitle: t('Give the crew a task'), icon: AddRegular,
+      run: actions.compose, preview: () => ({ eyebrow: t('Action'), lines: [t('Shortcut: N')] }),
     });
     if (configured) list.push({
       id: 'settings', group: 'Actions', title: t('Settings'), subtitle: t('Roles, model presets, and instructions'), icon: SettingsRegular,

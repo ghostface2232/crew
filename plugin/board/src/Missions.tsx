@@ -6,10 +6,10 @@ import {
   ChevronDown16Regular, ChevronDownRegular, ChevronRight16Regular, Clock16Regular, DismissCircleRegular,
   GaugeRegular, Merge16Regular, MoreHorizontalRegular,
 } from '@fluentui/react-icons';
-import type { JobSummary, BoardPull, ClaudeSession, Mission, PresetName, Snapshot } from './types.ts';
+import type { AppLead, JobSummary, BoardPull, ClaudeSession, Mission, PresetName, Snapshot } from './types.ts';
 import { actions, request } from './api.ts';
 import {
-  agentSummary, elapsed, jobLabel, jobRole, missionJobStep, missionLooksFinished, missionStep, missionStopPosition,
+  agentSummary, elapsed, jobLabel, jobRole, leadStatus, missionJobStep, missionLooksFinished, missionStep, missionStopPosition,
   missionStops, NAMES, pullIsStale, pullStatuses, roleLabel, sessionAgent,
 } from './model.ts';
 import { ActionStatus, AgentMark, Chip, Collapse, Elapsed, Icon, Menu, StatusIcon, sameItems, useAction, useFade, useClock, useLanguage } from './ui.tsx';
@@ -26,6 +26,50 @@ export const missionStateLabel = (state: Mission['state']) =>
 export const sessionStateLabel = (session: ClaudeSession) => session.stalled
   ? t('May be stuck')
   : ({ working: t('Working'), waiting: t('Waiting'), idle: t('Idle'), error: t('Error') })[session.state] ?? session.state;
+
+export const leadStateLabel = (lead: AppLead) =>
+  ({ starting: t('Working'), working: t('Working'), waiting: t('Needs you'), idle: t('Idle'), stopped: t('Released'), failed: t('Failed') })[lead.state];
+/** What a lead last said or is doing, in one line: what it needs from the user first. */
+export const leadLine = (lead: AppLead) =>
+  lead.approvals.length ? t('Asks to run {command}', { command: lead.approvals[0].detail.split('\n')[0] })
+    : lead.state === 'failed' && lead.error ? lead.error
+      : lead.latest || lead.phase;
+
+/** A lead with no open mission, such as one that has just started or answers a question. */
+export const LeadCard = memo(function LeadCard({ lead, model, projectName, selected, openLead, index }: {
+  lead: AppLead;
+  model?: string;
+  projectName?: string;
+  selected: boolean;
+  openLead: (id: string) => void;
+  index: number;
+}) {
+  useLanguage();
+  const line = leadLine(lead);
+  return (
+    <section
+      className="card mission lead-card"
+      data-lead={lead.id}
+      data-flip={`lead:${lead.id}`}
+      data-opens-panel=""
+      data-selected={selected || undefined}
+      style={{ '--i': index } as CSSProperties}
+      onClick={() => openLead(lead.id)}
+    >
+      <div className="mission-head">
+        <span className="mission-lead"><AgentMark agent={lead.host} size={20} /></span>
+        <div className="mission-heading">
+          <button className="title need-title" title={lead.title} onClick={(event) => { event.stopPropagation(); openLead(lead.id); }}>{lead.title}</button>
+          <p className="mission-meta" title={lead.root}>
+            {[t('Led by {agent}', { agent: NAMES[lead.host] }), model, projectName].filter(Boolean).join(' · ')}{' · '}<Elapsed start={lead.startedAt} end={lead.state === 'idle' ? lead.activeAt : undefined} />
+          </p>
+        </div>
+        <Chip state={leadStatus(lead)}>{leadStateLabel(lead)}</Chip>
+      </div>
+      {line && <p className="lead-line"><span className="secondary">{t('Lead')}</span> {line}</p>}
+    </section>
+  );
+});
 
 /** A job: the agent's mark leads, the kind and phase follow the title, then status and time. */
 export const JobRow = memo(function JobRow({ job, selected, openJob, kind, index = 0 }: {
@@ -276,6 +320,9 @@ export const MissionPanel = memo(function MissionPanel({
   selected,
   openJob,
   openSession,
+  appLead,
+  leadModel,
+  openLead,
   index = 0,
 }: {
   mission: Mission;
@@ -288,6 +335,10 @@ export const MissionPanel = memo(function MissionPanel({
   selected: string;
   openJob: (id: string) => void;
   openSession: (id: string) => void;
+  /** The lead when Crew runs it: the card then opens its conversation, and shows its latest line. */
+  appLead?: AppLead;
+  leadModel?: string;
+  openLead?: (id: string) => void;
   index?: number;
 }) {
   const language = useLanguage();
@@ -348,24 +399,30 @@ export const MissionPanel = memo(function MissionPanel({
       data-expanded={expanded || undefined}
       style={{ '--i': index } as CSSProperties}
       // A closed card opens from a click anywhere on it, as the app's does.
+      data-opens-panel={appLead ? '' : undefined}
+      data-selected={(appLead && selected === `lead:${appLead.id}`) || undefined}
       onClick={(event) => {
-        if (!expanded && !(event.target as Element).closest('a, button, [role="menu"]')) setExpanded(true);
+        if (!expanded && !appLead && !(event.target as Element).closest('a, button, [role="menu"]')) setExpanded(true);
       }}
     >
       <div
         className="mission-head"
         onClick={(event) => {
-          if (expanded && !(event.target as Element).closest('button, [role="menu"]')) setExpanded(false);
+          if ((event.target as Element).closest('button, [role="menu"]')) return;
+          if (appLead) openLead?.(appLead.id);
+          else if (expanded) setExpanded(false);
         }}
       >
         {leadAgent && <span className="mission-lead"><AgentMark agent={leadAgent} size={20} /></span>}
         <div className="mission-heading">
           <h2 className="title selectable fade-line" ref={fadeTitle} title={mission.title}>{mission.title}</h2>
-          <MissionMeta mission={mission} meta={meta} lead={leadAgent} />
+          <MissionMeta mission={mission} meta={meta} lead={leadAgent} model={leadModel} />
         </div>
         {/* One group, so the status and the menu move to a line of their own together. */}
         <span className="mission-controls">
-          <Chip state={active ? 'running' : mission.state}>{missionStateLabel(mission.state)}</Chip>
+          {active && appLead && leadStatus(appLead) !== 'working' && leadStatus(appLead) !== 'idle'
+            ? <Chip state={leadStatus(appLead)}>{leadStateLabel(appLead)}</Chip>
+            : <Chip state={active ? 'running' : mission.state}>{missionStateLabel(mission.state)}</Chip>}
           {(active || mission.state === 'abandoned') && (
             <Menu label={t('Mission options')} icon={MoreHorizontalRegular}>
               <button role="menuitem" disabled={locked} onClick={markDone}>
@@ -411,6 +468,11 @@ export const MissionPanel = memo(function MissionPanel({
           </button>
         </span>
       </div>
+      {active && appLead && leadLine(appLead) && (
+        <button className="lead-line" title={t('Open the conversation')} onClick={() => openLead?.(appLead.id)}>
+          <span className="secondary">{t('Lead')}</span> {leadLine(appLead)}
+        </button>
+      )}
       <Collapse open={expanded} className="mission-body">
         {mission.notes?.map((note, noteIndex) => (
           <p className="mission-note selectable" key={`${note.at}:${noteIndex}`}>{note.text}</p>
@@ -485,15 +547,16 @@ export const MissionPanel = memo(function MissionPanel({
   a.mission === b.mission && a.owner === b.owner && a.lead === b.lead &&
   a.projectName === b.projectName && a.index === b.index &&
   a.openJob === b.openJob && a.openSession === b.openSession &&
-  (a.selected === b.selected || (!a.jobs.some((job) => job.id === a.selected || job.id === b.selected) &&
+  a.appLead === b.appLead && a.leadModel === b.leadModel && a.openLead === b.openLead &&
+  (a.selected === b.selected || (!(a.appLead && [a.selected, b.selected].includes(`lead:${a.appLead.id}`)) && !a.jobs.some((job) => job.id === a.selected || job.id === b.selected) &&
     (!a.lead || (a.selected !== `session:${a.lead.id}` && b.selected !== `session:${a.lead.id}`)))) &&
   sameItems(a.jobs, b.jobs) && sameItems(a.missionJobs, b.missionJobs) &&
   (a.pulls === b.pulls || Boolean(a.pulls && b.pulls && sameItems(a.pulls, b.pulls))),
 );
 
-function MissionMeta({ mission, meta, lead }: { mission: Mission; meta: string; lead?: keyof typeof NAMES }) {
+function MissionMeta({ mission, meta, lead, model }: { mission: Mission; meta: string; lead?: keyof typeof NAMES; model?: string }) {
   const text = useClock((now) => elapsed((mission.endedAt ?? now) - mission.createdAt), mission.endedAt == null);
-  const content = [lead ? t('Led by {agent}', { agent: NAMES[lead] }) : null, text, meta].filter(Boolean).join(' · ');
+  const content = [lead ? t('Led by {agent}', { agent: NAMES[lead] }) : null, model, text, meta].filter(Boolean).join(' · ');
   const fade = useFade<HTMLParagraphElement>(content);
   return <p className="mission-meta fade-line" ref={fade} title={mission.root}>{content}</p>;
 }

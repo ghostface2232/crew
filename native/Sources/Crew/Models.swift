@@ -15,6 +15,8 @@ struct Job: Codable, Sendable, Identifiable, Equatable {
     var root: String?
     var mission: String?
     var missionStep: Int?
+    /// The lead session that handed it out; absent on a job sent without one.
+    var lead: String?
     var cwd: String
     var worktree: Worktree?
     var sessionId: String?
@@ -777,41 +779,58 @@ struct BoardState: Codable, Sendable, Equatable {
     var projects: [String: ProjectSettings]?
     /// Absent (nil) from a daemon that predates the setting.
     var turnTokenBudget: TurnTokenBudget?
+    /// Leads the daemon runs; absent, with the three after it, from a daemon that cannot start them.
+    var leads: [AppLead]?
+    /// Absent until the user has chosen.
+    var leadDefault: LeadChoice?
+    var leadHosts: [String: LeadHost]?
+    /// Folders added with Open Folder, which may have no work yet.
+    var openedProjects: [String]?
     var availableRoles: [RoleInfo] { roleInfo ?? RoleInfo.legacy }
     var editableRoleSettings: [String: RoleSetting] { roleSettings ?? roles.mapValues(RoleSetting.init) }
     func roleLabel(_ role: String) -> String {
         availableRoles.first { $0.role == role }?.localizedLabel ?? roleNames[role].map(localizedCrewLabel) ?? role.capitalized
     }
     var projectPaths: [String] {
-        Array(Set(jobs.map(\.projectPath) + missions.map(\.root) + claude.map(\.projectPath))).filter { !$0.isEmpty }.sorted()
+        let work = jobs.map(\.projectPath) + missions.map(\.root) + claude.map(\.projectPath) + (leads ?? []).map(\.projectPath)
+        return Array(Set(work + (openedProjects ?? []))).filter { !$0.isEmpty }.sorted()
     }
     /// Projects by their latest job, session, or mission activity, most recent first.
     var recentProjectPaths: [String] {
         var latest: [String: Double] = [:]
         let seen = jobs.map { ($0.projectPath, $0.activeAt) } + claude.map { ($0.projectPath, $0.activeAt) }
-            + missions.map { ($0.root, $0.updatedAt) }
+            + (leads ?? []).map { ($0.projectPath, $0.activeAt) } + missions.map { ($0.root, $0.updatedAt) }
         for (path, at) in seen where !path.isEmpty { latest[path] = latest[path].map { max($0, at) } ?? at }
         return latest.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
     }
     var waitingJobs: [Job] { jobs.filter(\.waitsOnUser).sorted { ($0.waiting?.since ?? 0) < ($1.waiting?.since ?? 0) } }
-    var waitingSessions: [ClaudeSession] { claude.filter { $0.state == "waiting" } }
-    var pendingCount: Int { waitingJobs.count + waitingSessions.count }
+    var waitingSessions: [ClaudeSession] { ownSessions.filter { $0.state == "waiting" } }
+    var pendingCount: Int { waitingProjectPaths.count }
+    /// The project of every request waiting on the user, one for each request.
+    var waitingProjectPaths: [String] {
+        waitingJobs.map(\.projectPath) + waitingSessions.map(\.projectPath)
+            + waitingLeads.flatMap { lead in lead.approvals.map { _ in lead.projectPath } }
+    }
 
     /// Whether this differs from `old` in what is shown where. Running jobs and sessions rewrite their
     /// status line, clock, and counters many times a second in place; any other change may add, remove, or
     /// move something.
     func rearranges(_ old: BoardState) -> Bool {
-        guard jobs.count == old.jobs.count, claude.count == old.claude.count else { return true }
+        let leads = leads ?? [], oldLeads = old.leads ?? []
+        guard jobs.count == old.jobs.count, claude.count == old.claude.count, leads.count == oldLeads.count else { return true }
         if zip(jobs, old.jobs).contains(where: { $0 != $1 && $0.placed != $1.placed }) { return true }
         if zip(claude, old.claude).contains(where: { $0 != $1 && $0.placed != $1.placed }) { return true }
+        if zip(leads, oldLeads).contains(where: { $0 != $1 && $0.placed != $1.placed }) { return true }
         var rest = self, before = old
+        rest.leads = nil; before.leads = nil
         rest.jobs = []; before.jobs = []
         rest.claude = []; before.claude = []
         return rest != before
     }
 
     func leadRow(for mission: Mission) -> ClaudeSession? {
-        guard mission.state == "active", let owner = claude.first(where: { $0.id == mission.owner }),
+        // An app lead has its own line on the card, in place of its session's row.
+        guard mission.state == "active", lead(ofSession: mission.owner) == nil, let owner = claude.first(where: { $0.id == mission.owner }),
               owner.leadMission(in: missions)?.id == mission.id else { return nil }
         return owner
     }
@@ -835,6 +854,12 @@ struct BoardState: Codable, Sendable, Equatable {
             let change = try decoder.decode(SessionChange.self, from: event.data)
             if change.removed == true { claude.removeAll { $0.id == change.session.id } }
             else { upsert(&claude, change.session) }
+        case "lead":
+            var items = leads ?? []
+            upsert(&items, try decoder.decode(AppLead.self, from: event.data))
+            leads = items
+        case "leadDefault": leadDefault = try decoder.decode(LeadChoice?.self, from: event.data)
+        case "openedProjects": openedProjects = try decoder.decode([String].self, from: event.data)
         case "usage": usage = try decoder.decode(Usage.self, from: event.data)
         case "preset":
             let change = try decoder.decode(PresetState.self, from: event.data)

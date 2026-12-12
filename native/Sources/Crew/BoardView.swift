@@ -747,7 +747,7 @@ struct NeedsYouView: View {
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil {
-                    Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)
+                    AnswerElsewhere(agent: session.agent)
                 }
             }
         }
@@ -848,6 +848,7 @@ struct ProjectSidebar: View {
         let projects = store.projects
         // A project's pages show only its own requests, so the sidebar says which other projects have one, as the board's does.
         let waiting = Set(store.state.waitingJobs.map(\.projectPath) + store.state.waitingSessions.map(\.projectPath))
+        let working = Set(store.state.jobs.filter { $0.state == "running" }.map(\.projectPath) + store.state.claude.filter { $0.state == "working" }.map(\.projectPath))
         List(selection: Binding<String?>(
             get: { store.project },
             set: { path in store.project = path ?? "" }
@@ -857,10 +858,10 @@ struct ProjectSidebar: View {
             // Pinned projects leave the list below, so each project is in one place and one row is selected.
             let rest = projects.filter { !pinned.contains($0) }
             if !pinned.isEmpty {
-                Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, pinned: true) } }
+                Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: true) } }
             }
             if !rest.isEmpty {
-                Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, pinned: false) } }
+                Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: false) } }
             }
         }
         .listStyle(.sidebar)
@@ -901,7 +902,7 @@ struct ProjectSidebar: View {
         }
         .navigationSplitViewColumnWidth(min: WorkspaceStyle.sidebarWidth.min, ideal: WorkspaceStyle.sidebarWidth.ideal, max: WorkspaceStyle.sidebarWidth.max)
     }
-    @ViewBuilder private func row(_ path: String, among projects: [String], waiting: Set<String>, pinned: Bool) -> some View {
+    @ViewBuilder private func row(_ path: String, among projects: [String], waiting: Set<String>, working: Set<String>, pinned: Bool) -> some View {
         let name = projectName(path, among: projects)
         let pin = pinned ? String(localized: "Unpin Project") : String(localized: "Pin Project")
         let menu = RowMenu(items: [
@@ -911,7 +912,7 @@ struct ProjectSidebar: View {
             store.state.projects != nil ? .separator : nil,
             .init(title: String(localized: "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) },
         ].compactMap { $0 }, open: Binding(get: { menuTarget == path }, set: { menuTarget = $0 ? path : nil }))
-        ProjectRow(name: name, icon: ProjectIcons.symbol(store.state.projects?[path]?.icon), waiting: waiting.contains(path))
+        ProjectRow(name: name, icon: ProjectIcons.symbol(store.state.projects?[path]?.icon), waiting: waiting.contains(path), working: working.contains(path))
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             .overlay(menu)
             // The row's insets lie outside the content, so the background catches right-clicks there too.
@@ -999,21 +1000,22 @@ private struct RowMenu: NSViewRepresentable {
     }
 }
 
-/// A project in the sidebar, with a dot while one of its agents waits on the user.
+/// A project in the sidebar, with a dot while one of its agents waits on the user or, failing that, works, as on the board.
 private struct ProjectRow: View {
     var name: String
     var icon: String
     var waiting: Bool
+    var working: Bool
     @Environment(\.backgroundProminence) private var prominence
     var body: some View {
         HStack(spacing: Space.s) {
             // Outlined and in one color, as in the icon picker, whatever the list asks for.
             Label(name, systemImage: icon).symbolVariant(.none).symbolRenderingMode(.monochrome)
-            if waiting {
+            if waiting || working {
                 Spacer(minLength: 0)
                 // White on the selected row's accent, as the Settings sidebar's update dot turns.
-                Circle().fill(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(Palette.warning))
-                    .frame(width: Symbol.indicator, height: Symbol.indicator).accessibilityLabel("Needs you")
+                Circle().fill(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(waiting ? Palette.warning : Palette.accent))
+                    .frame(width: Symbol.indicator, height: Symbol.indicator).accessibilityLabel(waiting ? Text("Needs you") : Text("Working"))
             }
         }
     }

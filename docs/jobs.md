@@ -152,7 +152,7 @@ Related tests include `test/jobs.test.ts`, `test/worktrees.test.ts`, `test/gc.te
 
 ## History
 
-- 2026-12-12: The progress card no longer skips repeated height reports. That check was added the same day on a guess about the shaking, but the shaking came from two heights reported by turns, which passed it. The margin before rounding ([progress card](#progress-card)) replaced it.
+- 2026-12-12: The progress card no longer skips repeated height reports. That check was added on 2026-12-09 on a guess about the shaking, but the shaking came from two heights reported by turns, which passed it. The margin before rounding ([progress card](#progress-card)) replaced it.
 - On 2026-11-25, base checks began sharing only a running comparison because local includes can change between runs on the same commit.
 - 2026-11-24: Scope targets keep forward slashes on Windows; with backslashes, every file under a directory target was reported as out of scope.
 - 2026-11-20: Added hex-suffixed Antigravity worker tool title matching and Codex MCP startup failure notes.

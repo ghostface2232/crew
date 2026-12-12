@@ -1735,7 +1735,7 @@ test('each job goes to its role\'s holder, gets the role\'s brief, and refuses a
   assert.match(release.instructions, /# This job: release preparation[^]*Do not push, tag, publish/);
   const fix = await jobs.create({ kind: 'delegate', role: 'fix', cwd: repo, task: 'fix the two findings', isolation: 'in_place' });
   assert.deepEqual([fix.role, fix.agent], ['fix', 'codex']);
-  assert.match(fix.instructions, /# Role: supporting engineer[^]*# This job: fixing review findings[^]*hides the symptom/);
+  assert.match(fix.instructions, /# Role: supporting engineer[^]*# This job: fixing review findings[^]*Do not hide a symptom/);
   // A review that runs the app is the verify role, so it can go to an agent that runs commands while static review does not.
   const verify = await jobs.create({ kind: 'review', cwd: repo, review, runsApp: true });
   assert.deepEqual([verify.role, verify.agent], ['verify', 'codex']);
@@ -2351,7 +2351,7 @@ for (const agent of ['codex', 'antigravity'] as const) {
     assert.equal(job.rounds, undefined);
     assert.match(job.instructions, /^# Role: question responder/);
     assert.match(job.instructions, /Change nothing in the repository or anywhere else\. If you were given a directory of your own, checks may write there and only there/);
-    assert.match(job.instructions, /Give the answer as your final message/);
+    assert.match(job.instructions, /Answer in your final message/);
     // Antigravity cannot run commands in a question, so it has nothing to start on the shared machine.
     if (agent === 'codex') assert.match(job.instructions, /# This machine is shared/);
     else assert.doesNotMatch(job.instructions, /# This machine is shared/);

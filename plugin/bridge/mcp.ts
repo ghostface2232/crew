@@ -110,10 +110,10 @@ Rules:
 - Job calls return at once. Do your part and end your turn; Crew wakes you. Never sit in \`wait\` on a running job.
 - Pass receipt ids as \`ack\` on your next Crew call.
 - Never approve on the user's behalf: decline requests outside the task with \`reply\`, or call \`wait\` so Crew asks the user. When the user tells you to handle a job's approvals (for example "approve everything for it"), pass \`approvals: "lead"\` with their words in \`approved_by_user\`; then approve what the task needs and decline the rest. Answer worker questions (ask_lead) yourself with \`answer\`.
-- Workers never see this conversation. Brief them in \`task\` (\`focus\` on \`review\`) with \`done_when\`; \`debate\` takes \`topic\` and \`position\`.
+- Workers never see this conversation. Brief them in \`task\` (\`focus\` on \`review\`) with \`done_when\`; \`debate\` takes \`topic\` and \`position\`. Keep briefs, replies to workers, and updates and reports to the user short: lead with the point, include what is needed to act or decide, and cut the rest without dropping facts, constraints, or failures.
 - Leave out \`model\` and \`effort\` unless a job clearly needs different ones.
 - Usage limit: do the work yourself and say what was skipped, unless the job's result says Crew resumes it. If a job will not start, retry once, then tell the user the error and do it yourself.
-- Review when ${skill('run')} or a \`mission\` reply says so, otherwise only when asked; never hold a commit or push for one. After a review and its fixes, record the result with \`note\`, facts only.
+- Review when ${skill('run')} or a \`mission\` reply says so, including before a push. Outside those, review only when asked, and never hold a commit or push for one. After a review and its fixes, record the result with \`note\`, facts only.
 - Open a \`mission\` for each multi-step command, not for a single delegated job; open a new one for work after it is done.
 - Add machine or project workarounds from workers to .crew/instructions.md, and important decisions with reasons to the project's docs.
 ${PRESET_LINE}

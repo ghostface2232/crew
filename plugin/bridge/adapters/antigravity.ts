@@ -117,7 +117,7 @@ class Turn {
 
 type PromptAnswer = { res?: any; error?: Error; refused?: boolean };
 
-type ToolCall = { kind?: string; title?: string; locations?: { path?: string }[]; rawInput?: unknown; _meta?: { mcpServerName?: string; mcpToolName?: string } };
+type ToolCall = { name?: string; kind?: string; title?: string; locations?: { path?: string }[]; rawInput?: unknown; _meta?: { mcpServerName?: string; mcpToolName?: string } };
 
 /** The user's answer to a request; null when it can no longer be answered. */
 interface Answer {
@@ -760,7 +760,7 @@ export class AntigravityAdapter implements Adapter {
     if (typeof id !== 'string') return;
     const call = turn.calls.get(id) ?? { mode: session.mode?.id };
     // An ACP update replaces the fields it carries.
-    for (const key of ['kind', 'title', 'locations', 'rawInput', '_meta'] as const) if (update[key] !== undefined) (call as any)[key] = update[key];
+    for (const key of ['name', 'kind', 'title', 'locations', 'rawInput', '_meta'] as const) if (update[key] !== undefined) (call as any)[key] = update[key];
     turn.calls.set(id, call);
     // agy reports a call as in progress before it asks, so only a completed one is known to have run unasked. A failed
     // one may never have run, and calls end failed when the turn is cancelled.
@@ -1330,6 +1330,21 @@ function commandGrantKey({ program, subcommand, cwd }: Grant): string | undefine
   }
 }
 
+const CREW_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'];
+const CREW_TITLE = new RegExp(`^(?:Run )?mcp_crew_(?:[0-9a-f]{8}_)?(?:${CREW_TOOLS.join('|')})$`);
+
+/**
+ * Whether agy 1.5.29 is calling one of Crew's tools: it sends every MCP call as an `execute` named `call_mcp_tool`, with
+ * the server and tool in the input alone. Its shell commands are named `run_command`, so the name keeps the two apart.
+ */
+function callsCrewTool(toolCall: ToolCall): boolean {
+  const input = toolCall.rawInput;
+  if (toolCall.name !== 'call_mcp_tool' || toolCall.kind !== 'execute' || input === null || typeof input !== 'object') return false;
+  const { ServerName: server, ToolName: tool } = input as Record<string, unknown>;
+  return typeof server === 'string' && /^crew(?:_[0-9a-f]{8})?$/.test(server)
+    && typeof tool === 'string' && CREW_TOOLS.includes(tool) && toolCall.title === `MCP Tool ${tool}`;
+}
+
 /**
  * Role policy for a permission request.
  * - Reading, searching, and thinking are allowed for every role.
@@ -1342,7 +1357,7 @@ function commandGrantKey({ program, subcommand, cwd }: Grant): string | undefine
  * - A read-only job changes nothing whatever its role: a question is answered by the engineer, with a reviewer's limits.
  */
 export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly = false, confined = false, platform: NodeJS.Platform = process.platform): 'allow' | 'ask' | { refuse: string } {
-  if (toolCall._meta?.mcpServerName === 'crew' && ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'].includes(toolCall._meta.mcpToolName ?? '')) return 'allow';
+  if (toolCall._meta?.mcpServerName === 'crew' && CREW_TOOLS.includes(toolCall._meta.mcpToolName ?? '')) return 'allow';
   const kind = toolCall.kind ?? 'other';
   // The daemon's secret is not a worker's to read, whatever the role. Commands are the user's to approve as before.
   const secret = tokenFile(HOME);
@@ -1353,8 +1368,8 @@ export function decide(role: JobKind, cwd: string, toolCall: ToolCall, readOnly 
   // each job's server is another one named crew to it: from the second on it tells them apart by eight hex digits in the name.
   const input = toolCall.rawInput;
   const command = typeof input === 'string' || (input !== null && typeof input === 'object' && COMMAND_FIELDS.some((field) => field in input));
-  if (!toolCall._meta?.mcpServerName && !toolCall._meta?.mcpToolName && kind === 'other' && !command
-    && /^(?:Run )?mcp_crew_(?:[0-9a-f]{8}_)?(?:ask_lead|lead_answers|siblings|search|recent_changes|rate)$/.test(toolCall.title ?? '')) return 'allow';
+  if (!toolCall._meta?.mcpServerName && !toolCall._meta?.mcpToolName && !command
+    && (callsCrewTool(toolCall) || kind === 'other' && CREW_TITLE.test(toolCall.title ?? ''))) return 'allow';
   if (PASSIVE_KINDS.includes(kind)) return 'allow';
   if (kind === 'switch_mode') return { refuse: kind };
   if (readOnly && role !== 'review') return { refuse: kind === 'edit' ? 'edit in a read-only job' : kind };

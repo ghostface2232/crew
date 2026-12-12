@@ -250,6 +250,25 @@ test('a Crew title cannot disguise an Antigravity command', () => {
   }
 });
 
+test('agy 1.5.29 reaches the Crew tools through call_mcp_tool, and nothing else does', () => {
+  // As agy sent it on 2026-12-12, for the first job's server and for a later one's.
+  const call = (input: object = {}, rest: object = {}) => ({
+    name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool search', rawInput: { Arguments: { pattern: 'x' }, ServerName: 'crew', ToolName: 'search', ...input }, ...rest,
+  });
+  const refused = [
+    call({ ServerName: 'other' }), call({ ServerName: 'crew_other' }), call({ ServerName: 'crew_4444fb90_x' }),
+    call({ ToolName: 'browser' }, { title: 'MCP Tool browser' }), call({ ToolName: 'rate' }),
+    call({ CommandLine: 'rm -rf ~' }), call({}, { name: 'run_command' }), call({}, { name: undefined }), call({}, { kind: 'edit' }),
+    call({}, { _meta: { mcpServerName: 'other', mcpToolName: 'search' } }), call({}, { rawInput: null }),
+  ];
+  for (const role of ['delegate', 'review', 'polish'] as const) {
+    for (const readOnly of [false, true]) {
+      for (const ServerName of ['crew', 'crew_4444fb90']) assert.equal(decide(role, '/workspace', call({ ServerName }), readOnly), 'allow');
+      for (const request of refused) assert.notEqual(decide(role, '/workspace', request, readOnly), 'allow', JSON.stringify({ role, readOnly, request }));
+    }
+  }
+});
+
 test('Windows batch paths cannot expand environment variables', async (t) => {
   const { agentCommand } = await import('../plugin/bridge/config.ts');
   for (const bin of ['C:\\%AGENT%\\codex.cmd', 'agy%.BAT']) {

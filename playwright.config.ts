@@ -41,10 +41,16 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
-  projects: PROJECTS.map(({ name, use }, index) => ({
-    name,
-    use: { ...use, viewport: { width: 1440, height: 1000 }, baseURL: url(index) },
-  })),
+  projects: [
+    ...PROJECTS.map(({ name, use }, index) => ({
+      name,
+      testIgnore: 'card.spec.ts',
+      use: { ...use, viewport: { width: 1440, height: 1000 }, baseURL: url(index) },
+    })),
+    // `deviceScaleFactor` lays a page out as at 100%, which hides the rounding a scaled display brings, so the browser itself
+    // starts at 150%. That needs a page without an emulated size.
+    { name: 'scaled', testMatch: 'card.spec.ts', use: { viewport: null, launchOptions: { args: ['--force-device-scale-factor=1.5'] } } },
+  ],
   webServer: PROJECTS.map(({ plugin }, index) => ({
     command: 'node test/e2e/server.ts',
     url: `${url(index)}/api/state`,

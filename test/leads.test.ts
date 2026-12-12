@@ -65,6 +65,14 @@ read.on('line', line => {
         Permission: ['item/permissions/requestApproval', { permissions: { network: { enabled: true } } }],
         MCP: ['mcpServer/elicitation/request', { serverName: 'sample', mode: 'form', arguments: { item: 'value' },
           _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'sample_tool' } }],
+        'Long command': ['item/commandExecution/requestApproval', { command: 'echo ' + 'a'.repeat(9000) + '; echo END' }],
+        'Long files': ['item/fileChange/requestApproval', { files: [...Array(150).fill('/outside/' + 'b'.repeat(40)), '/outside/END'] }],
+        'Long permission': ['item/permissions/requestApproval', { permissions: { fileSystem: {
+          entries: [...Array(150).fill({ access: 'read', path: { path: '/outside' } }), { access: 'write', path: { path: '/outside/END' } }] } } }],
+        'Long MCP': ['mcpServer/elicitation/request', { serverName: 'sample', mode: 'form',
+          arguments: { a: 'c'.repeat(9000), env: { b: { c: { d: { e: { f: { g: 'END' } } } } } } },
+          _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'sample_tool' } }],
+        'Huge command': ['item/commandExecution/requestApproval', { command: 'echo ' + 'a'.repeat(70000) }],
         Unknown: ['item/newProtocol/requestApproval', {}],
       };
       if (requests[text]) {
@@ -620,6 +628,24 @@ test('Codex relays file, permission and MCP requests and completes an unknown re
   ]);
   assert.equal(answers[3].error.code, -32601);
   assert.ok(ended.entries.some((entry: any) => entry.kind === 'error' && /item\/newProtocol/.test(entry.text)));
+});
+
+test('a Codex approval shows the whole action, and one too long to show is declined', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const { id } = await h.start('codex');
+  await h.idle(id, 1);
+  for (const [index, request] of ['Long command', 'Long files', 'Long permission', 'Long MCP'].entries()) {
+    await h.send(id, request);
+    const [approval] = (await until(() => h.get(id), (lead) => lead.state === 'waiting')).approvals;
+    assert.match(approval.detail, /END/, request);
+    assert.doesNotMatch(approval.detail, /truncated/, request);
+    await h.post(`/api/leads/${id}/decide`, { approvalId: approval.id, decision: 'deny' });
+    await h.idle(id, index + 2);
+  }
+  await h.send(id, 'Huge command');
+  await h.idle(id, 6);
+  assert.deepEqual(h.log().filter((event) => event.method === 'decided').at(-1).response, { decision: 'decline' });
 });
 
 test('Claude opens an approval turn after its background task, ahead of queued messages and news', async (t) => {

@@ -173,7 +173,7 @@ export class CodexAppLead implements LeadHost {
       case 'item/started': {
         const item = p.item;
         if (!item?.id) break;
-        run.items.set(item.id, { type: item.type, server: item.server, tool: item.tool, input: inputText(item.arguments), files: fileList(item.changes) });
+        run.items.set(item.id, { type: item.type, server: item.server, tool: item.tool, input: inputText(item.arguments, Infinity), files: fileList(item.changes, Infinity) });
         if (item.type === 'commandExecution') ctl.phase(`Running ${item.command}`);
         if (item.type === 'mcpToolCall') ctl.phase(`Using ${item.server}.${item.tool}`);
         if (item.type === 'reasoning') ctl.phase('Thinking');
@@ -209,7 +209,7 @@ export class CodexAppLead implements LeadHost {
     switch (method) {
       case 'item/commandExecution/requestApproval': {
         const deny = p.kind === 'writeStdin' ? 'cancel' : 'decline';
-        const { command, network, description } = commandApproval(p, '');
+        const { command, network, description } = commandApproval(p, '', Infinity);
         if ((!command && !network) || (p.availableDecisions && !p.availableDecisions.includes('accept'))) {
           run?.ctl.note(`Crew declined a command approval without an exact action or an acceptance option. ${description}`);
           return { decision: p.availableDecisions && !p.availableDecisions.includes('decline') ? 'cancel' : deny };
@@ -220,11 +220,11 @@ export class CodexAppLead implements LeadHost {
         return answer ? { decision: answer.stopped ? 'cancel' : answer.approved ? 'accept' : deny } : undefined;
       }
       case 'item/fileChange/requestApproval': {
-        const answer = await ask('File change', `Write files: ${p.files ? fileList(p.files) : item?.files ?? fileList(undefined)}${p.grantRoot ? `\nGrant root: ${detail(p.grantRoot)}` : ''}`);
+        const answer = await ask('File change', `Write files: ${p.files ? fileList(p.files, Infinity) : item?.files ?? fileList(undefined)}${p.grantRoot ? `\nGrant root: ${p.grantRoot}` : ''}`);
         return answer ? { decision: answer.stopped ? 'cancel' : answer.approved ? 'accept' : 'decline' } : undefined;
       }
       case 'item/permissions/requestApproval': {
-        const answer = await ask('Permissions', permissionText(p.permissions));
+        const answer = await ask('Permissions', permissionText(p.permissions, Infinity));
         return answer ? permissionResponse(p, answer.approved) : undefined;
       }
       case 'mcpServer/elicitation/request': {
@@ -232,7 +232,7 @@ export class CodexAppLead implements LeadHost {
           run?.ctl.note(`Crew declined an unsupported MCP request: ${toolRequest(p, item)}.`);
           return { action: 'decline', content: null, _meta: null };
         }
-        const answer = await ask(`MCP · ${p.serverName ?? 'unknown server'}`, toolRequest(p, item));
+        const answer = await ask(`MCP · ${p.serverName ?? 'unknown server'}`, toolRequest(p, item, Infinity));
         if (!answer) return;
         return { action: answer.stopped ? 'cancel' : answer.approved ? 'accept' : 'decline', content: answer.approved ? {} : null, _meta: null };
       }

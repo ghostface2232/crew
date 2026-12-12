@@ -105,7 +105,8 @@ export class CodexAppLead implements LeadHost {
     if (!peer || !threadId) throw new Error('Codex is no longer running.');
     const run: Run = { ctl, done: Promise.withResolvers(), items: new Map(), requests: new Map() };
     this.run = run;
-    ctl.model(this.model, this.effort);
+    // The thread reports its own effort; the one chosen goes with each turn.
+    ctl.model(this.model, this.lead.effort ?? this.effort);
     const start = peer.request('turn/start', {
       threadId, input: wireInput(input), effort: this.lead.effort ?? null, approvalsReviewer: 'user',
     }, RPC_TIMEOUT_MS, ctl.signal).then((reply) => {

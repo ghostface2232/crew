@@ -282,6 +282,15 @@ function harness(t: TestContext, mode: 'default' | 'bypassPermissions' = 'defaul
     get delivery() { return delivery; }, get claude() { return claude; }, get leads() { return leads; }, get missions() { return missions; } };
 }
 
+test('a Codex lead shows the effort it was given, and what Codex reports without one', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const plain = await h.start('codex');
+  assert.equal((await h.idle(plain.id, 1)).resolvedEffort, 'medium');
+  const chosen = await h.post('/api/leads', { host: 'codex', effort: 'low', text: 'Hello', project: h.project, requestId: 'low' });
+  assert.equal((await h.idle(chosen.id, 1)).resolvedEffort, 'low');
+});
+
 test('a retried start and message stay idempotent across concurrent requests and restart', async (t) => {
   const h = harness(t);
   await h.open();

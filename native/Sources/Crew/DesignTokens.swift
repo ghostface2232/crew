@@ -177,6 +177,8 @@ enum WorkspaceStyle {
     /// A message being typed grows to this height, then scrolls.
     static let composerTextHeight: CGFloat = 220
     static let replyTextHeight: CGFloat = 120
+    /// What a lead asks to run scrolls past this height, with its buttons in reach below.
+    static let approvalTextHeight: CGFloat = 240
     /// The popover that picks the lead, and its list of models.
     static let leadPickerWidth: CGFloat = 320
     static let leadPickerListHeight: CGFloat = 200

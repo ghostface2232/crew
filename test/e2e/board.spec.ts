@@ -2499,6 +2499,23 @@ test.describe('leads started from the board', () => {
     expect(ids[0]).toBe(ids[1]);
   });
 
+  test('a task still being sent when its project is left and opened again is sent once', async ({ page, request }) => {
+    const held = Promise.withResolvers<void>();
+    await page.route('**/api/leads', async (route) => { await held.promise; await route.continue(); });
+    await openProject(page, 'Crew');
+    await composer(page).fill('Only once');
+    await composer(page).press('Enter');
+    await page.getByRole('navigation', { name: 'Projects' }).getByRole('button').first().click();
+    await expect(composer(page)).toHaveValue('');
+    await openProject(page, 'Crew');
+    await expect(composer(page)).toHaveValue('Only once');
+    await expect(composer(page)).toBeDisabled();
+    held.resolve();
+    await expect(page.getByRole('dialog', { name: 'Only once' })).toBeVisible();
+    await expect(composer(page)).toHaveValue('');
+    expect(await sent(request, '/api/leads')).toHaveLength(1);
+  });
+
   test('a first task asks for its project and lead before it is sent', async ({ page, request }) => {
     const data = fixture();
     data.leadDefault = null;
@@ -2555,7 +2572,8 @@ test.describe('leads started from the board', () => {
     await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-sol', effort: efforts.at(-1) });
     // Saved once, where the drag ended.
     expect(await sent(request, '/api/lead-default')).toHaveLength(1);
-    await bar.press('ArrowLeft');
+    // The drag left the focus on the bar.
+    await page.keyboard.press('ArrowLeft');
     await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-sol', effort: efforts.at(-2) });
     await page.getByRole('button', { name: 'Use Default' }).click();
     await lastBody(request, '/api/lead-default').toEqual({ host: 'codex', model: 'gpt-6.2-sol' });

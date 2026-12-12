@@ -11,7 +11,10 @@ struct LeadAskView: View {
             Text(approval.reason ?? String(localized: "The lead wants to use \(approval.tool)")).font(Typeface.headline).lineSpacing(Space.xs)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
-            Text(approval.detail).font(Typeface.codeSmall).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).inset()
+            ScrollView {
+                Text(approval.detail).font(Typeface.codeSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: WorkspaceStyle.approvalTextHeight).fixedSize(horizontal: false, vertical: true).inset()
             GlassEffectContainer(spacing: Space.xs) {
                 ActionRow {
                     decision(String(localized: "Deny"), "xmark", "deny", prominent: false)
@@ -257,6 +260,6 @@ private struct LeadReplyField: View {
         .overlay(shape.strokeBorder(focused ? Palette.accent : WorkspaceStyle.hairline, lineWidth: focused ? WorkspaceStyle.focusOutline : 1))
         .contentShape(shape).onTapGesture { focusRequest += 1 }
         .background { TypingArea(active: focused) }
-        .disabled(!store.connected)
+        .disabled(sending || !store.connected)
     }
 }

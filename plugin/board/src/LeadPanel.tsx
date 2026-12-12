@@ -16,7 +16,7 @@ export function LeadAsk({ lead, approval }: { lead: AppLead; approval: LeadAppro
   const live = useSyncExternalStore(board.subscribe, () => board.getSnapshot().connection === 'live');
   const locked = state.pending || state.accepted || !live;
   const decide = (decision: 'approve' | 'deny' | 'allow_for_lead') => void actions.run(key, async () => {
-    board.receive('lead', withoutEntries(await request<AppLead>(`/api/leads/${lead.id}/decide`, { approvalId: approval.id, decision })));
+    board.receiveLead(await request<AppLead>(`/api/leads/${lead.id}/decide`, { approvalId: approval.id, decision }));
   });
   return (
     <div className="answer">
@@ -31,12 +31,6 @@ export function LeadAsk({ lead, approval }: { lead: AppLead; approval: LeadAppro
     </div>
   );
 }
-/** A lead's own routes answer with its conversation, which the panel keeps apart from the list the stream updates. */
-function withoutEntries(answer: AppLead & { entries?: LeadEntry[] }): AppLead {
-  const { entries: _, ...lead } = answer;
-  return lead;
-}
-
 const DECISIONS = translated(() => ({ approved: t('Allowed'), allowed: t('Allowed'), denied: t('Denied'), expired: t('No longer needed') }));
 const Entry = memo(function Entry({ entry, lead, news, openJob }: {
   entry: LeadEntry;
@@ -122,8 +116,10 @@ export function LeadPanel({ id, state, close, openJob }: { id: string; state: Sn
   const { revision } = state;
   useEffect(() => {
     const abort = new AbortController();
+    const before = board.getSnapshot().leadLog?.[id];
     request<AppLead & { entries: LeadEntry[] }>(`/api/leads/${id}`, undefined, abort.signal).then((answer) => {
       setFetched(answer.entries);
+      board.settleLog(id, before);
       setError('');
     }, (cause: Error) => { if (!abort.signal.aborted) setError(cause.message); });
     return () => abort.abort();
@@ -144,7 +140,7 @@ export function LeadPanel({ id, state, close, openJob }: { id: string; state: Sn
   const jobs = state.jobs.filter((job) => (job.mission && owned.has(job.mission)) || (lead.session && job.lead === lead.session)).sort((a, b) => b.createdAt - a.createdAt);
   const act = (route: 'stop' | 'release') => void actions.run(actKey, async () => {
     const answer = await request<AppLead | { lead: AppLead }>(`/api/leads/${id}/${route}`, {});
-    board.receive('lead', withoutEntries('lead' in answer ? answer.lead : answer));
+    board.receiveLead('lead' in answer ? answer.lead : answer);
   }, { once: false, done: '' });
   const release = async () => {
     if (await ask(t('Continue in a terminal?'), t('Continue'), t('You can no longer reply to this lead from here.'))) act('release');
@@ -191,7 +187,7 @@ export function LeadPanel({ id, state, close, openJob }: { id: string; state: Sn
                 disabled={!live}
                 draft={draft}
                 setDraft={setDraft}
-                onSend={async (text) => board.receive('lead', withoutEntries(await requestOnce<AppLead>(`/api/leads/${id}/messages`, { text })))}
+                onSend={async (text) => board.receiveLead(await requestOnce<AppLead>(`/api/leads/${id}/messages`, { text }))}
               />
               <ReplyError actionKey={replyKey} />
             </>

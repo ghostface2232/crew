@@ -1,5 +1,5 @@
 import { jobSummary } from '../../bridge/job-summary.ts';
-import type { AppLead, BoardJob, JobSummary, LeadEntry, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
+import type { AppLead, BoardJob, JobSummary, LeadChoice, LeadEntry, BoardPull, BoardState, ClaudeSession, CrewEvent, Mission, ProjectSettings, Snapshot } from './types.ts';
 import { onUnauthorized, stream } from './api.ts';
 import type { Notifier } from './notify.ts';
 
@@ -139,6 +139,8 @@ export class BoardStore {
           turnTokenBudget: state.turnTokenBudget,
           projects: state.projects,
           connection: 'live',
+          leadLog: current.leadLog,
+          pickedLead: current.pickedLead,
           revision: current.revision + 1,
           clockSkew: state.now - Date.now(),
         }, {});
@@ -224,6 +226,37 @@ export class BoardStore {
   receiveReply(job: BoardJob) {
     const held = this.snapshot.jobs.find((item) => item.id === job.id);
     if (!held || job.seq > held.seq) this.receive('job', jobSummary(job));
+  }
+  /** Likewise for a lead: every change to one moves `activeAt`, and the stream brings each change too. */
+  receiveLead({ entries: _, ...lead }: AppLead & { entries?: LeadEntry[] }) {
+    const held = this.snapshot.leads?.find((item) => item.id === lead.id);
+    if (!held || lead.activeAt > held.activeAt) this.receive('lead', lead);
+  }
+  /** Drops the streamed entries that a conversation asked for after them has replaced. */
+  settleLog(id: string, before: LeadEntry[] = []) {
+    const { leadLog } = this.snapshot;
+    if (before.length && leadLog?.[id]) this.update({ leadLog: { ...leadLog, [id]: leadLog[id].filter((entry) => !before.includes(entry)) } });
+  }
+  private leadSave: Promise<unknown> = Promise.resolve();
+  private leadPick = 0;
+  /**
+   * Keeps a pick as the default for every board and app. It shows at once, and one save runs at a time, so that of two
+   * quick picks the later one is kept. One that cannot be saved gives way to the default again.
+   */
+  async pickLead(choice: LeadChoice, save: (choice: LeadChoice) => Promise<LeadChoice>) {
+    const pick = ++this.leadPick;
+    this.update({ pickedLead: choice });
+    // Not a frame later, when a control the pick was dragged to would already have let go of it.
+    this.notify();
+    const saved = this.leadSave.then(() => save(choice));
+    this.leadSave = saved.catch(() => {});
+    const settled = () => (pick === this.leadPick ? { pickedLead: undefined } : {});
+    try {
+      this.update({ leadDefault: await saved, ...settled() });
+    } catch (error) {
+      this.update(settled());
+      throw error;
+    }
   }
   private reconnect?: () => void;
   retry = () => this.reconnect?.();

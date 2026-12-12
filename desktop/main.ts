@@ -381,7 +381,8 @@ async function poll() {
     }
     trayMenu(
       state.jobs.filter((job) => job.state === 'waiting').length +
-        state.claude.filter((claude) => claude.state === 'waiting').length,
+        state.claude.filter((claude) => claude.state === 'waiting').length +
+        (state.leads ?? []).reduce((count, lead) => count + lead.approvals.length, 0),
     );
   } catch {
     tray?.setToolTip(t('Crew · reconnecting to daemon'));

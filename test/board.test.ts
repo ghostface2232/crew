@@ -656,3 +656,40 @@ test('board dates follow Crew\'s language rather than the browser\'s', (t) => {
   setLanguage('en');
   assert.equal(formatDate(longDay, date), english);
 });
+
+test('a lead from a reply the stream has overtaken, and entries a conversation replaced, give way', () => {
+  const store = new BoardStore();
+  const lead = (state: string, activeAt: number) => ({ id: 'ld-1', state, activeAt, approvals: [] }) as any;
+  store.receive('lead', lead('idle', 5));
+  store.receiveLead(lead('working', 4));
+  assert.equal(store.getSnapshot().leads![0].state, 'idle');
+  store.receiveLead({ ...lead('failed', 6), entries: [] });
+  assert.deepEqual(store.getSnapshot().leads![0], lead('failed', 6));
+
+  const entry = (seq: number, decision?: string) => ({ id: 'ld-1', entry: { seq, at: 1, kind: 'approval', approvalId: 'a', tool: 'Bash', detail: 'x', decision } });
+  store.receive('leadEntry', entry(1));
+  const before = store.getSnapshot().leadLog!['ld-1'];
+  store.receive('leadEntry', entry(2));
+  // A reconnect keeps what is on screen until the conversation is read again.
+  store.receive('state', { now: 1 });
+  assert.equal(store.getSnapshot().leadLog!['ld-1'].length, 2);
+  store.settleLog('ld-1', before);
+  assert.deepEqual(store.getSnapshot().leadLog!['ld-1'].map((item) => item.seq), [2]);
+});
+
+test('the last of several quick lead picks stands, and one that cannot be saved gives way', async () => {
+  const store = new BoardStore();
+  const saved: string[] = [];
+  const save = async (choice: any) => { await new Promise((resolve) => setTimeout(resolve, 5)); saved.push(choice.host); return choice; };
+  const picks = ['codex', 'claude', 'codex'].map((host) => store.pickLead({ host } as any, save));
+  for (const pick of picks.slice(0, 2)) {
+    await pick;
+    assert.equal(store.getSnapshot().pickedLead?.host, 'codex');
+  }
+  await picks[2];
+  assert.deepEqual(saved, ['codex', 'claude', 'codex']);
+  assert.equal(store.getSnapshot().pickedLead, undefined);
+  await assert.rejects(store.pickLead({ host: 'claude' }, async () => { throw new Error('Lost'); }));
+  assert.equal(store.getSnapshot().pickedLead, undefined);
+  assert.equal(store.getSnapshot().leadDefault?.host, 'codex');
+});

@@ -124,6 +124,11 @@ private struct MessageTextView: NSViewRepresentable {
         private func report(_ focused: Bool) {
             DispatchQueue.main.async { [weak self] in self?.onFocus(focused) }
         }
+        /// AppKit reports no change for a syllable still being composed, so the field would count as empty until the next.
+        override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+            super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+            delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+        }
         override func paste(_ sender: Any?) {
             if onImages?(.general) != true { super.paste(sender) }
         }

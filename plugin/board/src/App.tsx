@@ -179,9 +179,12 @@ export function App() {
     history.replaceState(null, '', value ? `#${encodeURIComponent(value)}` : location.pathname + location.search);
   }, []);
   const currentDetail = useRef(detail);
+  // The project may be another by the time a lead has started.
+  const currentProject = useRef(project);
   useLayoutEffect(() => {
     currentDetail.current = detail;
-  }, [detail]);
+    currentProject.current = project;
+  }, [detail, project]);
   /** A row opens its panel, or closes it when it is the one already open, as the app's rows do. */
   const openJob = useCallback((id: string) => show(currentDetail.current === id ? '' : id), [show]);
   const showSession = useCallback((id: string) => show(`session:${id}`), [show]);
@@ -195,7 +198,7 @@ export function App() {
   const [shownWelcome, welcomeLeaving] = useLinger(welcome ? 'open' : '', SHEET_EXIT_MS);
   /** What the composer started, with its own project behind it, as the app goes there. */
   const openStarted = (id: string, root: string) => {
-    if (project !== root) go({ project: root, page: 'overview' });
+    if (currentProject.current !== root) go({ project: root, page: 'overview' });
     show(id);
   };
   /** Brings the composer out from any page, with a task to add to what is already typed there. */

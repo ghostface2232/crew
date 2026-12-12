@@ -82,6 +82,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `composerInset`, `composerRadius` | 8, 22 | From the composer's edge to its round buttons, and its corner, concentric with them |
 | `composerBottom`, `composerRoom` | 20, 44 | Below the composer, and the height it covers, which the page adds below its last card |
 | `composerTextHeight`, `replyTextHeight` | 220, 120 | How tall a message grows in the composer and in a lead's panel before it scrolls |
+| `approvalTextHeight` | 240 | How tall the command or input a lead asks to run grows before it scrolls |
 | `leadPickerWidth`, `leadPickerListHeight` | 320, 200 | The popovers that pick a lead or a project, and their lists |
 | `effortBar`, `effortInset`, `effortStop` | 26, 2, 4 | The bar that sets a lead's effort, the gap around its knob, and the dot at each stop |
 | `attachmentSize` | 56 | An image attached to a message |

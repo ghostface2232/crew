@@ -69,6 +69,7 @@ final class CrewStore {
     /// A lead picked and not yet saved.
     private(set) var pickedLead: LeadChoice?
     @ObservationIgnored private var leadSave: Task<Void, Never>?
+    @ObservationIgnored private var leadPick = 0
     var detailOpen: Bool { selectedJob != nil || selectedSession != nil || selectedLead != nil }
     func closeDetail() { selectedJob = nil; selectedSession = nil; selectedLead = nil }
     func openLead(_ id: String, navigate: Bool = false) {
@@ -100,9 +101,10 @@ final class CrewStore {
     /// The last of them the composer took, so one made from another page waits for it to appear.
     @ObservationIgnored var answeredComposeRequest = 0
     static func composeKey(_ project: String) -> String { "compose:\(project)" }
-    /// Goes to the composer, on Overview, with `draft` in it if given.
+    /// Goes to the composer, on Overview, with `draft` added to what is already typed there.
     func compose(_ draft: String? = nil) {
-        if let draft { drafts[Self.composeKey(project)] = draft }
+        let key = Self.composeKey(project), held = (drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let draft, !held.contains(draft) { drafts[key] = held.isEmpty ? draft : "\(held)\n\n\(draft)" }
         selection = "overview"
         composeRequest += 1
     }
@@ -321,7 +323,6 @@ final class CrewStore {
         try Motion.arrive {
             try state.receive(event)
             if state.hasLanguageSetting == true { applyLanguage(state.language) }
-            leadLog = [:]
             events = state.events; limits = state.limits; usage = state.usage
             board.events = []; board.limits = [:]; board.usage = nil
             for id in Set(jobVersions.keys).union(state.jobs.map(\.id)) { jobVersions[id, default: 0] += 1 }
@@ -566,28 +567,32 @@ final class CrewStore {
 
 // App leads (docs/app-leads.md).
 extension CrewStore {
+    /// Takes a lead from an HTTP reply, unless the stream has overtaken it: every change to one moves `activeAt`, and
+    /// the stream brings each change too.
     func applyLead(_ lead: AppLead) {
         var items = state.leads ?? []
+        if let held = items.first(where: { $0.id == lead.id }), held.activeAt >= lead.activeAt { return }
         upsert(&items, lead)
         state.leads = items
         onStateChange?()
     }
     /// Sends a command the daemon must take once. A retry of the same command carries the same request ID, so one whose
-    /// answer was lost does not start a second lead or repeat a message.
-    private func postOnce(_ path: String, _ body: LeadMessage) async throws -> AppLead {
+    /// answer was lost does not start a second lead or repeat a message. `source` is the field it was typed in, where
+    /// several send to one path.
+    private func postOnce(_ path: String, _ body: LeadMessage, source: String) async throws -> AppLead {
         var body = body
-        if let pending = pendingMessages[path] {
+        if let pending = pendingMessages[source] {
             var same = pending; same.requestId = ""
             body.requestId = same == body ? pending.requestId : UUID().uuidString.lowercased()
         } else { body.requestId = UUID().uuidString.lowercased() }
-        pendingMessages[path] = body
+        pendingMessages[source] = body
         let lead: AppLead = try await api.post(path, body)
-        pendingMessages[path] = nil
+        pendingMessages[source] = nil
         applyLead(lead)
         return lead
     }
-    func startLead(_ text: String, project: String, choice: LeadChoice, images: [LeadImage] = []) async throws -> AppLead {
-        try await postOnce("/api/leads", LeadMessage(text: text, project: project, host: choice.host, model: choice.model, effort: choice.effort, images: images.isEmpty ? nil : images))
+    func startLead(_ text: String, project: String, choice: LeadChoice, images: [LeadImage] = [], source: String = "") async throws -> AppLead {
+        try await postOnce("/api/leads", LeadMessage(text: text, project: project, host: choice.host, model: choice.model, effort: choice.effort, images: images.isEmpty ? nil : images), source: source)
     }
     static func replyKey(_ lead: AppLead) -> String { "lead:\(lead.id)" }
     func reply(to lead: AppLead) async {
@@ -596,7 +601,7 @@ extension CrewStore {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         await run(key) {
-            _ = try await postOnce("/api/leads/\(lead.id)/messages", LeadMessage(text: text))
+            _ = try await postOnce("/api/leads/\(lead.id)/messages", LeadMessage(text: text), source: key)
             if drafts[key] == draft { drafts[key] = "" }
         }
     }
@@ -620,13 +625,19 @@ extension CrewStore {
     }
     func conversation(_ id: String) async throws -> [LeadEntry] {
         struct Conversation: Decodable, Sendable { var entries: [LeadEntry] }
+        let before = leadLog[id] ?? []
         let answer: Conversation = try await api.request("/api/leads/\(id)")
+        // The answer has these as they are now.
+        leadLog[id]?.removeAll(where: before.contains)
         return answer.entries
     }
     /// Keeps the choice as the default for every app and board. One save at a time, so that of two quick picks the
-    /// later one is kept.
+    /// later one is kept. One that cannot be saved gives way to the default again.
     func saveLeadDefault(_ choice: LeadChoice) async throws {
         pickedLead = choice
+        leadPick += 1
+        let pick = leadPick
+        defer { if pick == leadPick { pickedLead = nil } }
         let before = leadSave
         let save = Task { () async throws -> LeadChoice in
             await before?.value
@@ -634,7 +645,6 @@ extension CrewStore {
         }
         leadSave = Task { _ = try? await save.value }
         state.leadDefault = try await save.value
-        if pickedLead == choice { pickedLead = nil }
     }
     /// Adds a folder as a project and answers with its canonical path.
     func openProject(_ path: String) async throws -> String {

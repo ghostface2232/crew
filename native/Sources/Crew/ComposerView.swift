@@ -13,7 +13,7 @@ struct ComposerView: View {
     @State private var focused = false
     @State private var choosingLead = false
     @State private var choosingProject = false
-    @State private var sending = false
+    /// What went wrong here, before anything was sent.
     @State private var error = ""
     @State private var saved = false
     @State private var fieldFocus = 0
@@ -27,8 +27,11 @@ struct ComposerView: View {
     private var target: String { store.project.isEmpty ? chosen : store.project }
     /// The lead a task goes to: the saved choice, while its host is there.
     private var choice: LeadChoice? { (store.pickedLead ?? store.state.leadDefault).flatMap { store.state.leadHosts?[$0.host]?.available == true ? $0 : nil } }
+    /// Kept in the store, so a composer opened again during a send neither sends twice nor loses how it ended.
+    private var sending: Bool { store.actions[key]?.pending == true }
+    private var problem: String { error.isEmpty ? store.actions[key]?.error ?? "" : error }
     private var canSend: Bool { store.connected && !sending && !task.isEmpty }
-    private var expanded: Bool { focused || choosingLead || choosingProject || mode != .lead || !task.isEmpty || !images.isEmpty || !error.isEmpty }
+    private var expanded: Bool { focused || choosingLead || choosingProject || mode != .lead || !task.isEmpty || !images.isEmpty || !problem.isEmpty }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: WorkspaceStyle.composerRadius)
@@ -50,8 +53,8 @@ struct ComposerView: View {
                     .padding(.top, expanded ? Space.xl : Self.idlePadding)
                     .padding(.bottom, expanded ? WorkspaceStyle.composerInset * 2 + IconButton.diameter : Self.idlePadding)
                     .overlay(alignment: .bottom) { bar.padding(WorkspaceStyle.composerInset) }
-                if !error.isEmpty {
-                    ErrorLabel(message: error).font(Typeface.callout).fixedSize(horizontal: false, vertical: true)
+                if !problem.isEmpty {
+                    ErrorLabel(message: problem).font(Typeface.callout).fixedSize(horizontal: false, vertical: true)
                         .padding([.horizontal, .bottom], Space.xl)
                 }
             }
@@ -181,24 +184,25 @@ struct ComposerView: View {
     private func pick(_ next: Mode) { mode = next; fieldFocus += 1 }
     private func send() async {
         guard canSend else { return }
-        let key = key, target = target, task = task
+        let key = key, target = target, task = task, draft = text, images = images, mode = mode, choice = choice
         // What is still missing opens instead: instructions may be for every project, anything else needs one.
         if target.isEmpty && mode != .instructions { choosingProject = true; return }
         if mode == .lead && choice == nil { choosingLead = true; return }
-        sending = true; error = ""
-        defer { sending = false }
-        do {
+        error = ""
+        await store.run(key) {
             switch mode {
             case .instructions:
                 try await store.addInstructions(task, project: target.isEmpty ? nil : target)
-                saved = true
+                if key == self.key { saved = true }
             case .question: store.openJob(try await store.submitQuestion(task, project: target).id, navigate: true)
-            case .lead: store.openLead(try await store.startLead(task, project: target, choice: choice!, images: images).id, navigate: true)
+            case .lead: store.openLead(try await store.startLead(task, project: target, choice: choice!, images: images, source: key).id, navigate: true)
             }
-            store.drafts[key] = ""; store.images[key] = nil
-            mode = .lead
+            // Something typed or attached in the meantime, from another view of this project, stays.
+            if store.drafts[key] == draft { store.drafts[key] = "" }
+            if (store.images[key] ?? []) == images { store.images[key] = nil }
+            self.mode = .lead
             NSApp.keyWindow?.makeFirstResponder(nil)
-        } catch { self.error = error.localizedDescription }
+        }
     }
     private func openFolder() {
         let panel = NSOpenPanel()
@@ -318,8 +322,7 @@ struct LeadPicker: View {
     }
     /// A new model drops an effort it does not take.
     static func choice(_ current: LeadChoice, model: String?, among models: [ModelChoice]) -> LeadChoice {
-        let accepts = models.first { $0.id == model }?.efforts
-        return LeadChoice(host: current.host, model: model, effort: current.effort.flatMap { accepts?.contains($0) == false ? nil : $0 })
+        LeadChoice(host: current.host, model: model, effort: current.effort.flatMap { efforts(model, among: models).contains($0) ? $0 : nil })
     }
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {

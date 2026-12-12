@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import {
   AddRegular, ArrowResetRegular, ArrowUp16Filled, Checkmark16Regular, ChevronDown12Regular, Dismiss12Regular, ErrorCircleRegular,
@@ -6,11 +6,12 @@ import {
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import type { AppLead, BoardJob, LeadChoice, LeadHost, Snapshot } from './types.ts';
-import { request, requestOnce } from './api.ts';
+import type { ModelChoice } from '../../bridge/tiers.ts';
+import { actions, drafts, request, requestOnce } from './api.ts';
 import { choiceDetail, effortName, isComposing, NAMES, projectOf } from './model.ts';
 import { board } from './store.ts';
 import { desktop } from './desktop.ts';
-import { AgentMark, Icon, Segmented, useDraft } from './ui.tsx';
+import { AgentMark, Icon, Segmented, useAction, useDraft } from './ui.tsx';
 import { t } from './i18n.ts';
 import styles from './Composer.module.css';
 
@@ -24,6 +25,7 @@ const HOSTS: LeadHost[] = ['codex', 'claude'];
 type Mode = 'lead' | 'question' | 'instructions';
 /** Images wait with their draft while another project is in view. */
 const attached = new Map<string, ImageItem[]>();
+const NO_IMAGES: ImageItem[] = [];
 export const composerKey = (project: string) => `compose:${project}`;
 
 const readImage = (file: File) => new Promise<ImageItem>((resolve, reject) => {
@@ -49,28 +51,27 @@ export function StartComposer({ state, project, names, projects, field, open }: 
 }) {
   const key = composerKey(project);
   const [text, setText] = useDraft(key);
-  const [images, setImagesState] = useState(() => attached.get(key) ?? []);
+  const images = attached.get(key) ?? NO_IMAGES;
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   const setImages = (next: ImageItem[]) => {
     attached.set(key, next);
-    setImagesState(next);
+    redraw();
   };
+  // Shared by every composer this project opens while the send is out.
+  const action = useAction(key);
+  const sending = action.pending === true;
   const [mode, setMode] = useState<Mode>('lead');
   const [chosen, setChosen] = useState('');
-  const [picked, setPicked] = useState<LeadChoice | null>(null);
-  const saving = useRef<Promise<unknown>>(Promise.resolve());
-  const unsaved = useRef(0);
-  // The store shows what it receives a frame later, so a pick stands until the saved default is on screen.
-  useEffect(() => { if (!unsaved.current) setPicked(null); }, [state.leadDefault]);
   const [menu, setMenu] = useState<'' | 'add' | 'project' | 'lead'>('');
   const [focused, setFocused] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
+  const [ownError, setError] = useState('');
+  const error = ownError || (action.tone ? action.text : '');
   const [saved, setSaved] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const live = state.connection === 'live';
   const target = project || chosen;
-  const choice = picked ?? state.leadDefault ?? null;
+  const choice = state.pickedLead ?? state.leadDefault ?? null;
   const ready = choice && state.leadHosts?.[choice.host]?.available ? choice : null;
   const expanded = focused || menu !== '' || mode !== 'lead' || Boolean(text.trim()) || images.length > 0 || Boolean(error);
   const canSend = live && !sending && Boolean(text.trim());
@@ -91,14 +92,15 @@ export function StartComposer({ state, project, names, projects, field, open }: 
 
   const focusField = () => field.current?.focus({ preventScroll: true });
   const addImages = async (list: File[]) => {
-    if (mode !== 'lead') return;
+    if (mode !== 'lead' || sending) return;
     const taken = list.filter((file) => IMAGE_TYPES.includes(file.type));
     if (!taken.length) {
       if (list.length) setError(t('Only PNG, JPEG, GIF, and WebP images can be added.'));
       return;
     }
     try {
-      const next = [...images, ...await Promise.all(taken.map(readImage))];
+      const added = await Promise.all(taken.map(readImage));
+      const next = [...attached.get(key) ?? [], ...added];
       if (next.length > MAX_IMAGES) return setError(t('Up to {count} images can be added.', { count: MAX_IMAGES }));
       if (next.reduce((sum, image) => sum + image.data.length * 0.75, 0) > MAX_IMAGE_BYTES) return setError(t('These images are too large to send together.'));
       setError('');
@@ -108,20 +110,11 @@ export function StartComposer({ state, project, names, projects, field, open }: 
       setError((cause as Error).message);
     }
   };
-  /** The choice is kept as the default as soon as it is made, for every board and app. */
   const choose = async (next: LeadChoice) => {
-    setPicked(next);
-    unsaved.current++;
-    // One save at a time, so that of two quick picks the later one is kept.
-    const save = saving.current.then(() => request<LeadChoice>('/api/lead-default', next));
-    saving.current = save.catch(() => {});
     try {
-      const stored = await save;
-      unsaved.current--;
-      board.receive('leadDefault', stored);
+      await board.pickLead(next, (choice) => request<LeadChoice>('/api/lead-default', choice));
       setError('');
     } catch (cause) {
-      unsaved.current--;
       setError((cause as Error).message);
     }
   };
@@ -141,9 +134,8 @@ export function StartComposer({ state, project, names, projects, field, open }: 
     // What is still missing opens instead: instructions may be for every project, anything else needs one.
     if (!target && mode !== 'instructions') return setMenu('project');
     if (mode === 'lead' && !ready) return setMenu('lead');
-    setSending(true);
     setError('');
-    try {
+    const sent = await actions.run(key, async () => {
       if (mode === 'instructions') {
         await request('/api/instructions', { append: task, project: target || null });
         setSaved(true);
@@ -151,19 +143,17 @@ export function StartComposer({ state, project, names, projects, field, open }: 
         const job = await request<BoardJob>('/api/jobs', { kind: 'delegate', ask: true, task, cwd: target });
         open(job.id, projectOf(job));
       } else {
-        const lead = await requestOnce<AppLead>('/api/leads', { project: target, ...ready, text: task, ...(images.length ? { images } : {}) });
-        board.receive('lead', lead);
+        const lead = await requestOnce<AppLead>('/api/leads', { project: target, ...ready, text: task, ...(images.length ? { images } : {}) }, key);
+        board.receiveLead(lead);
         open(`lead:${lead.id}`, projectOf(lead));
       }
-      setText('');
-      setImages([]);
-      setMode('lead');
-      field.current?.blur();
-    } catch (cause) {
-      setError((cause as Error).message);
-    } finally {
-      setSending(false);
-    }
+      // Something typed or attached in the meantime, from another view of this project, stays.
+      if (drafts.get(key) === text) setText('');
+      if ((attached.get(key) ?? NO_IMAGES) === images) setImages([]);
+    }, { once: false, done: '' });
+    if (!sent) return;
+    setMode('lead');
+    field.current?.blur();
   };
   const pickMode = (next: Mode) => {
     setMode(next);
@@ -206,7 +196,7 @@ export function StartComposer({ state, project, names, projects, field, open }: 
         // A press on a control leaves the focus where it is: moving it would open the line up and slide the control
         // out from under the press. A press on the box itself goes to the field.
         onMouseDown={(event) => {
-          if ((event.target as Element).closest('textarea')) return;
+          if ((event.target as Element).closest('textarea, [role="slider"]')) return;
           event.preventDefault();
           if (!(event.target as Element).closest('button, [role="menu"], [role="dialog"]')) focusField();
         }}
@@ -339,7 +329,7 @@ function Popup({ label, open, toggle, trigger, dialog = false, end = false, clas
   const list = useRef<HTMLDivElement>(null);
   const items = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
   useEffect(() => {
-    if (open) (list.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? items()[0])?.focus({ preventScroll: true });
+    if (open) (list.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? items()[0] ?? list.current)?.focus({ preventScroll: true });
   }, [open]);
   return (
     <div className={styles.popup}>
@@ -351,6 +341,7 @@ function Popup({ label, open, toggle, trigger, dialog = false, end = false, clas
           ref={list}
           className={`menu-list ${styles.up}`}
           role={dialog ? 'dialog' : 'menu'}
+          tabIndex={-1}
           aria-label={label}
           data-end={end || undefined}
           onKeyDown={(event) => {
@@ -383,10 +374,10 @@ function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; stat
   const models = choice ? state.leadHosts?.[choice.host]?.models ?? [] : [];
   const model = models.find((item) => item.id === choice?.model);
   // The host's default model is not named, so it is offered only the efforts every model takes.
-  const efforts = model ? model.efforts ?? [] : (models[0]?.efforts ?? []).filter((effort) => models.every((item) => item.efforts?.includes(effort)));
+  const effortsOf = (item?: ModelChoice) => (item ? item.efforts ?? [] : (models[0]?.efforts ?? []).filter((effort) => models.every((other) => other.efforts?.includes(effort))));
+  const efforts = effortsOf(model);
   const pickModel = (id?: string) => {
-    const accepts = models.find((item) => item.id === id)?.efforts;
-    const effort = choice!.effort && (!accepts || accepts.includes(choice!.effort)) ? choice!.effort : undefined;
+    const effort = effortsOf(models.find((item) => item.id === id)).find((item) => item === choice!.effort);
     choose({ host: choice!.host, ...(id ? { model: id } : {}), ...(effort ? { effort } : {}) });
   };
   return (

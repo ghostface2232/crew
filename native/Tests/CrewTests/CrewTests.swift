@@ -1601,6 +1601,54 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(sent[0] == sent[1] && sent[1] != sent[2])
         #expect(store.state.leads?.count == 1)
     }
+    @Test func aReplyTheStreamHasOvertakenLeavesTheLeadAsItIs() throws {
+        let store = try store()
+        var newer = lead("idle"); newer.activeAt = 5
+        try store.receive(event("lead", newer))
+        store.applyLead(lead())
+        #expect(store.state.leads?.first?.state == "idle")
+        var latest = lead("failed"); latest.activeAt = 6
+        store.applyLead(latest)
+        #expect(store.state.leads?.first?.state == "failed")
+    }
+    @Test func theLastOfSeveralQuickPicksStandsAndAFailedOneGivesWay() async throws {
+        let calls = Mutex(0)
+        let api = api { request in
+            let body = try requestBody(request)
+            if body["host"] as? String == "broken" { return (500, Data(#"{"error":"Lost"}"#.utf8), 0) }
+            calls.withLock { $0 += 1 }
+            return (200, try JSONSerialization.data(withJSONObject: body), 0.02)
+        }
+        let store = try store(api: api)
+        let a = LeadChoice(host: "codex"), b = LeadChoice(host: "claude")
+        let saves = [a, b, a].map { choice in Task { try await store.saveLeadDefault(choice) } }
+        for save in saves.dropLast() {
+            try await save.value
+            #expect(store.pickedLead == a)
+        }
+        try await saves[2].value
+        #expect(store.pickedLead == nil && store.state.leadDefault == a && calls.withLock { $0 } == 3)
+        await #expect(throws: (any Error).self) { try await store.saveLeadDefault(LeadChoice(host: "broken")) }
+        #expect(store.pickedLead == nil && store.state.leadDefault == a)
+    }
+    @Test func startingWorkOnAnIssueKeepsWhatIsTyped() throws {
+        let store = try store()
+        let key = CrewStore.composeKey(store.project)
+        store.drafts[key] = "Half a thought"
+        store.compose("Work on issue #1"); store.compose("Work on issue #1")
+        #expect(store.drafts[key] == "Half a thought\n\nWork on issue #1")
+    }
+    @Test func theFirstSyllableBeingComposedReachesTheDraft() throws {
+        func field(in view: NSView) -> NSTextView? { view as? NSTextView ?? view.subviews.lazy.compactMap(field).first }
+        final class Box { var text = "" }
+        let box = Box()
+        let host = NSHostingView(rootView: MessageField(label: "Reply", prompt: "Reply", text: Binding(get: { box.text }, set: { box.text = $0 }), maxHeight: 100, send: {}).frame(width: 200))
+        host.frame = NSRect(x: 0, y: 0, width: 200, height: 40)
+        host.layoutSubtreeIfNeeded()
+        let text = try #require(field(in: host))
+        text.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(box.text == "한")
+    }
     @Test func anAppLeadStandsForItsSessionAndItsApprovalsWaitOnTheUser() async throws {
         let store = try store()
         var session = store.state.claude[0]
@@ -1652,7 +1700,8 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(LeadPicker.efforts(nil, among: models) == ["low"] && LeadPicker.efforts("a", among: models) == ["low", "high"])
         let high = LeadChoice(host: "codex", model: "a", effort: "high")
         #expect(LeadPicker.choice(high, model: "b", among: models) == LeadChoice(host: "codex", model: "b"))
-        #expect(LeadPicker.choice(high, model: nil, among: models).effort == "high")
+        // The default model may be any of them.
+        #expect(LeadPicker.choice(high, model: nil, among: models).effort == nil)
     }
     @Test func theEffortBarPicksTheNearestStop() {
         // Stops at 13, 63, 113, 163 and 213 along a bar 226 wide.

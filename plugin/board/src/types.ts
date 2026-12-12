@@ -105,6 +105,8 @@ export type Connection = 'connecting' | 'live' | 'lost' | 'unauthorized';
 export interface Snapshot extends BoardState {
   /** Entries the stream sent since it connected, by lead; an open panel lays them over what it fetched. */
   leadLog?: Record<string, LeadEntry[]>;
+  /** A lead picked here and not yet saved as the default. */
+  pickedLead?: LeadChoice;
   connection: Connection;
   revision: number;
   clockSkew: number;

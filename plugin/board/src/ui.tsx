@@ -397,7 +397,7 @@ export function Dialog({
     const dialog = ref.current!;
     const escape = (event: KeyboardEvent) => {
       // A modal opened over the page, or a menu inside the panel, handles its own Escape.
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isComposing(event) || document.querySelector('dialog[open]:modal')) return;
       close.current();
     };
     const away = (event: PointerEvent) => {

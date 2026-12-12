@@ -48,6 +48,13 @@ interface Process {
   confirmSession: () => void;
 }
 
+const CREW_TOOL = /^mcp__(?:plugin_crew_)?crew__/;
+
+/** What the user approves, whole: the command as it would run, the file, or else the tool's input. */
+function exactly(input: ToolInput, file?: string): string {
+  return typeof input.command === 'string' ? input.command : file ?? JSON.stringify(input, null, 2);
+}
+
 export class ClaudeAppLead implements LeadHost {
   private lead: AppLead;
   private bin: string;
@@ -247,7 +254,7 @@ export class ClaudeAppLead implements LeadHost {
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
           run.text = true;
           ctl.message(block.text);
-        } else if (block.type === 'tool_use' && typeof block.name === 'string') ctl.phase(toolDetail(block.name, block.input ?? {}));
+        } else if (block.type === 'tool_use' && typeof block.name === 'string') ctl.phase(CREW_TOOL.test(block.name) ? `Using crew.${block.name.replace(CREW_TOOL, '')}` : toolDetail(block.name, block.input ?? {}));
         else if (block.type === 'thinking') ctl.phase('Thinking');
       }
     } else if (message.type === 'result') {
@@ -309,11 +316,11 @@ export class ClaudeAppLead implements LeadHost {
       } catch { /* A path that cannot be checked needs approval. */ }
     }
     if (['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'].includes(tool)) return deny('Ask in a message and end the turn.');
-    if (/^mcp__(?:plugin_crew_)?crew__/.test(tool)) return allow();
+    if (CREW_TOOL.test(tool)) return allow();
     const control = new AbortController();
     proc.approvals.set(id, control);
     try {
-      const answer = await ctl.approve({ tool, detail: toolDetail(tool, input), reason: typeof request.decision_reason === 'string' ? request.decision_reason : undefined,
+      const answer = await ctl.approve({ tool, detail: exactly(input, file), reason: typeof request.decision_reason === 'string' ? request.decision_reason : undefined,
         key: commandGrantKey(tool, input, this.lead.project) }, control.signal);
       if (control.signal.aborted) return;
       if (answer.approved) allow();

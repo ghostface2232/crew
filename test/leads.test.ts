@@ -334,7 +334,9 @@ test('owned leads skip watchers, Stop offers and Codex notes until release', asy
   const notes: string[] = [];
   const waker = new CodexLeads(h.delivery, { add: async (id) => { notes.push(id); return null; }, remove: async () => {} },
     (id) => Boolean(h.leads.owner(id)));
-  h.delivery.host(session, 'codex');
+  // The lead's own hello is what lets it start Claude workers.
+  assert.equal((await h.post('/api/lead/hello', { session, host: 'codex' })).cwd, h.project);
+  assert.equal(h.delivery.hostOf(session), 'codex');
   h.news(session, 'cx-000004');
   const watch = { session, deadline: Date.now() + 20_000 };
   const stop = { session_id: session, hook_event_name: 'Stop', offer_news: true };
@@ -379,6 +381,7 @@ for (const host of ['codex', 'claude'] as const) {
     const waiting = () => until(() => h.get(start.id), (lead) => lead.state === 'waiting');
     const decide = (approvalId: string, decision: string) => h.post(`${route}/decide`, { approvalId, decision, message: 'User decision' }, true);
     const approval = (await waiting()).approvals[0];
+    assert.match(approval.detail, /^echo repeat/);
     assert.equal((await h.call('GET', '/api/health')).active, 1);
     await assert.rejects(h.post('/api/shutdown', { ifIdle: true }), { status: 409 });
     await decide(approval.id, 'approve');

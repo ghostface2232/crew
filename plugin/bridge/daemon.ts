@@ -1123,8 +1123,8 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
         // A Codex lead's MCP server runs from the plugin's folder, so it learns its project here, from the thread.
         case 'hello': {
           if (body.host !== 'codex') throw new HttpError(400, 'host must be codex');
-          if (owner) return { cwd: owner.project };
           delivery.host(session, 'codex', Date.now(), body.desktop === true);
+          if (owner) return { cwd: owner.project };
           if (delivery.desktopOf(session)) claude.desktop(session);
           return { cwd: await codex.threadCwd(session).catch(() => null) };
         }

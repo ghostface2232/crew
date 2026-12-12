@@ -212,7 +212,7 @@ export class CodexAppLead implements LeadHost {
         }
         const key = p.kind !== 'writeStdin' && p.command && !p.networkApprovalContext && !p.additionalPermissions
           ? JSON.stringify(['command', p.command, p.cwd ?? this.lead.project]) : undefined;
-        const answer = await ask('Command', description, key);
+        const answer = await ask('Command', description.replace(/^Run:\n/, ''), key);
         return answer ? { decision: answer.stopped ? 'cancel' : answer.approved ? 'accept' : deny } : undefined;
       }
       case 'item/fileChange/requestApproval': {

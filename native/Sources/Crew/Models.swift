@@ -226,6 +226,8 @@ struct CrewEvent: Codable, Sendable, Identifiable, Equatable {
     var kind: String
     var detail: String
     var id: Int { seq }
+    /// The timestamp up to its minute.
+    var minute: Substring { ts.prefix(16) }
 }
 struct Mission: Codable, Sendable, Identifiable, Equatable {
     var id: String

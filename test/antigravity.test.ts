@@ -820,6 +820,7 @@ test('an engineer\'s command that ran under the user\'s Antigravity rules is rep
   const h = harness(t, server({ updates: [
     ...ranUnasked('c1', { kind: 'execute', title: 'git branch', rawInput: { CommandLine: 'git branch' } }),
     ...ranUnasked('r1', { kind: 'read', title: 'File note.txt', locations: [{ path: path.join(os.tmpdir(), 'note.txt') }] }),
+    ...ranUnasked('m1', { name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool search', rawInput: { Arguments: { pattern: 'x' }, ServerName: 'crew', ToolName: 'search' } }),
   ] }));
   const job = await h.ended(await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test' }));
   assert.equal(job.state, 'done');

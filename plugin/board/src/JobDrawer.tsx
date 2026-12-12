@@ -456,13 +456,13 @@ function DebateRound({ job, turn, final, last }: { job: BoardJob; turn: number; 
         <div className="debate-round-body reveal">
           {lead && (
             <div className="exchange-entry" data-from="lead">
-              <div className="caption voice">{job.debate ? t('Lead · round {round}', { round: turn }) : t('Lead · turn {turn}', { turn })}</div>
+              <div className="caption voice">{t('Lead')}</div>
               <Clamp text={lead.text} lines={4} show={t("Show the lead's message")} hide={t("Hide the lead's message")} />
             </div>
           )}
           {reply ? (
             <div className="exchange-entry" data-from="worker">
-              <div className="caption voice">{job.debate ? t('{name} · round {round}', { name, round: turn }) : t('{name} · turn {turn}', { name, turn })} <Stances points={points} /></div>
+              <div className="caption voice">{name} <Stances points={points} /></div>
               {points.length ? (
                 <>
                   <ol className="points">

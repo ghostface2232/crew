@@ -455,7 +455,7 @@ struct SessionDetailView: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, WorkspaceStyle.rowTitleInset)
                 ClaudeAskView(session: session)
                 if OpenInAgentButton.availableURL(for: session) == nil {
-                    Label("Answer in \(agentName(session.agent)).", systemImage: "bubble.left.and.bubble.right").font(Typeface.callout).foregroundStyle(.secondary)
+                    AnswerElsewhere(agent: session.agent)
                 }
             }
             // The session is answered in its own app, not from this panel.

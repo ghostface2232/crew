@@ -58,6 +58,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `titleInset` | 6 | Titles outside a card (page heading, Agents) sit this far in from the cards' edge, since a rounded corner pulls the card's edge in visually |
 | `rowTitleInset` | 4 | The same correction inside a card, aligning its contents on one leading line: mission titles and meta lines, mission stop names, notes, outcomes and foot lines; list card titles, rows and the hairlines between them; agent and issue card headers; the setup card's items; and detail section titles |
 | `factLabelWidth` | 72 | A fact's label column in the detail panel; `factColumnGap` (16) and `factRowGap` (8) space its grid |
+| `eventTimeWidth` | 58 | The time column of a job's own events in the detail panel |
 | `elapsedColumn` | 28 | The elapsed time at a row's end, so short and long times line up |
 | `rowSpacer` | 8 | The least room between a row's text and what follows it |
 | `summaryBarHeight` | 6 | Height of the summary bar and a mission track's segments |
@@ -166,8 +167,8 @@ A symbol inside a label takes the label's font. These tokens are for symbols tha
 | `empty` | 30 light | Empty state illustrations |
 | `stance` | 14 medium | A debate point's stance mark |
 | `dot` | 6 regular | A small dot before words, such as Unsaved changes |
-| `indicator` | 8 pt | A dot drawn as a shape that marks a row on its own, such as the Settings sidebar's update-ready dot or a project waiting on the user in the window's sidebar. It turns white on a selected row's accent |
-| `controlFrame` | 16 pt | The frame a control glyph sits in; also the event list's status column |
+| `indicator` | 8 pt | A dot drawn as a shape that marks a row on its own, such as the Settings sidebar's update-ready dot or a project waiting on the user (orange) or at work (accent) in the window's sidebar. It turns white on a selected row's accent |
+| `controlFrame` | 16 pt | The frame a control glyph sits in |
 | `chevronNudge` | 0.5 pt | A sideways chevron shifts this far toward its point, where its frame leaves it looking off center |
 
 ## Agent marks — `MarkSize`

@@ -383,7 +383,7 @@ struct AnswerView: View {
                 if waiting.lead == true {
                     // The user left this job's approvals to the lead, so the request is shown without the means to settle it here.
                     Text("The lead decides this request, as you asked.").font(Typeface.callout).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, WorkspaceStyle.rowTitleInset)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding([.leading, .bottom], WorkspaceStyle.rowTitleInset)
                 } else if waiting.type == "question" {
                     // Numbered choices, then a row for an answer of one's own, as Claude's question card.
                     VStack(alignment: .leading, spacing: WorkspaceStyle.rowGap) {
@@ -403,7 +403,7 @@ struct AnswerView: View {
                         decision(String(localized: "Approve"), symbol: "checkmark", value: "approve", prominent: true)
                     }.frame(maxWidth: .infinity, alignment: .trailing) }
                 }
-                ActionMessage(state: store.actions[job.requestKey])
+                ActionMessage(state: store.actions[job.requestKey]).padding([.leading, .bottom], WorkspaceStyle.rowTitleInset)
             }
         }
     }
@@ -645,34 +645,57 @@ struct SessionRow: View {
 }
 struct EventList: View {
     var events: [CrewEvent]
-    /// Nil inside a job's own details, where every event belongs to the job already shown.
+    /// Nil inside a job's own details. Every event there is the one agent's, so a row gives its time in place of a name.
     var openJob: ((String) -> Void)? = nil
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: Space.xl) {
-            ForEach(events.reversed()) { event in
-                HStack(alignment: .firstTextBaseline, spacing: Space.l) {
-                    Image(systemName: event.kind == "error" ? "exclamationmark.circle" : event.kind == "done" ? "checkmark.circle" : "circle.fill")
-                        .font(Typeface.caption).foregroundStyle(event.kind == "error" ? Palette.danger : .secondary).frame(width: Symbol.controlFrame)
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(agentName(event.agent)).font(Typeface.calloutStrong)
-                            if let date = ISO8601DateFormatter.crew.date(from: event.ts) {
-                                Text(date, style: .time).font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary)
+        let shown = Array(events.reversed())
+        LazyVStack(alignment: .leading, spacing: openJob == nil ? Space.l : Space.xl) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, event in
+                Group {
+                    if let openJob {
+                        VStack(alignment: .leading, spacing: Space.xs) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(agentName(event.agent)).font(Typeface.calloutStrong)
+                                time(event)
+                                Spacer()
                             }
-                            Spacer()
-                        }
-                        // Laid over the line rather than in it, so a row with a job is as tall as one without.
-                        .overlay(alignment: .trailing) {
-                            if let id = event.job_id, let openJob {
-                                Button("Show Job", systemImage: "arrow.up.right") { openJob(id) }.iconButton().help("Show Job")
+                            // Laid over the line rather than in it, so a row with a job is as tall as one without.
+                            .overlay(alignment: .trailing) {
+                                if let id = event.job_id {
+                                    Button("Show Job", systemImage: "arrow.up.right") { openJob(id) }.iconButton().help("Show Job")
+                                }
                             }
+                            detail(event)
                         }
-                        Text(event.detail).font(Typeface.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                            // A run of events in one minute shows the time once, on its newest.
+                            time(event).lineLimit(1).opacity(index > 0 && shown[index - 1].minute == event.minute ? 0 : 1)
+                                .frame(width: WorkspaceStyle.eventTimeWidth, alignment: .leading)
+                            detail(event)
+                        }
                     }
                 }
                 // Eases in only where the caller animates the list's changes.
                 .transition(.card)
             }
+        }
+    }
+    @ViewBuilder private func time(_ event: CrewEvent) -> some View {
+        if let date = ISO8601DateFormatter.crew.date(from: event.ts) {
+            Text(date, style: .time).font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary)
+        } else {
+            Text(verbatim: "")
+        }
+    }
+    /// Only an end carries a symbol; on every row it would mark nothing.
+    private func detail(_ event: CrewEvent) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            if event.kind == "error" || event.kind == "done" {
+                Image(systemName: event.kind == "error" ? "exclamationmark.circle" : "checkmark.circle")
+                    .font(Typeface.caption).foregroundStyle(event.kind == "error" ? Palette.danger : .secondary)
+            }
+            Text(event.detail).font(Typeface.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -856,6 +879,19 @@ struct ClaudeAskView: View {
                 }.frame(maxHeight: 160).fixedSize(horizontal: false, vertical: true).inset()
             }
         }
+    }
+}
+
+/// Says where a session no app link reaches is answered, its symbol and words in the columns of the choices above it.
+struct AnswerElsewhere: View {
+    let agent: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: WorkspaceStyle.rowMarkGap) {
+            Image(systemName: "bubble.left.and.bubble.right").frame(width: WorkspaceStyle.iconColumn).accessibilityHidden(true)
+            Text("Answer in \(agentName(agent)).")
+        }
+        .font(Typeface.callout).foregroundStyle(.secondary)
+        .padding([.leading, .bottom], WorkspaceStyle.rowTitleInset)
     }
 }
 

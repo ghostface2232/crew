@@ -1119,12 +1119,7 @@ dialog.icon-picker {
   animation: fade 160ms ease-out;
 }
 .share { display: grid; gap: 10px; padding: 16px 22px 20px; border-top: 1px solid var(--hairline); }
-.share-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 12px; color: var(--secondary); }
-.share-legend > span { display: inline-flex; align-items: center; gap: 6px; }
-.share-legend > span > i { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--tone); }
-.share-legend > span[data-zero] > i { background: var(--quaternary); }
-.share-legend b { color: var(--label); font-weight: 600; }
-.share-tokens { margin-inline-start: auto; color: var(--tertiary); }
+.share-tokens { justify-self: end; font-size: 12px; color: var(--tertiary); }
 .share-bar { display: flex; gap: 4px; height: 8px; }
 .share-bar > i { min-width: 8px; border-radius: 999px; corner-shape: round; background: var(--tone); transition: flex-grow 800ms var(--ease-out); animation: grow-x 900ms var(--ease-out) backwards 200ms; transform-origin: left; }
 .share-bar[data-empty] { border-radius: 999px; corner-shape: round; background: var(--quaternary); }
@@ -1244,16 +1239,16 @@ dialog.icon-picker {
 
 /* Events */
 .events { position: relative; display: grid; gap: 14px; }
-.event { position: relative; display: flex; align-items: flex-start; gap: 12px; animation: rise 460ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
-.event + .event::before { content: ""; position: absolute; left: 9px; top: -14px; height: 16px; width: 1px; background: var(--hairline-strong); }
-.event-mark { display: grid; place-items: center; flex: none; width: 19px; height: 19px; margin-top: 2.5px; border-radius: 50%; corner-shape: round; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--secondary); }
-.event-mark svg { width: 11px; height: 11px; }
-.event[data-kind="error"] .event-mark { color: var(--red); }
-.event[data-kind="done"] .event-mark { color: var(--green); }
-.event > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.event { display: grid; gap: 3px; animation: rise 460ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+/* In a job's own details: the time in a column of its own, shown once for a run of events in one minute. */
+.event[data-timed] { grid-template-columns: 58px minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.event[data-same-minute][data-timed] time { opacity: 0; }
+.event-detail svg { margin-inline-end: 5px; vertical-align: -2px; }
+.event[data-kind="error"] .event-detail svg { color: var(--red); }
+.event[data-kind="done"] .event-detail svg { color: var(--green); }
 .event-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .event-head b { font-size: 12px; font-weight: 600; }
-.event-head time { color: var(--tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.event time { color: var(--tertiary); white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
 .event-head button { margin-inline-start: auto; opacity: 0; transition: opacity 160ms ease-out; }
 .event:hover .event-head button, .event-head button:focus-visible { opacity: 1; }
 @media (hover: none) { .event-head button { opacity: 1; } }
@@ -1431,6 +1426,9 @@ th[aria-sort] .sort { color: var(--label); }
 button.need-title, button.need-title:not(:disabled):hover { display: block; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: start; }
 /* Out to the card's edges for the hairline, as a mission's pull requests are. */
 .need > .answer { margin-inline: calc(-1 * var(--card-padding)); padding: 16px var(--card-padding) 0; border-top: 1px solid var(--hairline); }
+/* Its text lines start under the head's mark, and a note that ends the card sits as far in from its foot. */
+.need > .answer > p { padding-inline-start: 4px; }
+.need > .answer > p:last-child { padding-block-end: 4px; }
 .ask { display: grid; gap: 10px; }
 /* Each further question starts apart from the choices above it, so it reads as a question of its own. */
 .ask > .ask + .ask { margin-top: 10px; }

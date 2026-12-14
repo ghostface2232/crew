@@ -50,7 +50,7 @@ test('claude lists current model names in its own order and probes their default
     const models = [
       { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
       { value: 'opus', displayName: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-      { value: 'fable', displayName: 'Fable 5.2', supportsEffort: true, supportedEffortLevels: ['high', 'max'] },
+      { value: 'fable', displayName: 'Fable 5.2', supportsEffort: true, supportedEffortLevels: ['high', 'max', 'turbo'] },
       { value: 'sonnet', displayName: 'Sonnet 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
       { value: 'haiku', displayName: 'Haiku 5.5', supportsEffort: false, supportedEffortLevels: ['low'] },
       { value: 'claude-sonnet-5', displayName: 'Sonnet 5', overflow: true },

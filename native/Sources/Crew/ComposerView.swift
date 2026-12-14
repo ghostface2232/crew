@@ -323,10 +323,11 @@ struct LeadPicker: View {
     let choice: LeadChoice?
     let choose: (LeadChoice) -> Void
     private var models: [ModelChoice] { choice.flatMap { hosts[$0.host]?.models } ?? [] }
-    /// The host's default model is not named, so it is offered only the efforts every model takes.
+    /// The host's default model is not named, so it is offered only the efforts every model that takes one takes.
     static func efforts(_ model: String?, among models: [ModelChoice]) -> [String] {
         if let model { return models.first { $0.id == model }?.efforts ?? [] }
-        return (models.first?.efforts ?? []).filter { effort in models.allSatisfy { $0.efforts?.contains(effort) == true } }
+        let taking = models.filter { $0.efforts?.isEmpty == false }
+        return (taking.first?.efforts ?? []).filter { effort in taking.allSatisfy { $0.efforts?.contains(effort) == true } }
     }
     static func defaultEffort(_ choice: LeadChoice, hosts: [String: LeadHost]) -> String? {
         guard let host = hosts[choice.host] else { return nil }

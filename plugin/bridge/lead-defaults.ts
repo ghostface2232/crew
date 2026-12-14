@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { CLAUDE_STREAM_ARGS, workerEnv } from './adapters/claude.ts';
-import { agentCommand, VERSION } from './config.ts';
+import { agentCommand, CLAUDE_EFFORTS, VERSION } from './config.ts';
 import { killProcessTree, RpcPeer } from './rpc.ts';
 import type { ModelChoice } from './tiers.ts';
 
@@ -101,7 +101,7 @@ export async function claudeEfforts(bin: string, fallbackIds: string[]): Promise
         if (!id || !name || id === 'default' || model.overflow) continue;
         const levels = model.supportedEffortLevels;
         const efforts = model.supportsEffort === true && Array.isArray(levels)
-          ? levels.filter((level): level is string => Boolean(named(level))) : [];
+          ? levels.filter((level): level is string => CLAUDE_EFFORTS.includes(level)) : [];
         choices.push({ id, name, efforts });
       }
       const ids = choices.length ? choices.map((model) => model.id) : fallbackIds;

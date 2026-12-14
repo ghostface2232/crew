@@ -471,8 +471,8 @@ const fallbackClaudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus',
   .map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS }));
 
 /**
- * Default efforts and Claude's model choices. The hosts are asked when a client reads the state, at most every
- * ten minutes, or the user picks a lead, at most once a minute, and the clients hear of a change.
+ * Cached default efforts and Claude's model choices, refreshed on state reads (at most every 10 minutes) or
+ * when the user picks a lead (at most once a minute), and broadcast to clients on changes.
  */
 const leadEfforts: Record<'codex' | 'claude', LeadEfforts> = { codex: { models: {} }, claude: { models: {} } };
 let leadEffortsAt = 0;

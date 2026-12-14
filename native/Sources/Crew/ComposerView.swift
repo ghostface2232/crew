@@ -185,8 +185,8 @@ struct ComposerView: View {
     }
 
     private func pick(_ next: Mode) { mode = next; fieldFocus += 1 }
-    /// A popover closed by a press on the composer hands the typing back at once: the field would report its focus
-    /// only after the press, and the composer would start to close in between.
+    /// Restores focus immediately when a click on the composer closes a popover, so the composer does not
+    /// collapse before the field refocuses.
     private func closing(_ shown: Binding<Bool>) -> Binding<Bool> {
         Binding(get: { shown.wrappedValue }, set: { open in
             if !open, let event = NSApp.currentEvent, event.type == .leftMouseDown, TypingArea.holds(event) { focused = true; fieldFocus += 1 }
@@ -323,7 +323,7 @@ struct LeadPicker: View {
     let choice: LeadChoice?
     let choose: (LeadChoice) -> Void
     private var models: [ModelChoice] { choice.flatMap { hosts[$0.host]?.models } ?? [] }
-    /// The host's default model is not named, so it is offered only the efforts every model that takes one takes.
+    /// Because the host's default model is unknown, offer only efforts shared by all models that support effort.
     static func efforts(_ model: String?, among models: [ModelChoice]) -> [String] {
         if let model { return models.first { $0.id == model }?.efforts ?? [] }
         let taking = models.filter { $0.efforts?.isEmpty == false }
@@ -388,7 +388,7 @@ struct EffortBar: View {
     let pick: (String?) -> Void
     @State private var dragged: Int?
     @FocusState private var focused: Bool
-    /// Focus a press gave, which shows no ring, as on the system's own controls; keys bring it back.
+    /// Hides the focus ring after a pointer press, matching system controls, until keyboard navigation restores it.
     @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var at: Int? { dragged ?? (value ?? fallback).flatMap(efforts.firstIndex) }

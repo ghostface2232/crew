@@ -9,7 +9,7 @@ import { agentCommand, CLAUDE_EFFORTS, VERSION } from './config.ts';
 import { killProcessTree, RpcPeer } from './rpc.ts';
 import type { ModelChoice } from './tiers.ts';
 
-/** Default efforts by model id and for the host's default model, with model choices when the host supplies them. */
+/** A host's default effort for its default model, per-model defaults, and model choices when supplied. */
 export interface LeadEfforts {
   effort?: string;
   models: Record<string, string>;
@@ -63,7 +63,7 @@ export async function codexEfforts(bin: string): Promise<LeadEfforts> {
   })());
 }
 
-/** Claude Code lists models and answers what effort it would apply without a turn. */
+/** Queries Claude Code for its models and default efforts without starting a turn. */
 export async function claudeEfforts(bin: string, fallbackIds: string[]): Promise<LeadEfforts> {
   const files = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-claude-efforts-'));
   try {

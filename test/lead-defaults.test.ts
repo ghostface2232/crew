@@ -39,6 +39,39 @@ test('claude is asked for the effort it would apply to each model, with hooks of
   assert.deepEqual(await claudeEfforts(bin, ['haiku', 'gone', 'opus']), { effort: 'medium', models: { haiku: 'low', opus: 'high' } });
 });
 
+test('claude lists current model names in its own order and probes their defaults', async (t) => {
+  const bin = fake(t, `
+    const { subtype, model } = msg.request;
+    const defaults = { opus: 'high', fable: 'max', sonnet: 'medium', haiku: undefined };
+    if (subtype === 'set_model') {
+      require('node:assert/strict').ok(Object.hasOwn(defaults, model));
+      globalThis.model = model;
+    }
+    const models = [
+      { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
+      { value: 'opus', displayName: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { value: 'fable', displayName: 'Fable 5.2', supportsEffort: true, supportedEffortLevels: ['high', 'max'] },
+      { value: 'sonnet', displayName: 'Sonnet 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+      { value: 'haiku', displayName: 'Haiku 5.5', supportsEffort: false, supportedEffortLevels: ['low'] },
+      { value: 'claude-sonnet-5', displayName: 'Sonnet 5', overflow: true },
+      { value: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5', overflow: true },
+    ];
+    const response = subtype === 'initialize' ? { models }
+      : subtype === 'get_settings' ? { applied: { effort: globalThis.model ? defaults[globalThis.model] : 'medium' } } : {};
+    send({ type: 'control_response', response: { request_id: msg.request_id, subtype: 'success', response } });
+  `);
+  assert.deepEqual(await claudeEfforts(bin, ['haiku', 'sonnet', 'opus']), {
+    effort: 'medium',
+    models: { opus: 'high', fable: 'max', sonnet: 'medium' },
+    choices: [
+      { id: 'opus', name: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { id: 'fable', name: 'Fable 5.2', efforts: ['high', 'max'] },
+      { id: 'sonnet', name: 'Sonnet 5.5', efforts: ['low', 'medium', 'high'] },
+      { id: 'haiku', name: 'Haiku 5.5', efforts: [] },
+    ],
+  });
+});
+
 test('a host that exits without an answer is an error, not a wait', async (t) => {
   const bin = fake(t, 'process.exit(1);');
   await assert.rejects(claudeEfforts(bin, []));

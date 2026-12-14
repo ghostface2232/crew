@@ -467,12 +467,12 @@ function installedLeadBin(bin: string): boolean {
   } catch { return false; }
 }
 
-const claudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']]
+const fallbackClaudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']]
   .map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS }));
 
 /**
- * What each host runs at when the user picks no effort. The hosts are asked when a client reads the state, at most
- * every ten minutes, or the user picks a lead, at most once a minute, and the clients hear of a change.
+ * Default efforts and Claude's model choices. The hosts are asked when a client reads the state, at most every
+ * ten minutes, or the user picks a lead, at most once a minute, and the clients hear of a change.
  */
 const leadEfforts: Record<'codex' | 'claude', LeadEfforts> = { codex: { models: {} }, claude: { models: {} } };
 let leadEffortsAt = 0;
@@ -488,7 +488,7 @@ function refreshLeadEfforts(live: Config, minutes = 10): void {
   };
   void Promise.all([
     ask('codex', live.codex.bin, () => codexEfforts(live.codex.bin)),
-    ask('claude', live.claude.bin, () => claudeEfforts(live.claude.bin, claudeModels.map((model) => model.id))),
+    ask('claude', live.claude.bin, () => claudeEfforts(live.claude.bin, fallbackClaudeModels.map((model) => model.id))),
   ]).then(() => { if (JSON.stringify(leadEfforts) !== before) broadcast('leadHosts', leadHosts(liveConfig())); });
 }
 
@@ -498,7 +498,7 @@ function leadHosts(live: Config) {
     models: models.map((model) => ({ ...model, defaultEffort: leadEfforts[id].models[model.id] })),
     defaultEffort: leadEfforts[id].effort,
   });
-  return { codex: host('codex', codexModels()), claude: host('claude', claudeModels) };
+  return { codex: host('codex', codexModels()), claude: host('claude', leadEfforts.claude.choices ?? fallbackClaudeModels) };
 }
 
 function state() {

@@ -12,10 +12,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { healthProof } from '../plugin/bridge/auth.ts';
-import { canonicalPath, projectSettings, resolveConfig } from '../plugin/bridge/config.ts';
+import { canonicalPath, CLAUDE_EFFORTS, projectSettings, resolveConfig } from '../plugin/bridge/config.ts';
 import { projectRoot } from '../plugin/bridge/git.ts';
 import { autoResumesLeft } from '../plugin/bridge/jobs.ts';
 import type { Job } from '../plugin/bridge/jobs.ts';
+import type { LeadEfforts } from '../plugin/bridge/lead-defaults.ts';
 import { saveProjectSettings } from '../plugin/bridge/settings.ts';
 import { parseCache } from '../plugin/bridge/usage.ts';
 import { job as fixtureJob, NOW } from './e2e/fixtures.ts';
@@ -23,6 +24,36 @@ import { jobSummary } from '../plugin/bridge/job-summary.ts';
 import { clientJson } from '../plugin/bridge/text.ts';
 
 const source = fs.readFileSync(new URL('../plugin/bridge/daemon.ts', import.meta.url), 'utf8');
+
+test('lead hosts offer Claude tiers while the model probe is pending and broadcast the named models when it answers', async () => {
+  const config = resolveConfig({});
+  const probe = Promise.withResolvers<LeadEfforts>();
+  const event = Promise.withResolvers<unknown>();
+  const start = source.indexOf('const fallbackClaudeModels');
+  const { leadHosts, refreshLeadEfforts } = vm.runInNewContext(stripTypeScriptTypes(source.slice(start, source.indexOf('function state()', start)))
+    + '; ({ leadHosts, refreshLeadEfforts })', {
+    CLAUDE_EFFORTS, installedLeadBin: () => true, codexModels: () => [],
+    codexEfforts: async () => ({ models: {} }),
+    claudeEfforts: (_bin: string, ids: string[]) => {
+      assert.deepEqual(Array.from(ids), ['haiku', 'sonnet', 'opus']);
+      return probe.promise;
+    },
+    liveConfig: () => config,
+    broadcast: (kind: string, value: unknown) => event.resolve([kind, JSON.parse(JSON.stringify(value))]),
+  });
+  refreshLeadEfforts(config);
+  assert.deepEqual(JSON.parse(JSON.stringify(leadHosts(config).claude.models)), [
+    { id: 'haiku', name: 'Haiku', efforts: CLAUDE_EFFORTS },
+    { id: 'sonnet', name: 'Sonnet', efforts: CLAUDE_EFFORTS },
+    { id: 'opus', name: 'Opus', efforts: CLAUDE_EFFORTS },
+  ]);
+  const choices = [{ id: 'fable', name: 'Fable 5.2', efforts: ['high', 'max'] }];
+  probe.resolve({ models: {}, choices });
+  assert.deepEqual(await event.promise, ['leadHosts', {
+    codex: { available: true, models: [] },
+    claude: { available: true, models: choices },
+  }]);
+});
 
 test('state and phase broadcasts carry job summaries independent of history length', (t) => {
   const jobs = Array.from({ length: 64 }, (_, index) => {

@@ -7,11 +7,13 @@ import readline from 'node:readline';
 import { CLAUDE_STREAM_ARGS, workerEnv } from './adapters/claude.ts';
 import { agentCommand, VERSION } from './config.ts';
 import { killProcessTree, RpcPeer } from './rpc.ts';
+import type { ModelChoice } from './tiers.ts';
 
-/** The effort a lead runs at when none is picked: on the host's default model, and on each model by id. */
+/** Default efforts by model id and for the host's default model, with model choices when the host supplies them. */
 export interface LeadEfforts {
   effort?: string;
   models: Record<string, string>;
+  choices?: ModelChoice[];
 }
 
 const TIMEOUT_MS = 15_000;
@@ -61,8 +63,8 @@ export async function codexEfforts(bin: string): Promise<LeadEfforts> {
   })());
 }
 
-/** Claude Code answers what it would apply, settings and environment included, without a turn. */
-export async function claudeEfforts(bin: string, ids: string[]): Promise<LeadEfforts> {
+/** Claude Code lists models and answers what effort it would apply without a turn. */
+export async function claudeEfforts(bin: string, fallbackIds: string[]): Promise<LeadEfforts> {
   const files = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-claude-efforts-'));
   try {
     const settings = path.join(files, 'settings.json');
@@ -90,7 +92,19 @@ export async function claudeEfforts(bin: string, ids: string[]): Promise<LeadEff
     };
     const applied = async () => named((await ask('get_settings')).response?.applied?.effort);
     return await within(child, (async () => {
-      await ask('initialize');
+      const init = await ask('initialize');
+      const listed = init.subtype === 'success' ? init.response?.models : undefined;
+      const choices: ModelChoice[] = [];
+      for (const model of Array.isArray(listed) ? listed : []) {
+        const id = named(model?.value);
+        const name = named(model?.displayName);
+        if (!id || !name || id === 'default' || model.overflow) continue;
+        const levels = model.supportedEffortLevels;
+        const efforts = model.supportsEffort === true && Array.isArray(levels)
+          ? levels.filter((level): level is string => Boolean(named(level))) : [];
+        choices.push({ id, name, efforts });
+      }
+      const ids = choices.length ? choices.map((model) => model.id) : fallbackIds;
       const effort = await applied();
       const models: Record<string, string> = {};
       for (const id of ids) {
@@ -98,7 +112,7 @@ export async function claudeEfforts(bin: string, ids: string[]): Promise<LeadEff
         const own = await applied();
         if (own) models[id] = own;
       }
-      return { effort, models };
+      return { effort, models, ...(choices.length ? { choices } : {}) };
     })());
   } finally {
     fs.rmSync(files, { recursive: true, force: true, maxRetries: 5 });

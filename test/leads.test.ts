@@ -503,6 +503,17 @@ test('board credentials may start and message leads for opened folders but canno
   await h.idle(id, 2);
 });
 
+test('the composer can save and start a Claude lead with a listed model or a tier alias', async (t) => {
+  const h = harness(t);
+  await h.open();
+  for (const model of ['fable', 'sonnet']) {
+    const choice = { host: 'claude', model };
+    assert.deepEqual(await h.post('/api/lead-default', choice, true), choice);
+    const { id } = await h.post('/api/leads', { ...choice, project: h.project, requestId: model, text: 'Hello' }, true);
+    assert.equal((await h.idle(id, 1)).model, model);
+  }
+});
+
 test('messages arriving at startup and during a Claude approval run in order', async (t) => {
   const h = harness(t);
   await h.open();

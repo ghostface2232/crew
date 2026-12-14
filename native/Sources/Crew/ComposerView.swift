@@ -62,7 +62,7 @@ struct ComposerView: View {
             .overlay { shape.strokeBorder(contrast == .increased ? Palette.contrastStroke : WorkspaceStyle.hairline) }
             .contentShape(shape)
             .onTapGesture { fieldFocus += 1 }
-            .background { TypingArea(active: focused) }
+            .background { TypingArea(active: focused || choosingLead || choosingProject) }
             .shadow(color: Palette.panelShadow, radius: WorkspaceStyle.composerShadowRadius, y: WorkspaceStyle.composerShadowOffset)
             .dropDestination(for: URL.self) { urls, _ in if mode == .lead { _ = add(urls) } }
             .disabled(sending)
@@ -99,7 +99,7 @@ struct ComposerView: View {
                 Button("Quick Question", systemImage: "questionmark.circle") { pick(.question) }.disabled(!images.isEmpty)
                 Button("Add to Instructions", systemImage: "text.badge.plus") { pick(.instructions) }.disabled(!images.isEmpty)
             } label: { Label("Add", systemImage: "plus") }
-                .menuStyle(.button).menuIndicator(.hidden).iconButton().fixedSize().help("Add")
+                .menuStyle(.button).menuIndicator(.hidden).iconButton(glass: true).fixedSize().help("Add")
             if expanded {
                 projectChip.transition(.opacity)
                 Spacer(minLength: 0)
@@ -108,7 +108,7 @@ struct ComposerView: View {
             Button { Task { await send() } } label: {
                 if sending { ProgressView().controlSize(.small) } else { Label("Send", systemImage: "arrow.up") }
             }
-            .iconButton(prominent: true).disabled(!canSend).help("Send")
+            .iconButton(prominent: true, glass: true).disabled(!canSend).help("Send")
         }
     }
     private func chip(_ symbol: String?, _ title: String, _ detail: String? = nil, agent: String? = nil, trailing: String? = nil) -> some View {
@@ -132,7 +132,7 @@ struct ComposerView: View {
                 chip("folder", title, trailing: "chevron.down")
             }
             .buttonStyle(.plain).accessibilityLabel("Project").accessibilityValue(title).help(target.isEmpty ? String(localized: "Project") : target)
-            .popover(isPresented: $choosingProject, arrowEdge: .top) {
+            .popover(isPresented: closing($choosingProject), arrowEdge: .top) {
                 ProjectPicker(projects: names, chosen: target, everyProject: mode == .instructions,
                               choose: { chosen = $0; choosingProject = false; fieldFocus += 1 },
                               openFolder: { choosingProject = false; openFolder() })
@@ -150,7 +150,7 @@ struct ComposerView: View {
         // On the chip's arrow, which stays put while a pick changes the chip's words, and so its width.
         .overlay(alignment: .trailing) {
             Color.clear.frame(width: IconButton.diameter).allowsHitTesting(false)
-                .popover(isPresented: $choosingLead, arrowEdge: .top) {
+                .popover(isPresented: closing($choosingLead), arrowEdge: .top) {
                     LeadPicker(hosts: store.state.leadHosts ?? [:], choice: choice) { next in
                         Task {
                             do { try await store.saveLeadDefault(next); error = "" } catch { self.error = error.localizedDescription }
@@ -185,6 +185,14 @@ struct ComposerView: View {
     }
 
     private func pick(_ next: Mode) { mode = next; fieldFocus += 1 }
+    /// A popover closed by a press on the composer hands the typing back at once: the field would report its focus
+    /// only after the press, and the composer would start to close in between.
+    private func closing(_ shown: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { shown.wrappedValue }, set: { open in
+            if !open, let event = NSApp.currentEvent, event.type == .leftMouseDown, TypingArea.holds(event) { focused = true; fieldFocus += 1 }
+            shown.wrappedValue = open
+        })
+    }
     private func send() async {
         guard canSend else { return }
         let key = key, target = target, task = task, draft = text, images = images, mode = mode, choice = choice
@@ -379,6 +387,8 @@ struct EffortBar: View {
     let pick: (String?) -> Void
     @State private var dragged: Int?
     @FocusState private var focused: Bool
+    /// Focus a press gave, which shows no ring, as on the system's own controls; keys bring it back.
+    @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var at: Int? { dragged ?? (value ?? fallback).flatMap(efforts.firstIndex) }
     private var name: String? { at.map { localizedCrewLabel(efforts[$0].capitalized) } }
@@ -412,9 +422,10 @@ struct EffortBar: View {
             GeometryReader { space in bar(space.size.width) }
                 .frame(height: WorkspaceStyle.effortBar)
                 .focusable().focusEffectDisabled().focused($focused)
-                .overlay { if focused { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
-                .onKeyPress(.rightArrow) { step(1); return .handled }
-                .onKeyPress(.leftArrow) { step(-1); return .handled }
+                .overlay { if focused && !pressed { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
+                .onKeyPress(.rightArrow) { pressed = false; step(1); return .handled }
+                .onKeyPress(.leftArrow) { pressed = false; step(-1); return .handled }
+                .onChange(of: focused) { if !focused { pressed = false } }
                 .accessibilityElement().accessibilityLabel("Effort").accessibilityValue(spoken)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
@@ -445,7 +456,7 @@ struct EffortBar: View {
         }
         .contentShape(Capsule())
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { dragged = Self.stop(at: $0.location.x, width: width, count: efforts.count) }
+            .onChanged { pressed = true; dragged = Self.stop(at: $0.location.x, width: width, count: efforts.count) }
             .onEnded { set(Self.stop(at: $0.location.x, width: width, count: efforts.count)); dragged = nil })
         .animation(reduceMotion ? nil : Motion.content, value: at)
     }

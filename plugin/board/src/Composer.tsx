@@ -388,8 +388,12 @@ function Item({ icon, checked, disabled, title, onClick, children }: { icon: Flu
 function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; state: Snapshot; choose: (next: LeadChoice) => void }) {
   const models = choice ? state.leadHosts?.[choice.host]?.models ?? [] : [];
   const model = models.find((item) => item.id === choice?.model);
-  // The host's default model is not named, so it is offered only the efforts every model takes.
-  const effortsOf = (item?: ModelChoice) => (item ? item.efforts ?? [] : (models[0]?.efforts ?? []).filter((effort) => models.every((other) => other.efforts?.includes(effort))));
+  // Because the host's default model is unknown, offer only efforts shared by all models that support effort.
+  const effortsOf = (item?: ModelChoice) => {
+    if (item) return item.efforts ?? [];
+    const taking = models.filter((other) => other.efforts?.length);
+    return (taking[0]?.efforts ?? []).filter((effort) => taking.every((other) => other.efforts!.includes(effort)));
+  };
   const efforts = effortsOf(model);
   const pickModel = (id?: string) => {
     const effort = effortsOf(models.find((item) => item.id === id)).find((item) => item === choice!.effort);

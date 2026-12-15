@@ -1767,6 +1767,8 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(modelName("gpt-x", among: [ModelChoice(id: "gpt-x", name: "GPT X")]) == "GPT X")
         let models = [ModelChoice(id: "a", name: "A", efforts: ["low", "high"]), ModelChoice(id: "b", name: "B", efforts: ["low"])]
         #expect(LeadPicker.efforts(nil, among: models) == ["low"] && LeadPicker.efforts("a", among: models) == ["low", "high"])
+        // A model that takes no effort leaves the default model's bar alone.
+        #expect(LeadPicker.efforts(nil, among: models.prefix(1) + [ModelChoice(id: "c", name: "C", efforts: [])]) == ["low", "high"])
         let high = LeadChoice(host: "codex", model: "a", effort: "high")
         #expect(LeadPicker.choice(high, model: "b", among: models) == LeadChoice(host: "codex", model: "b"))
         // The default model may be any of them.

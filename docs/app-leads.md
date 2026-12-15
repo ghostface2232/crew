@@ -57,6 +57,7 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 - `project` must be one the daemon knows, as elsewhere. Only a desktop app, which holds the secret and has a folder picker, can add one.
 - `images` holds up to four `{name, type, data}` objects with base64 PNG, JPEG, GIF, or WebP data. `POST /api/leads` and `POST /api/leads/:id/messages` accept bodies of up to 20 MB.
 - `GET /api/state` and the first stream frame add `openedProjects` (paths opened with `/api/projects/open`), `leads`, `leadDefault` (null until the user has chosen), and `leadHosts`: `{codex: {available, models}, claude: {available, models}}` with each model's `id`, `name`, and `efforts`. `defaultEffort`, on a host for its default model and on each model, is what runs when no effort is picked: the daemon asks each host without starting a turn (Codex `config/read` and `model/list`, Claude Code `get_settings`), so the user's own settings apply. It is absent until a host has answered.
+- Claude's model IDs, display names, order, and supported efforts come from Claude Code's `initialize` response (verified 2026-12-15), and the same process reads their default efforts. The `default` and overflow entries are left out, and only efforts Crew accepts are offered; Haiku, Sonnet, and Opus stand in until Claude Code answers or when it lists none.
 - The stream sends `lead` (a lead without entries), `leadEntry` (`{id, entry}`, sent again with the same `seq` when an entry changes), `leadDefault`, `leadHosts`, and `openedProjects` (the whole list).
 
 ```ts

@@ -17,6 +17,8 @@ struct ComposerView: View {
     @State private var error = ""
     @State private var saved = false
     @State private var fieldFocus = 0
+    /// The click that closed a popover, which its chip then leaves closed rather than opening it again.
+    @State private var closedBy: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -62,7 +64,7 @@ struct ComposerView: View {
             .overlay { shape.strokeBorder(contrast == .increased ? Palette.contrastStroke : WorkspaceStyle.hairline) }
             .contentShape(shape)
             .onTapGesture { fieldFocus += 1 }
-            .background { TypingArea(active: focused) }
+            .background { TypingArea(active: focused || choosingLead || choosingProject) }
             .shadow(color: Palette.panelShadow, radius: WorkspaceStyle.composerShadowRadius, y: WorkspaceStyle.composerShadowOffset)
             .dropDestination(for: URL.self) { urls, _ in if mode == .lead { _ = add(urls) } }
             .disabled(sending)
@@ -99,7 +101,7 @@ struct ComposerView: View {
                 Button("Quick Question", systemImage: "questionmark.circle") { pick(.question) }.disabled(!images.isEmpty)
                 Button("Add to Instructions", systemImage: "text.badge.plus") { pick(.instructions) }.disabled(!images.isEmpty)
             } label: { Label("Add", systemImage: "plus") }
-                .menuStyle(.button).menuIndicator(.hidden).iconButton().fixedSize().help("Add")
+                .menuStyle(.button).menuIndicator(.hidden).iconButton(glass: true).fixedSize().help("Add")
             if expanded {
                 projectChip.transition(.opacity)
                 Spacer(minLength: 0)
@@ -108,7 +110,7 @@ struct ComposerView: View {
             Button { Task { await send() } } label: {
                 if sending { ProgressView().controlSize(.small) } else { Label("Send", systemImage: "arrow.up") }
             }
-            .iconButton(prominent: true).disabled(!canSend).help("Send")
+            .iconButton(prominent: true, glass: true).disabled(!canSend).help("Send")
         }
     }
     private func chip(_ symbol: String?, _ title: String, _ detail: String? = nil, agent: String? = nil, trailing: String? = nil) -> some View {
@@ -128,11 +130,11 @@ struct ComposerView: View {
         if !store.project.isEmpty {
             chip("folder", projectName(store.project, among: names)).help(store.project)
         } else {
-            Button { choosingProject.toggle() } label: {
+            Button { toggle(&choosingProject) } label: {
                 chip("folder", title, trailing: "chevron.down")
             }
             .buttonStyle(.plain).accessibilityLabel("Project").accessibilityValue(title).help(target.isEmpty ? String(localized: "Project") : target)
-            .popover(isPresented: $choosingProject, arrowEdge: .top) {
+            .popover(isPresented: closing($choosingProject), arrowEdge: .top) {
                 ProjectPicker(projects: names, chosen: target, everyProject: mode == .instructions,
                               choose: { chosen = $0; choosingProject = false; fieldFocus += 1 },
                               openFolder: { choosingProject = false; openFolder() })
@@ -140,7 +142,7 @@ struct ComposerView: View {
         }
     }
     private var leadChip: some View {
-        Button { choosingLead.toggle() } label: {
+        Button { toggle(&choosingLead) } label: {
             if let choice { chip(nil, agentName(choice.host), store.state.detail(of: choice), agent: choice.host, trailing: "chevron.down") }
             else { chip(nil, String(localized: "Choose Lead"), trailing: "chevron.down") }
         }
@@ -150,7 +152,7 @@ struct ComposerView: View {
         // On the chip's arrow, which stays put while a pick changes the chip's words, and so its width.
         .overlay(alignment: .trailing) {
             Color.clear.frame(width: IconButton.diameter).allowsHitTesting(false)
-                .popover(isPresented: $choosingLead, arrowEdge: .top) {
+                .popover(isPresented: closing($choosingLead), arrowEdge: .top) {
                     LeadPicker(hosts: store.state.leadHosts ?? [:], choice: choice) { next in
                         Task {
                             do { try await store.saveLeadDefault(next); error = "" } catch { self.error = error.localizedDescription }
@@ -185,6 +187,22 @@ struct ComposerView: View {
     }
 
     private func pick(_ next: Mode) { mode = next; fieldFocus += 1 }
+    /// Restores focus immediately when a click on the composer closes a popover, so the composer does not
+    /// collapse before the field refocuses.
+    private func closing(_ shown: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { shown.wrappedValue }, set: { open in
+            if !open, let event = NSApp.currentEvent, event.type == .leftMouseDown, TypingArea.holds(event) {
+                focused = true; fieldFocus += 1; closedBy = event.eventNumber
+            }
+            shown.wrappedValue = open
+        })
+    }
+    /// Opens or closes a chip's popover, unless the click on the chip has just closed it.
+    private func toggle(_ shown: inout Bool) {
+        let event = NSApp.currentEvent
+        if event?.type == .leftMouseUp, event?.eventNumber == closedBy { closedBy = nil; return }
+        shown.toggle()
+    }
     private func send() async {
         guard canSend else { return }
         let key = key, target = target, task = task, draft = text, images = images, mode = mode, choice = choice
@@ -315,10 +333,11 @@ struct LeadPicker: View {
     let choice: LeadChoice?
     let choose: (LeadChoice) -> Void
     private var models: [ModelChoice] { choice.flatMap { hosts[$0.host]?.models } ?? [] }
-    /// The host's default model is not named, so it is offered only the efforts every model takes.
+    /// Because the host's default model is unknown, offer only efforts shared by all models that support effort.
     static func efforts(_ model: String?, among models: [ModelChoice]) -> [String] {
         if let model { return models.first { $0.id == model }?.efforts ?? [] }
-        return (models.first?.efforts ?? []).filter { effort in models.allSatisfy { $0.efforts?.contains(effort) == true } }
+        let taking = models.filter { $0.efforts?.isEmpty == false }
+        return (taking.first?.efforts ?? []).filter { effort in taking.allSatisfy { $0.efforts?.contains(effort) == true } }
     }
     static func defaultEffort(_ choice: LeadChoice, hosts: [String: LeadHost]) -> String? {
         guard let host = hosts[choice.host] else { return nil }
@@ -379,6 +398,8 @@ struct EffortBar: View {
     let pick: (String?) -> Void
     @State private var dragged: Int?
     @FocusState private var focused: Bool
+    /// Hides the focus ring after a pointer press, matching system controls, until keyboard navigation restores it.
+    @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var at: Int? { dragged ?? (value ?? fallback).flatMap(efforts.firstIndex) }
     private var name: String? { at.map { localizedCrewLabel(efforts[$0].capitalized) } }
@@ -393,7 +414,12 @@ struct EffortBar: View {
     private func center(_ index: Int, _ width: CGFloat) -> CGFloat {
         WorkspaceStyle.effortBar / 2 + (width - WorkspaceStyle.effortBar) * CGFloat(index) / CGFloat(max(1, efforts.count - 1))
     }
-    private func set(_ index: Int) { if efforts[index] != value { pick(efforts[index]) } }
+    /// Whether the index is a new pick, which the bar shows until it comes back as `value`.
+    @discardableResult private func set(_ index: Int) -> Bool {
+        guard efforts[index] != value else { return false }
+        pick(efforts[index])
+        return true
+    }
     private func step(_ by: Int) { set(min(efforts.count - 1, max(0, (at ?? -1) + by))) }
 
     var body: some View {
@@ -411,10 +437,12 @@ struct EffortBar: View {
             .font(Typeface.captionStrong)
             GeometryReader { space in bar(space.size.width) }
                 .frame(height: WorkspaceStyle.effortBar)
-                .focusable().focusEffectDisabled().focused($focused)
-                .overlay { if focused { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
-                .onKeyPress(.rightArrow) { step(1); return .handled }
-                .onKeyPress(.leftArrow) { step(-1); return .handled }
+                .focusable(interactions: .activate).focusEffectDisabled().focused($focused)
+                .overlay { if focused && !pressed { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
+                .onKeyPress(.rightArrow) { pressed = false; step(1); return .handled }
+                .onKeyPress(.leftArrow) { pressed = false; step(-1); return .handled }
+                .onChange(of: focused) { if !focused { pressed = false } }
+                .onChange(of: value) { dragged = nil }
                 .accessibilityElement().accessibilityLabel("Effort").accessibilityValue(spoken)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
@@ -445,8 +473,8 @@ struct EffortBar: View {
         }
         .contentShape(Capsule())
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { dragged = Self.stop(at: $0.location.x, width: width, count: efforts.count) }
-            .onEnded { set(Self.stop(at: $0.location.x, width: width, count: efforts.count)); dragged = nil })
+            .onChanged { pressed = true; dragged = Self.stop(at: $0.location.x, width: width, count: efforts.count) }
+            .onEnded { if !set(Self.stop(at: $0.location.x, width: width, count: efforts.count)) { dragged = nil } })
         .animation(reduceMotion ? nil : Motion.content, value: at)
     }
 }

@@ -175,7 +175,7 @@ export class Delivery {
   host(session: string, host: LeadHost, now = Date.now(), desktop = false): void {
     leadSession(session);
     const before = { ...this.state.hosts };
-    const leading = new Set(this.subjects().map((job) => job.lead));
+    const leading = new Set(this.subjects().filter(job => !('conversation' in job) || unread(job).length).map(job => job.lead));
     const kept = Object.entries(before).filter(([id, entry]) => id !== session && (leading.has(id) || now - entry.at < HOST_KEEP_MS));
     this.state.hosts = Object.assign(Object.create(null), Object.fromEntries(kept), { [session]: { host, at: now, ...(desktop || before[session]?.desktop ? { desktop: true as const } : {}) } });
     try {
@@ -338,7 +338,7 @@ export class Delivery {
     this.changed();
   }
 
-  offer(session: string, options: { automatic?: boolean; watcher?: string; ids?: string[]; bytes?: number; source?: Receipt['source'] } = {}, now = Date.now()): Offer | null {
+  offer(session: string, options: { automatic?: boolean; skipMessages?: boolean; watcher?: string; ids?: string[]; bytes?: number; source?: Receipt['source'] } = {}, now = Date.now()): Offer | null {
     leadSession(session);
     if (options.watcher !== undefined) this.watcher(session, options.watcher, now);
     if (options.ids !== undefined && (!Array.isArray(options.ids) || options.ids.some((id) => typeof id !== 'string'))) throw new Error('job_ids must be strings.');
@@ -347,23 +347,34 @@ export class Delivery {
     const active = this.state.offering[session];
     if (options.automatic && active?.expiresAt > now) return null;
     const wake = options.automatic && options.source !== 'stop';
+    const shown = new Set<string>();
+    if (options.automatic) {
+      for (const receipt of Object.values(this.state.receipts)) {
+        if (receipt.session === session && receipt.shown && receipt.source === 'tool' && !receipt.acknowledged) {
+          for (const item of receipt.items) shown.add(item.jobId);
+        }
+      }
+    }
     const candidates = this.pending(session).filter(({ job, news }) =>
-      (news.kind === 'message' ? !wake || this.canWake(session, now) : !options.ids || options.ids.includes(job.id))
-      && (!options.automatic || (news.kind === 'message' ? news.offers === 0 && (news.messageLease ?? 0) <= now : news.offers < 2)));
+      (news.kind === 'message' ? !options.skipMessages && (!wake || this.canWake(session, now)) : !options.ids || options.ids.includes(job.id))
+      && (!options.automatic || (news.kind === 'message' ? !shown.has(job.id) && news.offers === 0 && (news.messageLease ?? 0) <= now : news.offers < 2)));
     const receipt = randomUUID();
     const suffix = `\nReceipt: ${receipt} (pass as ack on your next Crew call, or call status with it)`;
     let text = 'Crew news (snapshots; use status with job_id to read the current job):';
     const selected: typeof candidates = [];
+    const more = '\nMore messages pending. Call status with this receipt as ack to continue.';
+    const reserve = candidates.some(item => item.news.kind === 'message') ? more : '';
     for (const item of candidates) {
       const { job, news } = item;
       // With several missions open, the lead must name the one its next call is for.
       const what = 'conversation' in job ? 'peer' : isJob(job) ? `${news.state?.toUpperCase()} · turn ${news.turn}${job.mission ? ` · mission ${job.mission}` : ''}` : `PR ${job.repo}#${job.number} · mission ${job.mission}`;
       const line = `\n[${job.id}] news ${news.seq} · ${what} · ${news.kind}${news.question ? ` · ASKS YOU [${news.question}]` : ''}${news.request ? ` · request ${news.request}` : ''}: ${news.reason}`;
-      if (selected.length === OFFER_ITEMS || jsonBytes(text + line + suffix) > bytes) break;
+      if (selected.length === OFFER_ITEMS || jsonBytes(text + line + suffix + reserve) > bytes) break;
       selected.push(item);
       text += line;
     }
     if (!selected.length) return null;
+    if (candidates.slice(selected.length).some(item => item.news.kind === 'message')) text += more;
     text += suffix;
     const items = selected.map(({ job, news }) => ({ jobId: job.id, newsSeq: news.seq }));
     const previous = this.state.offering[session];

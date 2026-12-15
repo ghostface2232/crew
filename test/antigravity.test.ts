@@ -310,6 +310,14 @@ const steerServer = (permission: boolean) => `
   });
 `;
 
+test('the platform adapter refuses peer delivery without a live Antigravity turn', async () => {
+  const adapter = antigravityAdapter(resolveConfig({ antigravity: { enabled: false, bin: 'unused-agy' } }));
+  try {
+    const job = { id: 'ag-test', sessionId: 'ended', sandbox: 'workspace-write', state: 'running' };
+    await assert.rejects(adapter.reply({ job } as Parameters<typeof adapter.reply>[0], 'late', true), /no running session/);
+  } finally { adapter.shutdown(); }
+});
+
 test('a peer can only steer a live Antigravity turn', { timeout: 5000 }, async (t) => {
   const h = harness(t, steerServer(false));
   const job = await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test' });

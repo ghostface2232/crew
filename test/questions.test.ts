@@ -258,6 +258,18 @@ const textOf = (result: any): string => {
 };
 const pendingAfter = async (promise: Promise<unknown>) => assert.equal(await Promise.race([promise.then(() => false), new Promise((resolve) => setTimeout(() => resolve(true), 100))]), true);
 
+test('an explicit no-job wait receives a peer answer without polling', { timeout: 15000 }, async t => {
+  const h = await daemon(t);
+  const lead = stdio(t, 'mcp.ts', h.env);
+  const peer = stdio(t, 'mcp.ts', { ...h.env, CLAUDE_CODE_SESSION_ID: 'peer' });
+  await Promise.all([lead.request('initialize'), peer.request('initialize')]);
+  const [self] = JSON.parse(textOf(await lead.call('sessions')));
+  const waiting = lead.call('wait', { timeout_seconds: 5 });
+  await pendingAfter(waiting);
+  textOf(await peer.call('message', { address: self.address, text: 'seven' }));
+  assert.match(textOf(await waiting), /seven/);
+});
+
 test('peer MCP calls bind senders to their session or worker token and expose traffic in status', { timeout: 30000 }, async (t) => {
   const h = await daemon(t);
   const { job, server } = await h.create();

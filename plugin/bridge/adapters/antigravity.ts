@@ -255,7 +255,8 @@ export class AntigravityAdapter implements Adapter {
   }
 
   async reply(ctl: JobCtl, message: string, activeOnly = false): Promise<void> {
-    const session = this.session(ctl.job.sessionId!);
+    const session = activeOnly ? this.sessions.get(ctl.job.sessionId!) : this.session(ctl.job.sessionId!);
+    if (!session) throw new Error('Antigravity has no running session.');
     if (session.turn?.alive) return this.steer(session, session.turn, message);
     if (activeOnly) throw new Error('Antigravity has no running turn.');
     const turn = new Turn(ctl);
@@ -1031,7 +1032,7 @@ export function antigravityAdapter(config: Config, home: string = HOME, user: st
   };
   return {
     start: (ctl) => pick(ctl, true).start(ctl),
-    reply: (ctl, message) => pick(ctl, true).reply(ctl, message),
+    reply: (ctl, message, activeOnly) => pick(ctl, !activeOnly).reply(ctl, message, activeOnly),
     answer: (ctl, approve, message, opts) => pick(ctl).answer(ctl, approve, message, opts),
     cancel: (ctl) => pick(ctl).cancel(ctl),
     shutdown: () => {
@@ -1084,7 +1085,7 @@ function windowsAdapter(config: Config, open: AntigravityAdapter, home: string):
   };
   return {
     start: (ctl) => pick(ctl, true).start(ctl),
-    reply: (ctl, message) => pick(ctl, true).reply(ctl, message),
+    reply: (ctl, message, activeOnly) => pick(ctl, !activeOnly).reply(ctl, message, activeOnly),
     answer: (ctl, approve, message, opts) => pick(ctl).answer(ctl, approve, message, opts),
     cancel: (ctl) => pick(ctl).cancel(ctl),
     shutdown: () => {

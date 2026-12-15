@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ClaudeSessions } from '../plugin/bridge/claude.ts';
+import { CodexLeads, QUEUED_NOTE } from '../plugin/bridge/codex-lead.ts';
 import { Delivery, MESSAGE_WAKES, OFFER_MS } from '../plugin/bridge/delivery.ts';
 import { directory, discover, sendMessage, CONVERSATION_LIMIT, PAIR_LIMIT } from '../plugin/bridge/messages.ts';
 import type { ClaudeSession } from '../plugin/bridge/claude.ts';
@@ -108,6 +110,71 @@ test('a peer digest never postpones job delivery and does not wake its reader du
   d.ack('two', peer.receipt);
   assert.equal(worker.news[0].acked, false);
   assert.equal(d.state.offering.two.generation, job.receipt);
+});
+
+test('confirmed tool delivery stays quiet across a long turn until compaction', async () => {
+  const { d, send } = fixture();
+  const now = Date.now();
+  await send(a, b, 'Source?');
+  const peer = d.offer('two', { source: 'tool' }, now)!;
+  d.toolResponse('two', peer.text);
+  assert.equal(d.offer('two', { automatic: true }, now + OFFER_MS * 2), null);
+  d.compacted('two');
+  assert.ok(d.offer('two', { automatic: true }, now + OFFER_MS * 2));
+});
+
+test('MCP discovery does not claim a Codex hook or postpone a queue wake', () => {
+  const sessions = new ClaudeSessions(60, { onSession() {}, onAttention() {}, onEvent() {} });
+  sessions.ingest({ session_id: 'new', host: 'codex', hook_event_name: 'PeerRegistration', cwd: 'a' });
+  assert.equal(sessions.inTurn('new'), false);
+  assert.equal(sessions.leadHookState('new'), undefined);
+});
+
+test('Codex settles only a status page and directs the reader to remaining messages', async () => {
+  const { d, send } = fixture();
+  d.host('two', 'codex');
+  for (let i = 0; i < 4; i++) await send(a, b, String(i).repeat(1150));
+  const queued: string[] = [];
+  const leads = new CodexLeads(d, { add: async (_, text) => { queued.push(text); return null; }, remove: async () => {} });
+  await leads.pass();
+  await leads.pass(Date.now() + OFFER_MS * 2);
+  assert.equal(queued.length, 1);
+  assert.equal(d.state.wakes?.two.length, 1);
+  assert.match(queued[0], QUEUED_NOTE);
+  assert.doesNotMatch(queued[0], /msg-/);
+  const page = d.offer('two', { bytes: 4000 })!;
+  assert.match(page.text, /More messages pending/);
+  assert.deepEqual(d.pending('two').filter(x => x.news.offers > 0).map(x => x.job.id), page.items.map(i => i.jobId));
+  d.ack('two', page.receipt);
+  assert.equal(d.offer('two', { bytes: 4000 })!.items.length + page.items.length, 4);
+});
+
+test('a failed worker handoff does not exhaust a conversation', async () => {
+  const { d, peers, send } = fixture();
+  const question = await send('job:cx', a, 'Which file?');
+  for (let i = 0; i < CONVERSATION_LIMIT; i++) {
+    await assert.rejects(sendMessage(d, peers(), a, { address: 'job:cx', text: 'file', reply_to: question.id },
+      () => {}, () => {}, async () => { throw new Error('busy'); }), /busy/);
+  }
+  await send(a, 'job:cx', 'file', question.id);
+});
+
+test('history pruning retains unread peers and drops old completed conversations and idle hosts', async () => {
+  const { d, send } = fixture();
+  d.host('two', 'codex', 0);
+  await send(a, b, 'first');
+  d.ack('two', d.offer('two')!.receipt);
+  const first = d.state.messages![0];
+  first.at = 0;
+  d.host('another', 'codex');
+  assert.equal(d.hostOf('two'), undefined);
+  await send(b, a, 'unread');
+  d.state.messages![1].at = 0;
+  for (let i = 0; i < 201; i++) d.state.messages!.push({ ...first, id: 'old-' + i, conversation: 'old-' + i });
+  await send(a, b, 'last');
+  assert.equal(d.state.messages!.includes(first), false);
+  assert.equal(d.pending('one').length, 1);
+  assert.equal(d.state.messages!.length, 201);
 });
 
 test('wake cap survives restart and leaves manual delivery and job news available', async () => {

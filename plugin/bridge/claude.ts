@@ -87,6 +87,7 @@ export interface WorkflowRun {
 }
 
 export interface ClaudeHooks {
+  watching?(id: string): boolean;
   onSession(session: ClaudeSession, removed?: boolean): void;
   onEvent(session: ClaudeSession, kind: EventKind, detail: string): void;
   onAttention(session: ClaudeSession, kind: EventKind, detail: string): void;
@@ -183,6 +184,11 @@ export class ClaudeSessions {
       const codex = p.host === 'codex';
       s = { id, ...(codex ? { host: 'codex' as const } : {}), cwd, title: path.basename(cwd) || (codex ? 'Codex' : 'Claude'), state: 'idle', phase: '', waitingFor: null, inTool: false, stalled: false, startedAt: now, activeAt: now, agents: [], workflows: [] };
       this.sessions.set(id, s);
+    }
+    // MCP and watcher registration establish identity without claiming a host hook or starting a turn.
+    if (p.hook_event_name === 'PeerRegistration') {
+      this.hooks.onSession(s);
+      return;
     }
     if (typeof p.session_title === 'string' && p.session_title) s.title = p.session_title;
     if (typeof p.desktop_session_id === 'string' && DESKTOP_ID.test(p.desktop_session_id)) s.desktopId = p.desktop_session_id;
@@ -557,7 +563,7 @@ export class ClaudeSessions {
         s.workflows = runs;
         this.hooks.onSession(s);
       }
-      if (now - s.activeAt > FORGET_IDLE_MS) {
+      if (now - s.activeAt > FORGET_IDLE_MS && !this.hooks.watching?.(s.id)) {
         // SessionEnd never arrives when the app is killed.
         this.forget(s.id);
         this.hooks.onSession(s, true);

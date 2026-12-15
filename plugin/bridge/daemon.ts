@@ -7,7 +7,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
 import { boardAsset, BOARD_CSP } from './assets.ts';
-import { directory, discover, messageView, sendMessage } from './messages.ts';
+import { BOARD_MESSAGES, directory, discover, messageView, sendMessage } from './messages.ts';
 import { clipped } from './delivery.ts';
 import { boardCredential, sessionSeal, boardExpiry, ensureToken, evidenceSeal, healthProof, sameToken, SESSION_COOKIE } from './auth.ts';
 import { ClaudeAppLead } from './adapters/claude-lead.ts';
@@ -427,6 +427,7 @@ fs.watchFile(path.join(HOME, 'config.json'), { interval: 2000 }, () => {
 });
 
 const claude = new ClaudeSessions(config.stallSeconds, {
+  watching: id => jobs.delivery.watchingNow(id),
   onSession: (session, removed) => broadcast('claude', { session, removed: Boolean(removed) }),
   onEvent: (session, kind, detail) => jobs.record(session.host ?? 'claude', session.id, kind, detail, undefined, session.root ?? canonicalPath(session.cwd)),
   onAttention: (session, kind, detail) => notify(session.host ?? 'claude', kind, session.title, detail),
@@ -513,7 +514,7 @@ function state() {
     now: Date.now(),
     stallSeconds: config.stallSeconds,
     jobs: jobs.list().map(jobSummary),
-    messages: jobs.delivery.state.messages?.slice(-200).map(messageView),
+    messages: jobs.delivery.state.messages?.slice(-BOARD_MESSAGES).map(messageView),
     leads: leads.list(),
     leadDefault: live.lead,
     leadHosts: leadHosts(live),
@@ -566,11 +567,11 @@ function modelScores() {
 const NOTES_SHOWN = 3;
 
 /** Finds a new session's project once, so the board can group it with that project's jobs. */
-function locate(session: ClaudeSession | undefined): void {
+async function locate(session: ClaudeSession | undefined): Promise<void> {
   if (!session || session.root !== undefined || !session.cwd) return;
   // Provisional until git answers; also the final value outside a repository or when git fails.
   session.root = canonicalPath(session.cwd);
-  projectRoot(session.cwd).then((found) => {
+  await projectRoot(session.cwd).then((found) => {
     const root = found && canonicalPath(found);
     if (!root || root === session.root) return;
     session.root = root;
@@ -1159,8 +1160,9 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
         case 'message': {
           if (typeof body.seal !== 'string' || !sameToken(body.seal, sessionSeal(TOKEN, session))) throw new HttpError(403, 'Invalid session signature.');
           if (!owner && !claude.sessions.has(session)) {
-            claude.ingest({ session_id: session, cwd: body.cwd, host: delivery.hostOf(session), hook_event_name: 'SessionStart' });
-            locate(claude.sessions.get(session));
+            claude.ingest({ session_id: session, cwd: body.cwd, host: delivery.hostOf(session), hook_event_name: 'PeerRegistration' });
+            await locate(claude.sessions.get(session));
+            if (stopping) throw new HttpError(503, 'The Crew daemon is shutting down.');
           }
           return peerCall('session:' + session, pathname.endsWith('/sessions') ? 'sessions' : 'message', body);
         }
@@ -1191,7 +1193,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
           if (owner) return { watch: null };
           // The watcher can reconnect before the next session hook after a daemon restart.
           if (body.interactive === true && typeof body.cwd === 'string' && !claude.sessions.has(session)) {
-            claude.ingest({ session_id: session, cwd: body.cwd, hook_event_name: 'SessionStart' });
+            claude.ingest({ session_id: session, cwd: body.cwd, hook_event_name: 'PeerRegistration' });
             locate(claude.sessions.get(session));
           }
           const eligible = body.interactive === true || missions.list().some((m) => m.owner === session && m.state === 'active');
@@ -1209,6 +1211,20 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
           if (body.automatic !== undefined && typeof body.automatic !== 'boolean') throw new HttpError(400, 'automatic must be boolean');
           const options = { automatic: body.automatic === true, watcher: body.generation, ids: body.job_ids, bytes: body.bytes,
             source: body.tool_response === true && !body.automatic && body.generation === undefined && body.wait !== true ? 'tool' as const : undefined };
+          if (options.source === 'tool' && Number.isFinite(body.peerWait) && body.peerWait > 0) {
+            const deadline = Date.now() + Math.min(body.peerWait, 20) * 1000;
+            const abort = new AbortController();
+            const closed = () => abort.abort();
+            res.once('close', closed);
+            try {
+              while (!abort.signal.aborted && !stopping && Date.now() < deadline && !delivery.pending(session).some(({ news }) => news.kind === 'message')) {
+                await delivery.wait(deadline - Date.now(), abort.signal);
+              }
+              if (abort.signal.aborted || stopping) return { offer: null };
+            } finally {
+              res.off('close', closed);
+            }
+          }
           let offer = delivery.offer(session, options);
           if (!offer && body.wait === true) {
             const abort = new AbortController();

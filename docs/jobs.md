@@ -83,6 +83,8 @@ If Codex does not acknowledge a turn start, Crew returns the still-active job an
 
 When Codex completes a parent turn while its sub-agents are working, Crew waits for their latest turns to finish. A new turn on a child thread replaces the previous one even if its completion has yet to arrive.
 
+Crew learns of a sub-agent from `thread/started` with `parentThreadId` under Codex's multi-agent v1, and from the `subAgentActivity` item on the spawning thread under v2, which sends no such `thread/started`. The model catalog picks the version: `features.multi_agent_v2 = false` did not keep a v2 model on v1 (Codex 0.177.1, 2026-12-15). Under v2, Codex relays a sub-agent's approval requests and accepts an interrupt for it, but refuses `turn/steer`, so the reason for a lead's decline goes to the parent instead. A sub-agent that finishes after its parent's turn does not wake the parent, so job prompts tell workers to wait for theirs ([roles.md](roles.md#history)).
+
 Where agy supports `session/close`, Crew closes the session when a turn ends, which since agy 1.5.10 also stops its subagents and background work. A follow-up waits for that close, then restores the session with `session/resume` (or `session/load`). Crew reports a generation error immediately, even if another prompt is still outstanding. If a close is unavailable or unconfirmed, a follow-up can use the session once every prompt already sent has settled. Usage and tool calls replayed during a restore are ignored until the new turn sends its first prompt. agy 1.5.14 kept the conversation across a close and resume, but could reset the model (a job on Argon resumed on Neon); Crew re-applies the job's model when a restored session reports a different one, followed by its thinking level. A turn that ends after the job has moved on to the next one leaves the newer turn alone.
 
 A job whose worktree was discarded takes no further turn. See [cleanup and garbage collection](#cleanup-and-garbage-collection) for discarded and orphaned worktrees.
@@ -152,6 +154,7 @@ Related tests include `test/jobs.test.ts`, `test/worktrees.test.ts`, `test/gc.te
 
 ## History
 
+- 2026-12-15: Crew tracks multi-agent v2 sub-agents. Before, it knew only v1's, so a job could end while one was still editing, and a sub-agent's approval request was declined unseen.
 - 2026-12-12: The progress card no longer skips repeated height reports. That check was added on 2026-12-09 on a guess about the shaking, but the shaking came from two heights reported by turns, which passed it. The margin before rounding ([progress card](#progress-card)) replaced it.
 - On 2026-11-25, base checks began sharing only a running comparison because local includes can change between runs on the same commit.
 - 2026-11-24: Scope targets keep forward slashes on Windows; with backslashes, every file under a directory target was reported as out of scope.

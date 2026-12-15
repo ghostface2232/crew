@@ -129,6 +129,12 @@ const RUNS_APP = '# Running the app\nThis job may start the app to check the cha
 const SNAPSHOT = 'You are in a snapshot of the change, not the user\'s working tree: nothing you write here is kept. Report findings with paths relative to the repository root.';
 const ALONE = '# Measurement\nThis job has the machine to itself: no other Crew job runs until it ends. Take your measurements now, and report the conditions with the numbers: what was running, how many runs, and the spread between them.';
 
+/**
+ * Goes in the prompt, not the role: below `ultra` effort Codex follows the role with a message that voids earlier
+ * permission to delegate and allows sub-agents only when the user asks for them, which the prompt counts as.
+ */
+const subAgents = (edits: boolean) => `# Sub-agents\nIf ${edits ? 'the task' : 'the review'} has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. ${edits ? 'They share your workspace, so never let two agents edit the same file. ' : ''}Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.`;
+
 function assignment(spec: JobSpec, worktree: Worktree | null, diffFile: string | null): { prompt: string; instructions: string } {
   if (spec.debate) {
     // A debate of one round has no next one: it opens with what Jobs.reply says on the final round.
@@ -154,6 +160,8 @@ function assignment(spec: JobSpec, worktree: Worktree | null, diffFile: string |
     if (spec.done_when) parts.push(`# Done when\n${spec.done_when}`);
     if (spec.check?.trim()) parts.push(`# Check\nAfter each turn the bridge runs \`${spec.check.trim()}\` in your workspace and shows the lead its exit status.`);
     parts.push(`# Workspace\n${where}`);
+    // Sub-agents' work would skew a measurement.
+    if (!spec.exclusive) parts.push(subAgents(true));
     // Refactoring, release preparation and fixing are an engineer's work with a narrower brief, so their text adds to the engineer's.
     const extra = spec.role === 'refactor' || spec.role === 'release' || spec.role === 'fix' ? `\n\n${role(spec.role)}` : '';
     return { instructions: `${role(ROLE_FILES.delegate)}${extra}`, prompt: parts.join('\n\n') };
@@ -164,6 +172,7 @@ function assignment(spec: JobSpec, worktree: Worktree | null, diffFile: string |
     const target = reviewed.type === 'files' ? auditTarget(reviewed.paths) : `# Review target\nReview ${describeTarget(reviewed, !diffFile)}.`;
     const parts = [diffFile ? `${target}\nThe diff is saved at \`${diffFile}\`. Read it first, then the code around each change in the repository.` : target];
     if (spec.done_when) parts.push(`# Acceptance criteria\n${spec.done_when}`);
+    parts.push(subAgents(false));
     if (spec.task) parts.push(`# Focus\n${spec.task}`);
     return { instructions: role(ROLE_FILES.review), prompt: parts.join('\n\n') };
   }

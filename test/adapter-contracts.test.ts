@@ -104,6 +104,14 @@ function acp(prompt: string, other = ''): string {
   `;
 }
 
+const activity = (kind: string, thread = 'parent', agent = 'child') => `notify('item/started', { threadId: '${thread}', turnId: '${thread === 'parent' ? 'turn' : 'child-turn'}', item: {
+  type: 'subAgentActivity', id: 'activity-${kind}', kind: '${kind}', agentThreadId: '${agent}', agentPath: '${agent === 'child' ? '/root/child' : '/root'}',
+} });`;
+/** How each multi-agent version tells a client of a sub-agent. v2 sends no thread/started for it (Codex 0.177.1, 2026-12-15). */
+const SPAWNS = [
+  ['v1', "notify('thread/started', { thread: { id: 'child', parentThreadId: 'parent' } });"],
+  ['v2', activity('started')],
+] as const;
 const accepted = `send({ id: msg.id, result: { turn: { id: 'turn' } } });`;
 const completed = `notify('turn/completed', { threadId: 'parent', turn: { id: 'turn', status: 'completed' } });`;
 const approval = (id: string, threadId = 'parent') => `send({ id: '${id}', method: 'item/commandExecution/requestApproval', params: {
@@ -236,10 +244,10 @@ test('Antigravity tolerates tool updates before calls and duplicate prompt resul
   assert.deepEqual(terminalEvents(h.events, job).map((event) => event.kind), ['done']);
 });
 
-test('Codex parentThreadId routes a child approval to the user and returns its answer to the child', { timeout: 8000 }, async (t) => {
+for (const [version, spawned] of SPAWNS) test(`Codex routes a ${version} child's approval to the user and returns its answer to the child`, { timeout: 8000 }, async (t) => {
   const h = harness(t, codex(`
     ${accepted}
-    notify('thread/started', { thread: { id: 'child', parentThreadId: 'parent' } });
+    ${spawned}
     notify('turn/started', { threadId: 'child', turn: { id: 'child-turn' } });
     ${approval('child-approval', 'child')}
   `, `
@@ -266,10 +274,10 @@ test('Codex parentThreadId routes a child approval to the user and returns its a
 });
 
 // The child edits only after the parent's turn/completed has been sent; the result must still include it.
-test('Codex parent completion must not finalize a worktree while its child can still edit it', { timeout: 10000 }, async (t) => {
+for (const [version, spawned] of SPAWNS) test(`Codex parent completion must not finalize a worktree while its ${version} child can still edit it`, { timeout: 10000 }, async (t) => {
   const h = harness(t, codex(`
     ${accepted}
-    notify('thread/started', { thread: { id: 'child', parentThreadId: 'parent' } });
+    ${spawned}
     notify('turn/started', { threadId: 'child', turn: { id: 'child-turn' } });
     const gate = setInterval(() => {
       if (!fs.existsSync(__dirname + '/release-child')) return;
@@ -389,10 +397,10 @@ for (const agent of ['codex', 'antigravity'] as const) {
   });
 }
 
-test('Codex refuses a message while it waits for sub-agents, and a cancel interrupts them', { timeout: 10000 }, async (t) => {
+for (const [version, spawned] of SPAWNS) test(`Codex refuses a message while it waits for ${version} sub-agents, and a cancel interrupts them`, { timeout: 10000 }, async (t) => {
   const h = harness(t, codex(`
     ${accepted}
-    notify('thread/started', { thread: { id: 'child', parentThreadId: 'parent' } });
+    ${spawned}
     notify('turn/started', { threadId: 'child', turn: { id: 'child-turn' } });
     ${completed}
   `));
@@ -403,4 +411,52 @@ test('Codex refuses a message while it waits for sub-agents, and a cancel interr
   await h.jobs.cancel(job.id);
   assert.equal(job.state, 'cancelled');
   assert.deepEqual(h.wire().filter((msg) => msg.method === 'turn/interrupt').map((msg) => msg.params), [{ threadId: 'child', turnId: 'child-turn' }]);
+});
+
+test('Codex holds the job for a v2 sub-agent whose first turn starts after the parent ended, and hears it out', { timeout: 10000 }, async (t) => {
+  const h = harness(t, codex(`
+    ${accepted}
+    ${activity('started')}
+    ${completed}
+    const gate = setInterval(() => {
+      if (!fs.existsSync(__dirname + '/release-child')) return;
+      clearInterval(gate);
+      notify('turn/started', { threadId: 'child', turn: { id: 'child-turn' } });
+      ${activity('interacted', 'child', 'parent')}
+      notify('item/completed', { threadId: 'child', turnId: 'child-turn', item: { type: 'fileChange', id: 'edit', status: 'completed', changes: [{ path: cwd + '/by-child.ts' }] } });
+      ${activity('completed')}
+      notify('turn/completed', { threadId: 'child', turn: { id: 'child-turn', status: 'completed' } });
+    }, 10);
+  `));
+  const job = await h.create();
+  await until(() => /waiting for 1 sub-agent/.test(job.phase));
+  fs.writeFileSync(path.join(h.home, 'release-child'), 'go');
+  await until(() => job.endedAt !== null);
+  assert.equal(job.state, 'done');
+  assert.deepEqual(job.result?.files, ['by-child.ts'], 'an in-place job has only these events to know its files by');
+  assert.equal(terminalEvents(h.events, job).length, 1);
+});
+
+test('a lead decline reaches the parent when Codex refuses input to the v2 sub-agent that asked', { timeout: 8000 }, async (t) => {
+  const h = harness(t, codex(`
+    ${accepted}
+    notify('turn/started', { threadId: 'parent', turn: { id: 'turn' } });
+    ${activity('started')}
+    notify('turn/started', { threadId: 'child', turn: { id: 'turn' } });
+    ${approval('child-approval', 'child')}
+  `, `
+    if (msg.method === 'turn/steer' && msg.params.threadId === 'child') {
+      return send({ id: msg.id, error: { code: -32600, message: 'direct app-server input is not allowed for multi-agent v2 sub-agents' } });
+    }
+  `));
+  const job = await h.create();
+  await until(() => job.waiting !== null);
+  await h.jobs.reply(job.id, { decision: 'decline', message: 'Outside the task.', request_id: job.waiting!.id });
+  const steers = () => h.wire().filter((msg) => msg.method === 'turn/steer').map((msg) => msg.params);
+  await until(() => steers().some((params) => params.threadId === 'parent'));
+  assert.match(steers().at(-1).input[0].text, /Reason: Outside the task\./);
+  assert.equal(steers().at(-1).expectedTurnId, 'turn');
+  assert.deepEqual(h.wire().find((msg) => msg.id === 'child-approval').result, { decision: 'decline' });
+  assert.equal(job.notes.length, 1, 'the reason was delivered, so nothing says it was not');
+  await h.jobs.cancel(job.id);
 });

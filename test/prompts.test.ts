@@ -121,6 +121,9 @@ for (const c of cases) {
     }
     // Only a worker with files to edit is told to ask about files outside them.
     assert.equal(has('outside the files you may edit'), !readOnly && c.role !== 'review');
+    // Asked for in the prompt: Codex voids what the role says about sub-agents.
+    assert.equal(built.prompt.includes('# Sub-agents'), (c.role === 'delegate' || c.role === 'review') && !c.exclusive);
+    assert.ok(!has('# Sub-agents'));
     if (c.check) assert.ok(built.prompt.includes('# Check\nAfter each turn the bridge runs `npm test`'));
     // Starting the app and staying static exclude each other; the app rules point back to the machine rules.
     if (has('# Running the app')) {

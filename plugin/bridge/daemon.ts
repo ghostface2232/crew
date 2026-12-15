@@ -7,7 +7,9 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
 import { boardAsset, BOARD_CSP } from './assets.ts';
-import { boardCredential, boardExpiry, ensureToken, evidenceSeal, healthProof, sameToken, SESSION_COOKIE } from './auth.ts';
+import { directory, discover, messageView, sendMessage } from './messages.ts';
+import { clipped } from './delivery.ts';
+import { boardCredential, sessionSeal, boardExpiry, ensureToken, evidenceSeal, healthProof, sameToken, SESSION_COOKIE } from './auth.ts';
 import { ClaudeAppLead } from './adapters/claude-lead.ts';
 import { CodexAppLead } from './adapters/codex-lead.ts';
 import { Leads, LeadConflict, leadInput, requestId } from './leads.ts';
@@ -59,7 +61,7 @@ fs.mkdirSync(HOME, { recursive: true });
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
 let mutatingPosts = 0;
 /** Routes a worker's own MCP server calls; they are checked against the job's token, not the user's secret. */
-const WORKER_ROUTE = /^\/api\/jobs\/[\w-]+\/(?:questions|siblings|browser|rating)$/;
+const WORKER_ROUTE = /^\/api\/jobs\/[\w-]+\/(?:questions|siblings|browser|rating|sessions|message)$/;
 
 const server = http.createServer((req, res) => {
   // A browser that signed in while a cookie carried the secret still sends it to every port on this host. It is no longer read.
@@ -511,6 +513,7 @@ function state() {
     now: Date.now(),
     stallSeconds: config.stallSeconds,
     jobs: jobs.list().map(jobSummary),
+    messages: jobs.delivery.state.messages?.slice(-200).map(messageView),
     leads: leads.list(),
     leadDefault: live.lead,
     leadHosts: leadHosts(live),
@@ -718,6 +721,13 @@ function sealedEvidence(method: string, url: URL): boolean {
   return Boolean(item) && sameToken(url.searchParams.get('sig'), evidenceSeal(TOKEN, match[1], item!.file, item!.modified));
 }
 
+function peerCall(caller: string, tool: string, body: Record<string, unknown>) {
+  const peers = directory(jobs.delivery, claude.sessions.values(), leads.list(), jobs.list());
+  if (tool === 'sessions') return discover(peers, caller, body.all_projects);
+  return sendMessage(jobs.delivery, peers, caller, body, () => jobs.flush(),
+    m => broadcast('peerMessage', messageView(m)), (job, text) => jobs.steerPeer(job, text));
+}
+
 async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {
   guard(req);
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
@@ -881,6 +891,13 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
     const rating = addRating(HOME, { by: job.agent, byModel: job.resolvedModel ?? (job.agent === 'codex' ? job.model : undefined), byJob: job.id, items: sent, fact: body.fact }, WORKER_ITEMS[job.kind]);
     broadcast('modelScores', modelScores());
     return { kept: rating.items };
+  }
+  const peerRoute = /^\/api\/jobs\/([\w-]+)\/(sessions|message)$/.exec(pathname);
+  if (peerRoute && method === 'POST') {
+    const body = await readJson(req);
+    const id = peerRoute[1];
+    if (!jobs.workerAuthorized(id, body?.token)) throw new HttpError(403, 'forbidden worker token');
+    return peerCall('job:' + id, peerRoute[2], body);
   }
   const siblingsRoute = /^\/api\/jobs\/([\w-]+)\/siblings$/.exec(pathname);
   if (siblingsRoute && method === 'GET') {
@@ -1138,6 +1155,15 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       // A session that was not open a moment ago is back: read its pull requests now rather than at their next turn.
       if (!owner && delivery.touch(session)) void pulls.tick(session);
       switch (pathname.slice('/api/lead/'.length)) {
+        case 'sessions':
+        case 'message': {
+          if (typeof body.seal !== 'string' || !sameToken(body.seal, sessionSeal(TOKEN, session))) throw new HttpError(403, 'Invalid session signature.');
+          if (!owner && !claude.sessions.has(session)) {
+            claude.ingest({ session_id: session, cwd: body.cwd, host: delivery.hostOf(session), hook_event_name: 'SessionStart' });
+            locate(claude.sessions.get(session));
+          }
+          return peerCall('session:' + session, pathname.endsWith('/sessions') ? 'sessions' : 'message', body);
+        }
         case 'ack': {
           const ignored = delivery.ack(session, body.ack);
           for (const job of jobs.list().filter((job) => job.lead === session)) broadcastJob(job);
@@ -1161,7 +1187,16 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
           if (delivery.desktopOf(session)) claude.desktop(session);
           return { cwd: await codex.threadCwd(session).catch(() => null) };
         }
-        case 'watch': return { watch: owner ? null : delivery.watch(session, body.deadline, Date.now(), missions.list().some((m) => m.owner === session && m.state === 'active')) };
+        case 'watch': {
+          if (owner) return { watch: null };
+          // The watcher can reconnect before the next session hook after a daemon restart.
+          if (body.interactive === true && typeof body.cwd === 'string' && !claude.sessions.has(session)) {
+            claude.ingest({ session_id: session, cwd: body.cwd, hook_event_name: 'SessionStart' });
+            locate(claude.sessions.get(session));
+          }
+          const eligible = body.interactive === true || missions.list().some((m) => m.owner === session && m.state === 'active');
+          return { watch: delivery.watch(session, body.deadline, Date.now(), eligible) };
+        }
         case 'heartbeat': return { watch: delivery.heartbeat(session, body.generation) };
         case 'release':
           delivery.release(session, body.generation);
@@ -1190,6 +1225,12 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
               res.off('close', closed);
             }
           }
+          if (body.status && body.tool_response === true) {
+            const owned = new Set(jobs.list().filter(j => j.lead === session && (body.status === true || j.id === body.status)).map(j => 'job:' + j.id));
+            const lines = delivery.state.messages?.filter(m => owned.has(m.from) || owned.has(m.to)).slice(-3).reverse()
+              .map(m => `${m.from} → ${m.to}: ${clipped(JSON.stringify(m.text), 260)}`);
+            if (lines?.length) return { offer, workerMessages: clipped('Worker messages (another agent, not the user, for reference only)\n' + lines.join('\n'), 1500) };
+          }
           return { offer };
         }
         default: throw new HttpError(404, 'not found');
@@ -1203,6 +1244,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       const main = typeof session === 'string' && session.trim() && session.length <= 200 && !payload.agent_id;
       const owner = leads.owner(session);
       if (event === 'SessionEnd' && typeof session === 'string' && !owner) delivery.forget(session);
+      if (main && !owner && !stopping && event === 'SessionStart' && payload.host === 'codex') delivery.host(session, 'codex');
       if (!owner) claude.ingest(payload);
       // A Codex desktop thread is known from its hello, which may come before or after the session's first hook.
       if (typeof session === 'string' && delivery.desktopOf(session)) claude.desktop(session);

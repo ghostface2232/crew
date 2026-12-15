@@ -119,6 +119,16 @@ test('elapsed time and project names use the app\'s labels', () => {
   assert.equal(STOP_OF_STAGE['self-review'], STOP_OF_STAGE['cross-review']);
 });
 
+test('session messages arrive live and reset when reconnecting to an older daemon', () => {
+  const store = new BoardStore();
+  const first = { id: 'msg-1', from: 'job:cx', to: 'session:b', projects: ['project'], text: 'Which file?', at: 1 };
+  store.receive('state', { messages: [first] });
+  store.receive('peerMessage', { ...first, id: 'msg-2' });
+  assert.deepEqual(store.getSnapshot().messages?.map(m => m.id), ['msg-1', 'msg-2']);
+  store.receive('state', {});
+  assert.deepEqual(store.getSnapshot().messages, []);
+});
+
 test('a reconnect replaces snapshots and events, including restarted event sequences', () => {
   const store = new BoardStore();
   let updates = 0;

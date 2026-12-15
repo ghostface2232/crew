@@ -377,7 +377,7 @@ export interface Adapter {
   /** Starts the first turn. Resolves once the worker has accepted it. */
   start(ctl: JobCtl): Promise<void>;
   /** Sends a follow-up message, steering the active turn or starting a new one. */
-  reply(ctl: JobCtl, message: string): Promise<void>;
+  reply(ctl: JobCtl, message: string, activeOnly?: boolean): Promise<void>;
   /** Resolves the pending approval or question. forJob also allows later requests with the same grant in this job. */
   answer(ctl: JobCtl, approve: boolean, message?: string, opts?: { forJob?: boolean; by?: 'lead' }): Promise<void>;
   /** A budget stop can return false if the worker has already finished and is reporting its result. */
@@ -1632,6 +1632,13 @@ export class Jobs {
     return { endpoint };
   }
 
+  steerPeer(job: Job, text: string): Promise<void> {
+    if (job.state !== 'running' || job.waiting || !job.sessionId || this.cancelling.has(job.id) || this.finalizing.has(job.id) || this.preparingReviews.has(job.id)) {
+      throw new Error('Worker cannot accept a message in this turn.');
+    }
+    return this.adapter(job.agent).reply(this.ctl(job), text, true);
+  }
+
   workerAuthorized(id: string, token: unknown): boolean {
     return typeof token === 'string' && token.length > 0 && this.workerTokens.get(id) === token;
   }
@@ -2324,6 +2331,8 @@ export class Jobs {
   private restore(saved: { seq: number; jobs: Job[]; delivery?: DeliveryState }, interrupted: Job[]): void {
     this.seq = saved.seq;
     this.delivery.restore(saved.delivery);
+    // A turn interrupted by a daemon crash cannot accept a retry.
+    for (const m of this.delivery.state.messages ?? []) if (m.workerDelivery === 'sending') m.workerDelivery = 'failed';
     for (const job of saved.jobs) {
       // The diff text lived in the previous bridge.
       delete job.liveDiff;

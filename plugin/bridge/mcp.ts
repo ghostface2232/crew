@@ -1,8 +1,10 @@
+import { messageTools } from './messages.ts';
+import { readToken, sessionSeal } from './auth.ts';
 import path from 'node:path';
 import readline from 'node:readline';
 import { clipped, jsonBytes, LEAD_BYTES, LEAD_TEXT_BYTES, REPORT_PAGE_BYTES, textPage, unread } from './delivery.ts';
 import { api, ensureDaemon, partialEnvironment } from './client.ts';
-import { assignHint, baseUrl, canonicalPath, DEFAULT_ROLES, defaultHolder, disabledAgents, LEAD, loadConfig, MAX_DEBATE_ROUNDS, PLUGIN_ROOT, PRESET_NAMES, projectSettings, ROLE_INFO, ROLES, VERSION, WORKERS, workerInfo } from './config.ts';
+import { assignHint, baseUrl, canonicalPath, DEFAULT_ROLES, defaultHolder, disabledAgents, HOME, LEAD, loadConfig, MAX_DEBATE_ROUNDS, PLUGIN_ROOT, PRESET_NAMES, projectSettings, ROLE_INFO, ROLES, VERSION, WORKERS, workerInfo } from './config.ts';
 import { listSkills } from './skills.ts';
 import { describeUsage } from './usage.ts';
 import type { RouteDecision, Usage } from './usage.ts';
@@ -165,6 +167,7 @@ const DIFFICULTY_SCALE = 'routine: mechanical or local edits, wording. standard:
 
 /** Built on `initialize` too: the holder names in the descriptions depend on the host. */
 const buildTools = () => [
+  ...messageTools(),
   {
     name: 'delegate',
     title: 'Delegate work',
@@ -1155,6 +1158,15 @@ async function withNotes(text: string, agents: Holder[], evidence: number, once 
 const noted = new Set<Holder>();
 
 async function callTool(name: string, args: any, ctx: CallContext): Promise<string> {
+  if (name === 'sessions' || name === 'message') {
+    const token = readToken(HOME);
+    if (!token || !ctx.session) throw new Error('A signed-in Crew session is required.');
+    const result = await api('POST', '/api/lead/' + name, {
+      session: ctx.session, seal: sessionSeal(token, ctx.session), cwd: projectUnknown ? undefined : PROJECT,
+      address: args.address, text: args.text, reply_to: args.reply_to, all_projects: args.all_projects,
+    });
+    return JSON.stringify(result);
+  }
   if (projectUnknown) {
     // A call that names its job, or reads usage, needs no project; the rest list, open or start work in it.
     const named = ['answer', 'reply', 'cancel', 'note', 'note_summary'].includes(name) || (name === 'status' && args.job_id)
@@ -1446,17 +1458,18 @@ async function handle(msg: any): Promise<void> {
           isError = true;
           text = clipped(String((err as Error).message ?? err), 7000);
         }
-        if (session && (ctx.jobs.length || ctx.pullIds?.length || ctx.allNews)) {
+        if (session && (ctx.jobs.length || ctx.pullIds?.length || ctx.allNews || ['sessions', 'message'].includes(params.name))) {
           // The call has already taken effect; failing it now over a missing offer would invite a duplicate retry.
           // The news stays in the ledger for the watcher, the Stop hook, or the next call.
           const ids = [...new Set(ctx.jobs.map((job) => job.id))];
           // Take over the jobs this response actually shows, as the wake hook would after this call, so it can carry their
           // news. A job cut off by the bound stays with its owner.
           const shown = ctx.adopt === false ? [] : ids.filter((jobId) => text.includes(`[${jobId}]`)).slice(0, 50);
-          const offer = await (shown.length ? api('POST', '/api/lead/adopt', { session, job_ids: shown }) : Promise.resolve())
-            .then(() => api('POST', '/api/lead/offer', { session, job_ids: ctx.allNews ? undefined : [...ids, ...(ctx.pullIds ?? [])], bytes: 4000, tool_response: true }))
-            .then(({ offer }) => offer, () => null);
-          if (offer) text += `\n\n${offer.text}`;
+          const digest = await (shown.length ? api('POST', '/api/lead/adopt', { session, job_ids: shown }) : Promise.resolve())
+            .then(() => api('POST', '/api/lead/offer', { session, job_ids: ctx.allNews ? undefined : [...ids, ...(ctx.pullIds ?? [])], bytes: 4000, tool_response: true, status: params.name === 'status' ? args.job_id ?? true : undefined }))
+            .catch(() => null);
+          if (digest?.workerMessages) text += '\n\n' + digest.workerMessages;
+          if (digest?.offer) text += `\n\n${digest.offer.text}`;
         }
         // The limit is on text, which is what grew without bound; evidence images keep their own path as before.
         if (jsonBytes(text) > LEAD_BYTES) throw new Error('Crew response exceeds its size limit. Read one job at a time.');

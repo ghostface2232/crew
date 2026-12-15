@@ -22,7 +22,7 @@ export const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
  * Crew's worker MCP tools that only read or report. `browser` starts a process outside the worker's limits, so it asks
  * in the manual mode; the automatic mode judges it as it judges a command.
  */
-const UNATTENDED_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'].map((name) => `mcp__crew__${name}`);
+const UNATTENDED_TOOLS = ['ask_lead', 'lead_answers', 'sessions', 'message', 'siblings', 'search', 'recent_changes', 'rate'].map((name) => `mcp__crew__${name}`);
 
 export type ToolInput = Record<string, unknown>;
 type Approval = { id: string; input: ToolInput; reason: string; grant?: { key: string; label: string } };
@@ -519,7 +519,8 @@ export function claudeAdapter(config: Config): Adapter {
 
   return {
     start: (ctl) => send(ctl, ctl.job.prompt),
-    async reply(ctl, message) {
+    async reply(ctl, message, activeOnly) {
+      if (activeOnly && !sessions.get(ctl.job.id)?.alive) throw new Error('Claude has no running session.');
       if (!sessions.get(ctl.job.id)?.alive && !ctl.job.sessionId) throw new Error('The job has no Claude Code session to resume.');
       await send(ctl, message, ctl.job.sessionId ?? undefined);
     },

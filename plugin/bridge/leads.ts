@@ -478,7 +478,7 @@ export class Leads {
       return;
     }
     if (!lead.session || lead.state !== 'idle') return;
-    if (!this.delivery.pending(lead.session).some(({ news }) => news.offers < 2)) {
+    if (!this.delivery.pending(lead.session).some(({ news }) => news.offers < (news.kind === 'message' ? 1 : 2))) {
       this.due.delete(lead.id);
       return;
     }
@@ -490,7 +490,7 @@ export class Leads {
     if (!offer) return;
     this.due.delete(lead.id);
     const retained = [...record.entries];
-    const entry = this.entry(record, { kind: 'crew', text: offer.text, jobs: [...new Set(offer.items.map((item) => item.jobId))] });
+    const entry = this.entry(record, { kind: 'crew', text: offer.text, jobs: [...new Set(offer.items.map((item) => item.jobId).filter(id => !id.startsWith('msg-')))] });
     try { this.run(record, { messages: [], offer }); }
     catch (err) {
       record.entries = retained;

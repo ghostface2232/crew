@@ -1,3 +1,4 @@
+import { directory, sendMessage } from '../plugin/bridge/messages.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -336,6 +337,22 @@ test('a retried start and message stay idempotent across concurrent requests and
   assert.equal(h.log().filter((e) => e.method === 'thread/start').length, 1);
   assert.equal(h.log().filter((e) => e.method === 'turn/start').length, 2);
   assert.equal(h.leads.list().length, 1);
+});
+
+test('an idle app lead opens a peer turn without recording a user prompt', async (t) => {
+  const h = harness(t);
+  await h.open();
+  const first = await h.idle((await h.start('codex')).id, 1);
+  const second = await h.idle((await h.start('claude', 'Ready', 'second')).id, 1);
+  const peers = directory(h.delivery, [], h.leads.list(), []);
+  await sendMessage(h.delivery, peers, 'session:' + first.session, { address: 'session:' + second.session, text: 'Which file?' },
+    () => {}, () => {}, async () => assert.fail('unexpected worker'));
+  const recipient = await h.idle(second.id, 2);
+  const entry = recipient.entries.find((item: any) => item.kind === 'crew');
+  assert.match(entry.text, /another agent, not the user/);
+  assert.deepEqual(entry.jobs, []);
+  assert.deepEqual(h.claude.recentPrompts(second.session).map(p => p.text), ['Ready']);
+  assert.equal((await h.get(first.id)).turns, 1);
 });
 
 test('news batches two jobs, never records a user prompt, and stops after two unacknowledged offers', async (t) => {

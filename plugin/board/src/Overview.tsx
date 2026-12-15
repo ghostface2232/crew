@@ -788,7 +788,8 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
     />
   );
   const row = (job: JobSummary, index: number) => <JobRow key={job.id} job={job} selected={selected === job.id} openJob={openJob} kind={jobKind(job, state)} index={index} />;
-  const empty = !jobs.length && !missions.length && !sessions.length && !leads.length;
+  const messages = state.messages?.filter(m => !project || m.projects.includes(project)).reverse() ?? [];
+  const empty = !messages.length && !jobs.length && !missions.length && !sessions.length && !leads.length;
   // The same events Activity shows, so the live feed and its All link agree.
   const events = useMemo(() => eventsIn(project, state), [project, state.events, state.jobs, state.claude, state.missions]);
   return (
@@ -818,6 +819,19 @@ export function Workspace({ state, project, names, selected, openJob, openSessio
               <div className="rows">
                 {sessions.map((session) => (
                   <SessionRow key={session.id} session={session} selected={selected === `session:${session.id}`} openSession={openSession} />
+                ))}
+              </div>
+            </Panel>
+          )}
+          {messages.length > 0 && (
+            <Panel label={t('Session messages')}>
+              <div style={{ maxHeight: 320, overflowY: 'auto', overflowWrap: 'anywhere' }}>
+                {messages.map(m => (
+                  <article key={m.id} style={{ padding: '10px 16px' }}>
+                    <div className="secondary caption">{new Date(m.at).toLocaleString()} · {m.from} → {m.to}</div>
+                    {m.workerDelivery === 'failed' && <strong>{t('Delivery failed')}</strong>}
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+                  </article>
                 ))}
               </div>
             </Panel>

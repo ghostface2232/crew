@@ -12,6 +12,8 @@ An app lead is a Codex or Claude Code session that the daemon starts and drives 
 
 ## Turns
 
+An addressed [session message](session-messages.md) enters the same scheduled news turn as job news. It has no user prompt or job button of its own.
+
 - **The daemon opens turns** on a user message or Crew news. News waits two seconds so jobs finishing together share a turn; if a news turn cannot start, Crew retracts the offer and backs off, from 30 seconds to 10 minutes.
 - **Claude Code can open a turn** after a background task finishes. Crew records its responses and approvals in the conversation and waits for that turn to finish before sending a message or news. When a message crosses a task notification on the wire, Claude's result origin identifies which turn ended. Because a background sub-agent can also request approval between turns, Claude's approvals belong to the process rather than a turn, and the lead is `waiting` while any approval is open.
 - **One waker.** A session the daemon owns is left out of every other wake path: `/api/lead/watch` gives it no watcher, its Stop hook is offered no news, and `CodexLeads` queues it no notes, because otherwise the same news would open two turns. A watcher also holds a `claude -p` process open after its turn (30 seconds in a check on Claude Code 2.1.346, 2026-12-12).

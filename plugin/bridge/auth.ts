@@ -20,6 +20,10 @@ export const SESSION_COOKIE = 'crew_session';
  */
 const TOKEN_VERSION = 2;
 
+export function sessionSeal(token: string, session: string): string {
+  return createHmac('sha256', token).update('crew-peer:' + session).digest('hex');
+}
+
 /** The secret, made on first use. It is kept across restarts so an open board or app stays signed in. */
 export function ensureToken(home: string): string {
   const file = tokenFile(home);

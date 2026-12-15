@@ -310,6 +310,16 @@ const steerServer = (permission: boolean) => `
   });
 `;
 
+test('a peer can only steer a live Antigravity turn', { timeout: 5000 }, async (t) => {
+  const h = harness(t, steerServer(false));
+  const job = await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test' });
+  while (!h.jobs.eventsFor(job.id, 0).some(e => e.detail === 'writing' || job.phase === 'writing')) await h.jobs.wait(job.id, job.seq, 200);
+  await h.jobs.steerPeer(job, 'steered');
+  await h.ended(job);
+  assert.equal(job.report, 'working and steered');
+  assert.throws(() => h.jobs.steerPeer(job, 'again'), /cannot accept/);
+});
+
 test('a message sent during a turn is added to it', { timeout: 5000 }, async (t) => {
   const h = harness(t, steerServer(false));
   const job = await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test' });

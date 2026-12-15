@@ -254,9 +254,10 @@ export class AntigravityAdapter implements Adapter {
     return this.appendsPrompt ? { _meta: { antigravity: { systemPrompt: { append: ctl.job.instructions } } } } : {};
   }
 
-  async reply(ctl: JobCtl, message: string): Promise<void> {
+  async reply(ctl: JobCtl, message: string, activeOnly = false): Promise<void> {
     const session = this.session(ctl.job.sessionId!);
     if (session.turn?.alive) return this.steer(session, session.turn, message);
+    if (activeOnly) throw new Error('Antigravity has no running turn.');
     const turn = new Turn(ctl);
     session.turn = turn;
     try {
@@ -1357,7 +1358,7 @@ function commandGrantKey({ program, subcommand, cwd }: Grant): string | undefine
   }
 }
 
-const CREW_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'];
+const CREW_TOOLS = ['ask_lead', 'lead_answers', 'sessions', 'message', 'siblings', 'search', 'recent_changes', 'rate'];
 const CREW_TITLE = new RegExp(`^(?:Run )?mcp_crew_(?:[0-9a-f]{8}_)?(?:${CREW_TOOLS.join('|')})$`);
 
 /**

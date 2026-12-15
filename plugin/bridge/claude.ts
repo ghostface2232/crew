@@ -225,8 +225,8 @@ export class ClaudeSessions {
         s.state = 'working';
         s.waitingFor = null;
         s.phase = 'reading the prompt';
-        // Only what the user typed: Codex reports Crew's own queued note as a prompt too.
-        if (typeof p.prompt === 'string' && p.prompt.trim() && !(s.host === 'codex' && QUEUED_NOTE.test(p.prompt.trim()))) {
+        // Both hosts can report a wake as a prompt. Never use peer text as evidence of user consent.
+        if (typeof p.prompt === 'string' && p.prompt.trim() && !p.prompt.trimStart().startsWith('<task-notification>') && !(s.host === 'codex' && QUEUED_NOTE.test(p.prompt.trim()))) {
           this.recordPrompt(id, p.prompt, now);
         }
         this.hooks.onEvent(s, 'started', oneLine(p.prompt ?? 'prompt'));

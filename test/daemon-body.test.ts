@@ -20,6 +20,7 @@ import type { LeadEfforts } from '../plugin/bridge/lead-defaults.ts';
 import { saveProjectSettings } from '../plugin/bridge/settings.ts';
 import { parseCache } from '../plugin/bridge/usage.ts';
 import { job as fixtureJob, NOW } from './e2e/fixtures.ts';
+import { BOARD_MESSAGES, messageView } from '../plugin/bridge/messages.ts';
 import { jobSummary } from '../plugin/bridge/job-summary.ts';
 import { clientJson } from '../plugin/bridge/text.ts';
 
@@ -73,8 +74,13 @@ test('state and phase broadcasts carry job summaries independent of history leng
   });
   const config = resolveConfig({});
   const events: [string, unknown][] = [];
+  const messages = Array.from({ length: BOARD_MESSAGES + 1 }, (_, i) => ({
+    id: `msg-${i}`, text: 'Which file?', news: [{ acked: false }], lead: 'recipient',
+  }));
   const context = vm.createContext({
-    jobs: { list: () => jobs, recent: [] }, missions: { list: () => [] }, pulls: { list: () => [] }, pullView: () => {},
+    BOARD_MESSAGES, messageView,
+    jobs: { list: () => jobs, recent: [], delivery: { state: { messages } } },
+    missions: { list: () => [] }, pulls: { list: () => [] }, pullView: () => {},
     liveConfig: () => config, config, refreshAntigravityModels: () => {}, claude: { sessions: new Map() },
     leads: { list: () => [], openedProjects: [] }, refreshLeadEfforts: () => {}, leadHosts: () => ({}),
     VERSION: '', ROLE_INFO: [], codex: {}, agents: () => ({}), usage: { current: () => ({}) }, modelScores: () => [],
@@ -84,6 +90,10 @@ test('state and phase broadcasts carry job summaries independent of history leng
   const load = (start: string, end: string, expression: string) =>
     vm.runInContext(stripTypeScriptTypes(source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))) + expression, context);
   const state = load('function state()', '\n/**', '; state()');
+  assert.equal(state.messages.length, BOARD_MESSAGES);
+  assert.equal(state.messages[0].id, 'msg-1');
+  assert.equal(state.messages[0].news, undefined);
+  assert.equal(state.messages[0].lead, undefined);
   const before = Buffer.byteLength(JSON.stringify(jobs));
   const after = Buffer.byteLength(JSON.stringify(state.jobs));
   t.diagnostic(`64 jobs: ${before} bytes before, ${after} bytes after`);

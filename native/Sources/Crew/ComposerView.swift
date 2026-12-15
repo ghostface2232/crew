@@ -17,6 +17,8 @@ struct ComposerView: View {
     @State private var error = ""
     @State private var saved = false
     @State private var fieldFocus = 0
+    /// The click that closed a popover, which its chip then leaves closed rather than opening it again.
+    @State private var closedBy: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -128,7 +130,7 @@ struct ComposerView: View {
         if !store.project.isEmpty {
             chip("folder", projectName(store.project, among: names)).help(store.project)
         } else {
-            Button { choosingProject.toggle() } label: {
+            Button { toggle(&choosingProject) } label: {
                 chip("folder", title, trailing: "chevron.down")
             }
             .buttonStyle(.plain).accessibilityLabel("Project").accessibilityValue(title).help(target.isEmpty ? String(localized: "Project") : target)
@@ -140,7 +142,7 @@ struct ComposerView: View {
         }
     }
     private var leadChip: some View {
-        Button { choosingLead.toggle() } label: {
+        Button { toggle(&choosingLead) } label: {
             if let choice { chip(nil, agentName(choice.host), store.state.detail(of: choice), agent: choice.host, trailing: "chevron.down") }
             else { chip(nil, String(localized: "Choose Lead"), trailing: "chevron.down") }
         }
@@ -189,9 +191,17 @@ struct ComposerView: View {
     /// collapse before the field refocuses.
     private func closing(_ shown: Binding<Bool>) -> Binding<Bool> {
         Binding(get: { shown.wrappedValue }, set: { open in
-            if !open, let event = NSApp.currentEvent, event.type == .leftMouseDown, TypingArea.holds(event) { focused = true; fieldFocus += 1 }
+            if !open, let event = NSApp.currentEvent, event.type == .leftMouseDown, TypingArea.holds(event) {
+                focused = true; fieldFocus += 1; closedBy = event.eventNumber
+            }
             shown.wrappedValue = open
         })
+    }
+    /// Opens or closes a chip's popover, unless the click on the chip has just closed it.
+    private func toggle(_ shown: inout Bool) {
+        let event = NSApp.currentEvent
+        if event?.type == .leftMouseUp, event?.eventNumber == closedBy { closedBy = nil; return }
+        shown.toggle()
     }
     private func send() async {
         guard canSend else { return }
@@ -404,7 +414,12 @@ struct EffortBar: View {
     private func center(_ index: Int, _ width: CGFloat) -> CGFloat {
         WorkspaceStyle.effortBar / 2 + (width - WorkspaceStyle.effortBar) * CGFloat(index) / CGFloat(max(1, efforts.count - 1))
     }
-    private func set(_ index: Int) { if efforts[index] != value { pick(efforts[index]) } }
+    /// Whether the index is a new pick, which the bar shows until it comes back as `value`.
+    @discardableResult private func set(_ index: Int) -> Bool {
+        guard efforts[index] != value else { return false }
+        pick(efforts[index])
+        return true
+    }
     private func step(_ by: Int) { set(min(efforts.count - 1, max(0, (at ?? -1) + by))) }
 
     var body: some View {
@@ -422,11 +437,12 @@ struct EffortBar: View {
             .font(Typeface.captionStrong)
             GeometryReader { space in bar(space.size.width) }
                 .frame(height: WorkspaceStyle.effortBar)
-                .focusable().focusEffectDisabled().focused($focused)
+                .focusable(interactions: .activate).focusEffectDisabled().focused($focused)
                 .overlay { if focused && !pressed { Capsule().stroke(Palette.accent, lineWidth: WorkspaceStyle.focusOutline).padding(-WorkspaceStyle.focusOutline) } }
                 .onKeyPress(.rightArrow) { pressed = false; step(1); return .handled }
                 .onKeyPress(.leftArrow) { pressed = false; step(-1); return .handled }
                 .onChange(of: focused) { if !focused { pressed = false } }
+                .onChange(of: value) { dragged = nil }
                 .accessibilityElement().accessibilityLabel("Effort").accessibilityValue(spoken)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
@@ -458,7 +474,7 @@ struct EffortBar: View {
         .contentShape(Capsule())
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { pressed = true; dragged = Self.stop(at: $0.location.x, width: width, count: efforts.count) }
-            .onEnded { set(Self.stop(at: $0.location.x, width: width, count: efforts.count)); dragged = nil })
+            .onEnded { if !set(Self.stop(at: $0.location.x, width: width, count: efforts.count)) { dragged = nil } })
         .animation(reduceMotion ? nil : Motion.content, value: at)
     }
 }

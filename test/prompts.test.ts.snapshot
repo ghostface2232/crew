@@ -68,7 +68,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -133,6 +133,9 @@ Tests pass.
 
 # Workspace
 You are working in an isolated git worktree (branch \`crew-x\`). Edit files only inside it. Do not commit, merge, push, or switch branches: the bridge commits your changes when you finish.
+
+# Sub-agents
+If the task has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. They share your workspace, so never let two agents edit the same file. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 `;
 
 exports[`instructions for antigravity delegate exclusive 1`] = `
@@ -158,7 +161,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -251,7 +254,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -319,6 +322,9 @@ Tests pass.
 
 # Workspace
 You are working in an isolated git worktree (branch \`crew-x\`). Edit files only inside it. Do not commit, merge, push, or switch branches: the bridge commits your changes when you finish.
+
+# Sub-agents
+If the task has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. They share your workspace, so never let two agents edit the same file. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 `;
 
 exports[`instructions for antigravity delegate runs_app exclusive 1`] = `
@@ -344,7 +350,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -650,6 +656,9 @@ Answer in English.
 Review the uncommitted changes in this repository.
 The diff is saved at \`/crew/diffs/x.diff\`. Read it first, then the code around each change in the repository.
 
+# Sub-agents
+If the review has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
+
 # Focus
 The parser.
 `;
@@ -726,7 +735,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -794,6 +803,9 @@ Tests pass.
 
 # Workspace
 You are working in an isolated git worktree (branch \`crew-x\`). Edit files only inside it. Do not commit, merge, push, or switch branches: the bridge commits your changes when you finish.
+
+# Sub-agents
+If the task has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. They share your workspace, so never let two agents edit the same file. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 `;
 
 exports[`instructions for codex delegate evidence rates check 1`] = `
@@ -819,7 +831,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -899,6 +911,9 @@ After each turn the bridge runs \`npm test\` in your workspace and shows the lea
 
 # Workspace
 You are working in an isolated git worktree (branch \`crew-x\`). Edit files only inside it. Do not commit, merge, push, or switch branches: the bridge commits your changes when you finish.
+
+# Sub-agents
+If the task has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. They share your workspace, so never let two agents edit the same file. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 `;
 
 exports[`instructions for codex delegate exclusive 1`] = `
@@ -924,7 +939,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -1020,7 +1035,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -1091,6 +1106,9 @@ Tests pass.
 
 # Workspace
 You are working in an isolated git worktree (branch \`crew-x\`). Edit files only inside it. Do not commit, merge, push, or switch branches: the bridge commits your changes when you finish.
+
+# Sub-agents
+If the task has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. They share your workspace, so never let two agents edit the same file. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 `;
 
 exports[`instructions for codex delegate runs_app exclusive 1`] = `
@@ -1116,7 +1134,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -1215,7 +1233,7 @@ Implement your assigned piece; the lead plans, owns the main change, and merges.
 - Do not refactor, rename, or reformat unrelated code.
 - Never weaken, skip, or delete tests, fixtures, or check scripts—the lead verifies with them. If one conflicts with the task, leave it alone and explain why under Open points.
 - Never publish, upload, deploy, or send anything off this machine, even as a script step.
-- Do the work yourself; never start another coding agent (claude, codex, agy).
+- Never run another coding agent's command (claude, codex, agy).
 - Never write scripts or scratch files outside your workspace or the temp directory, not even in your agent's own folders (such as its brain or artifacts folder): an edit outside the workspace is refused or stops the job. Delete scratch files in the workspace before you report.
 
 ## Report
@@ -1287,6 +1305,9 @@ Tests pass.
 
 # Workspace
 You are working in an isolated git worktree (branch \`crew-x\`). Edit files only inside it. Do not commit, merge, push, or switch branches: the bridge commits your changes when you finish.
+
+# Sub-agents
+If the task has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. They share your workspace, so never let two agents edit the same file. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 `;
 
 exports[`instructions for codex polish 1`] = `
@@ -1517,6 +1538,9 @@ Answer in English.
 # Review target
 Review the uncommitted changes in this repository (\`git status\`, \`git diff HEAD\`, plus untracked files).
 
+# Sub-agents
+If the review has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
+
 # Focus
 The parser.
 `;
@@ -1597,6 +1621,9 @@ Answer in English.
 # Review target
 Review the uncommitted changes in this repository (\`git status\`, \`git diff HEAD\`, plus untracked files).
 
+# Sub-agents
+If the review has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
+
 # Focus
 The parser.
 `;
@@ -1662,6 +1689,9 @@ Answer in English.
 
 # Review target
 Review the uncommitted changes in this repository (\`git status\`, \`git diff HEAD\`, plus untracked files).
+
+# Sub-agents
+If the review has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 
 # Focus
 The parser.
@@ -1732,6 +1762,9 @@ Answer in English.
 # Review target
 Review the uncommitted changes in this repository (\`git status\`, \`git diff HEAD\`, plus untracked files).
 
+# Sub-agents
+If the review has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
+
 # Focus
 The parser.
 `;
@@ -1797,6 +1830,9 @@ Answer in English.
 
 # Review target
 Review the uncommitted changes in this repository (\`git status\`, \`git diff HEAD\`, plus untracked files).
+
+# Sub-agents
+If the review has independent parts that each take substantial work, I explicitly ask you to spawn a sub-agent of your own for each and run them in parallel, if you have a tool for it. Do small or sequential work yourself. Pass on the rules they need, wait for all of them, and check what they return before you report: what one finishes after your turn ends is missing from your report.
 
 # Focus
 The parser.

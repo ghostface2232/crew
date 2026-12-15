@@ -22,7 +22,7 @@ export const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
  * Crew's worker MCP tools that only read or report. `browser` starts a process outside the worker's limits, so it asks
  * in the manual mode; the automatic mode judges it as it judges a command.
  */
-const UNATTENDED_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'].map((name) => `mcp__crew__${name}`);
+const UNATTENDED_TOOLS = ['ask_lead', 'lead_answers', 'sessions', 'message', 'siblings', 'search', 'recent_changes', 'rate'].map((name) => `mcp__crew__${name}`);
 
 export type ToolInput = Record<string, unknown>;
 type Approval = { id: string; input: ToolInput; reason: string; grant?: { key: string; label: string } };
@@ -201,7 +201,9 @@ class Session {
    * Claude Code may read several queued sends in one turn, and its result cannot say whether a message still in the
    * pipe was read, so each is written only once the turn before it has its result.
    */
-  private queue: string[] = [];
+  private queue: { text: string; peer: boolean }[] = [];
+  private peerTurn = false;
+  private taskReport = '';
   /** A message was written and its result has not come. */
   private open = false;
   /** Messages sent and not yet answered by a result, written or queued. */
@@ -255,11 +257,11 @@ class Session {
     return this.child.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null;
   }
 
-  send(ctl: JobCtl, text: string): void {
+  send(ctl: JobCtl, text: string, peer = false): void {
     clearTimeout(this.idle);
     this.ctl = ctl;
     if (this.turns++ === 0) ctl.phase('working');
-    this.queue.push(text);
+    this.queue.push({ text, peer });
     this.flush();
   }
 
@@ -276,7 +278,9 @@ class Session {
       return;
     }
     this.open = true;
-    this.write({ type: 'user', message: { role: 'user', content: this.queue.shift() } });
+    const next = this.queue.shift()!;
+    this.peerTurn = next.peer;
+    this.write({ type: 'user', message: { role: 'user', content: next.text } });
   }
 
   stop(mode: 'graceful' | 'cancel' | 'budget' | 'shutdown' = 'graceful'): Promise<void> {
@@ -459,6 +463,8 @@ class Session {
           ctl.resumed();
         }
         this.open = false;
+        // A peer's answer belongs to its conversation. Only task and lead turns supply the job report.
+        if (!this.peerTurn) this.taskReport = message.result ?? '';
         this.turns = Math.max(0, this.turns - 1);
         if (!this.turns) this.uses.clear();
         if (message.is_error || message.subtype !== 'success') {
@@ -467,7 +473,7 @@ class Session {
           this.fail(detail, limitReached(message));
         } else if (!this.turns) {
           if (!this.stopping) this.idle = setTimeout(() => void this.stop(), IDLE_SHUTDOWN_MS).unref();
-          ctl.done(message.result ?? '');
+          ctl.done(this.taskReport);
         } else this.flush();
         break;
     }
@@ -519,7 +525,12 @@ export function claudeAdapter(config: Config): Adapter {
 
   return {
     start: (ctl) => send(ctl, ctl.job.prompt),
-    async reply(ctl, message) {
+    async reply(ctl, message, activeOnly) {
+      if (activeOnly) {
+        const session = sessions.get(ctl.job.id);
+        if (!session?.alive || !session.turns) throw new Error('Claude has no running turn.');
+        return session.send(ctl, message, true);
+      }
       if (!sessions.get(ctl.job.id)?.alive && !ctl.job.sessionId) throw new Error('The job has no Claude Code session to resume.');
       await send(ctl, message, ctl.job.sessionId ?? undefined);
     },

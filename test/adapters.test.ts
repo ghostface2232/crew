@@ -476,7 +476,7 @@ test('Codex accepts only crew MCP approvals, including correlated legacy input r
   const h = harness(`
     const send = (msg) => console.log(JSON.stringify({ jsonrpc: '2.0', ...msg }));
     const requests = [
-      ...['ask_lead', 'lead_answers', 'siblings', 'rate'].map((tool_name) => ({ serverName: 'crew', tool_name, expected: 'accept' })),
+      ...['ask_lead', 'lead_answers', 'sessions', 'message', 'siblings', 'rate'].map((tool_name) => ({ serverName: 'crew', tool_name, expected: 'accept' })),
       { serverName: 'other', tool_name: 'ask_lead', expected: 'decline' },
       { serverName: 'crew', tool_name: 'delete', expected: 'decline' },
       { serverName: 'crew', tool_name: 'ask_lead', approvalKind: 'browser_auth', expected: 'decline' },
@@ -516,7 +516,7 @@ test('Codex accepts only crew MCP approvals, including correlated legacy input r
     await h.jobs.wait(job.id, job.seq, 1000);
     assert.equal(job.waiting, null);
   }
-  assert.deepEqual(JSON.parse(job.report), Array(8).fill(true));
+  assert.deepEqual(JSON.parse(job.report), Array(10).fill(true));
 });
 
 test('Codex merges crew MCP into a read-only permissions profile', { timeout: 5000 }, async (t) => {

@@ -24,6 +24,7 @@ The Crew daemon provides HTTP routes and server-sent events for the React board,
 | `projects` | `Record<string, ProjectSettings>` (`config.ts`) | Per-project settings (switches, sidebar icon, and optional `pinned` timestamp in epoch milliseconds); apps sort pinned projects by this timestamp ascending |
 | `modelScores` | `ModelScore[]` (`notes.ts`) | Per-model scores and item breakdowns |
 | `pulls` | `PullWatch[]` (`pulls.ts`) | Watched pull requests linked to missions (without internal delivery fields) |
+| `messages` | Optional array of [session messages](session-messages.md) | Recent message IDs, endpoints, project paths, timestamp, text, optional reply ID and worker delivery state |
 | `leadHooks` | `{ compactedAt?: number } \| undefined` | Only with `?lead_session=<id>`: whether the daemon has heard that lead session's hooks, and when it last compacted (the lead's status footer uses it) |
 
 A stream whose reader has stopped (a frozen tab, a suspended app) is dropped once more than 8 MiB has waited for it at two 25-second pings running, so its frames do not pile up in the daemon; the client reconnects and gets the whole state again. One ping is not enough to tell: the first frame is the whole state, which can pass that size while a reader that keeps up is still receiving it.
@@ -32,6 +33,7 @@ Server-sent events on `GET /api/stream` (in addition to `mission`, `event`, `cla
 
 | Event | Data | Sent when |
 | --- | --- | --- |
+| `peerMessage` | Message view | A session message was sent or a worker handoff settled |
 | `job` | `JobSummary` | A job changes, including phase, progress, ownership and delivery changes |
 | `usage` | `Usage` | AgentGauge's cache changes, a live Codex limit updates, a limit error is reported, or status changes with time |
 | `preset` | `{ preset, presets }` | `config.json` changes or `POST /api/preset` saves |
@@ -52,6 +54,8 @@ Missions carry `lead?: 'claude' | 'codex'`, `notes?: MissionNote[]`, `preset?: P
 Each status event has the shape `{seq, ts, agent, session_id, job_id, project, kind, detail}`, where `project` is the job's or session's project at the time it was recorded (omitted on events written before this field was added). Its `kind` is `started`, `progress`, `waiting`, `error`, `limit`, `stalled`, `done`, or `cancelled`.
 
 ## Endpoints
+
+`POST /api/lead/sessions` and `POST /api/lead/message` require the master credential plus a session HMAC over `crew-peer:` and the host session ID. Worker equivalents at `POST /api/jobs/:id/sessions` and `POST /api/jobs/:id/message` require the corresponding job token. See [session messages](session-messages.md) for fields, limits and delivery. A status tool offer may also return `workerMessages` for the lead's own jobs.
 
 | Request | Body | Result |
 | --- | --- | --- |
@@ -111,7 +115,7 @@ The daemon that wins the port creates the master secret in `~/.crew/token` on fi
 | `GET /api/health` | Daemon discovery and version check (`version`, `build`, `root`, `pid`, `active`, and `partialEnv` when a Codex MCP server started it with a filtered environment); names no job |
 | `POST /api/session` | Trades a one-minute, single-use ticket that only a secret holder can mint |
 | `GET /api/jobs/:id/evidence/:file?sig=...` | `<img>`/`<video>` tags cannot send headers; requires that file's HMAC seal |
-| Worker routes (`questions`, `siblings`, `browser`, `rating`) | Authenticated by the job's per-job token instead |
+| Worker routes (`questions`, `siblings`, `browser`, `rating`, `sessions`, `message`) | Authenticated by the job's per-job token instead |
 
 All other requests without valid credentials return `401` (`{ "error": "unauthorized" }`).
 

@@ -1,3 +1,4 @@
+import type { PeerMessage } from './messages.ts';
 import { randomUUID } from 'node:crypto';
 import { HOOK_SECONDS } from './hook-client.ts';
 import { isTerminal } from './jobs.ts';
@@ -15,6 +16,7 @@ export const LEAD_TEXT_BYTES = 24_000;
 export const REPORT_PAGE_BYTES = 16_000;
 export const OFFER_ITEMS = 8;
 export const OFFER_MS = 30_000;
+export const MESSAGE_WAKES = 4;
 export const WATCH_MS = 60_000;
 export const WATCH_REPLACE_MS = 15_000;
 /** A watcher that has not beaten for this long died without releasing its lease, so another may take over. */
@@ -30,7 +32,7 @@ export interface News {
   /** The job event the news came with; 0 for a pull request, which has no events. */
   eventSeq: number;
   /** The last five are a watched pull request's. */
-  kind: 'done' | 'failed' | 'question' | 'waiting' | 'stalled' | 'checks' | 'passed' | 'review' | 'conflict' | 'merged';
+  kind: 'message' | 'done' | 'failed' | 'question' | 'waiting' | 'stalled' | 'checks' | 'passed' | 'review' | 'conflict' | 'merged';
   /** The job's state and turn when it happened; a pull request has neither. */
   state?: JobState;
   turn?: number;
@@ -39,13 +41,15 @@ export interface News {
   request?: string;
   acked: boolean;
   offers: number;
+  /** A tool result containing this message must not wake the reader again before its boundary. */
+  messageLease?: number;
 }
 
-/** Whatever has news for a lead session: a job, or a watched pull request. */
-export type Subject = Job | PullWatch;
+/** Messages have their own subjects so job ownership and event positions stay independent. */
+export type Subject = Job | PullWatch | PeerMessage;
 const isJob = (subject: Subject): subject is Job => 'seq' in subject;
 
-/** `jobId` names the subject, a job or a watch: the field keeps its name so stored receipts stay readable. */
+/** `jobId` names the subject, a job, watch or message: the field keeps its name so stored receipts stay readable. */
 export interface Item { jobId: string; newsSeq: number }
 interface Receipt { session: string; items: Item[]; text: string; acknowledged?: boolean; at?: number; source?: 'tool' | 'stop'; shown?: boolean }
 interface Lease { generation: string; expiresAt: number }
@@ -65,6 +69,8 @@ const HOST_KEEP_MS = 7 * 86_400_000;
 export interface DeliveryState {
   receipts: Record<string, Receipt>;
   offering: Record<string, Lease>;
+  messages?: PeerMessage[];
+  wakes?: Record<string, number[]>;
   hosts?: Record<string, Hosted>;
 }
 export interface Offer { receipt: string; text: string; items: Item[] }
@@ -134,7 +140,7 @@ export class Delivery {
   }
 
   private subjects(): Subject[] {
-    return [...this.jobs(), ...this.others()];
+    return [...this.jobs(), ...this.others(), ...(this.state.messages ?? [])];
   }
 
   /** Records that a lead session's hook called. True when the session was not open before, so what waited for it can start. */
@@ -156,6 +162,7 @@ export class Delivery {
   restore(state?: DeliveryState): void {
     // A restarted daemon must fence every old process, but issued receipts remain valid.
     this.state = { receipts: Object.assign(Object.create(null), state?.receipts), offering: Object.create(null),
+      messages: state?.messages, wakes: Object.assign(Object.create(null), state?.wakes),
       hosts: Object.assign(Object.create(null), Object.fromEntries(Object.entries(state?.hosts ?? {}).filter(([, entry]) => entry?.host === 'codex' && Number.isFinite(entry.at)))) };
     this.watching.clear();
   }
@@ -168,7 +175,7 @@ export class Delivery {
   host(session: string, host: LeadHost, now = Date.now(), desktop = false): void {
     leadSession(session);
     const before = { ...this.state.hosts };
-    const leading = new Set(this.subjects().map((job) => job.lead));
+    const leading = new Set(this.subjects().filter(job => !('conversation' in job) || unread(job).length).map(job => job.lead));
     const kept = Object.entries(before).filter(([id, entry]) => id !== session && (leading.has(id) || now - entry.at < HOST_KEEP_MS));
     this.state.hosts = Object.assign(Object.create(null), Object.fromEntries(kept), { [session]: { host, at: now, ...(desktop || before[session]?.desktop ? { desktop: true as const } : {}) } });
     try {
@@ -277,6 +284,15 @@ export class Delivery {
     return `Crew unacknowledged news: ${ids.join(', ')}${pending.length > ids.length ? `; ${pending.length - ids.length} more` : ''}. Read with status or wait; echo received receipt ids in ack.`;
   }
 
+  watchingNow(session: string, now = Date.now()): boolean {
+    const watch = this.watching.get(session);
+    return !!watch && watch.expiresAt > now && now - watch.beat < WATCH_SILENT_MS;
+  }
+
+  canWake(session: string, now = Date.now()): boolean {
+    return (this.state.wakes?.[session] ?? []).filter(at => at > now - 3_600_000).length < MESSAGE_WAKES;
+  }
+
   /** `missionOpen`: the session has a mission open, to which a pull request can be linked without its hooks running. */
   watch(session: string, deadline: number, now = Date.now(), missionOpen = false): Watch | null {
     leadSession(session);
@@ -284,7 +300,7 @@ export class Delivery {
     // Under `claude -p` an asyncRewake hook runs in the foreground, so a watcher would hold the session open for a day.
     // A pull request can still send news after its mission finishes.
     if (!missionOpen && !this.subjects().some((subject) => subject.lead === session
-      && ((isJob(subject) ? !isTerminal(subject) : !subject.ended) || unread(subject).length))) return null;
+      && !('conversation' in subject) && ((isJob(subject) ? !isTerminal(subject) : !subject.ended) || unread(subject).length))) return null;
     const current = this.watching.get(session);
     if (current && current.expiresAt > now && now - current.beat < WATCH_SILENT_MS && current.deadline - now > WATCH_REPLACE_MS) return null;
     const watch = { generation: randomUUID(), deadline, expiresAt: Math.min(deadline, now + WATCH_MS), beat: now };
@@ -322,7 +338,7 @@ export class Delivery {
     this.changed();
   }
 
-  offer(session: string, options: { automatic?: boolean; watcher?: string; ids?: string[]; bytes?: number; source?: Receipt['source'] } = {}, now = Date.now()): Offer | null {
+  offer(session: string, options: { automatic?: boolean; skipMessages?: boolean; watcher?: string; ids?: string[]; bytes?: number; source?: Receipt['source'] } = {}, now = Date.now()): Offer | null {
     leadSession(session);
     if (options.watcher !== undefined) this.watcher(session, options.watcher, now);
     if (options.ids !== undefined && (!Array.isArray(options.ids) || options.ids.some((id) => typeof id !== 'string'))) throw new Error('job_ids must be strings.');
@@ -330,38 +346,67 @@ export class Delivery {
     if (!Number.isInteger(bytes) || bytes < 1024 || bytes > LEAD_BYTES - 512) throw new Error('Invalid digest budget.');
     const active = this.state.offering[session];
     if (options.automatic && active?.expiresAt > now) return null;
-    const candidates = this.pending(session, options.ids).filter(({ news }) => !options.automatic || news.offers < 2);
+    const wake = options.automatic && options.source !== 'stop';
+    const shown = new Set<string>();
+    if (options.automatic) {
+      for (const receipt of Object.values(this.state.receipts)) {
+        if (receipt.session === session && receipt.shown && receipt.source === 'tool' && !receipt.acknowledged) {
+          for (const item of receipt.items) shown.add(item.jobId);
+        }
+      }
+    }
+    const candidates = this.pending(session).filter(({ job, news }) =>
+      (news.kind === 'message' ? !options.skipMessages && (!wake || this.canWake(session, now)) : !options.ids || options.ids.includes(job.id))
+      && (!options.automatic || (news.kind === 'message' ? !shown.has(job.id) && news.offers === 0 && (news.messageLease ?? 0) <= now : news.offers < 2)));
     const receipt = randomUUID();
     const suffix = `\nReceipt: ${receipt} (pass as ack on your next Crew call, or call status with it)`;
     let text = 'Crew news (snapshots; use status with job_id to read the current job):';
     const selected: typeof candidates = [];
+    const more = '\nMore messages pending. Call status with this receipt as ack to continue.';
+    const reserve = candidates.some(item => item.news.kind === 'message') ? more : '';
     for (const item of candidates) {
       const { job, news } = item;
       // With several missions open, the lead must name the one its next call is for.
-      const what = isJob(job) ? `${news.state?.toUpperCase()} · turn ${news.turn}${job.mission ? ` · mission ${job.mission}` : ''}` : `PR ${job.repo}#${job.number} · mission ${job.mission}`;
+      const what = 'conversation' in job ? 'peer' : isJob(job) ? `${news.state?.toUpperCase()} · turn ${news.turn}${job.mission ? ` · mission ${job.mission}` : ''}` : `PR ${job.repo}#${job.number} · mission ${job.mission}`;
       const line = `\n[${job.id}] news ${news.seq} · ${what} · ${news.kind}${news.question ? ` · ASKS YOU [${news.question}]` : ''}${news.request ? ` · request ${news.request}` : ''}: ${news.reason}`;
-      if (selected.length === OFFER_ITEMS || jsonBytes(text + line + suffix) > bytes) break;
+      if (selected.length === OFFER_ITEMS || jsonBytes(text + line + suffix + reserve) > bytes) break;
       selected.push(item);
       text += line;
     }
     if (!selected.length) return null;
+    if (candidates.slice(selected.length).some(item => item.news.kind === 'message')) text += more;
     text += suffix;
     const items = selected.map(({ job, news }) => ({ jobId: job.id, newsSeq: news.seq }));
     const previous = this.state.offering[session];
     const counts = selected.map(({ news }) => news.offers);
+    const messageLeases = selected.map(({ news }) => news.messageLease);
     const before = { ...this.state.receipts };
     this.prune(now);
     this.state.receipts[receipt] = { session, items, text, at: now, ...(options.source && { source: options.source }) };
-    this.state.offering[session] = { generation: receipt, expiresAt: now + OFFER_MS };
-    if (options.automatic) for (const { news } of selected) news.offers++;
+    // Peer-only offers must never delay new job news or replace a job's existing lease.
+    if (selected.some(({ news }) => news.kind !== 'message')) this.state.offering[session] = { generation: receipt, expiresAt: now + OFFER_MS };
+    const wakes = this.state.wakes;
+    if (wake && selected.some(({ news }) => news.kind === 'message')) {
+      const recent = Object.entries(wakes ?? {}).map(([id, times]) => [id, times.filter(at => at > now - 3_600_000)] as const);
+      this.state.wakes = Object.assign(Object.create(null), Object.fromEntries(recent.filter(([, times]) => times.length)));
+      (this.state.wakes![session] ??= []).push(now);
+    }
+    for (const { news } of selected) {
+      if (options.automatic) news.offers++;
+      else if (news.kind === 'message') news.messageLease = now + OFFER_MS;
+    }
     try {
       this.save();
     } catch (error) {
+      this.state.wakes = wakes;
       // Undo the prune too: a receipt dropped by an offer that was never saved must still be echoable.
       this.state.receipts = Object.assign(Object.create(null), before);
       if (previous) this.state.offering[session] = previous;
       else delete this.state.offering[session];
-      selected.forEach(({ news }, i) => { news.offers = counts[i]; });
+      selected.forEach(({ news }, i) => {
+        news.offers = counts[i];
+        if (news.kind === 'message') news.messageLease = messageLeases[i];
+      });
       throw error;
     }
     this.changed();

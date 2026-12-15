@@ -5,7 +5,7 @@ import { HOOK_SECONDS, hookApi } from './hook-client.ts';
 import type { api } from './client.ts';
 
 interface HookInput {
-  session_id?: string; agent_id?: string; hook_event_name?: string; stop_hook_active?: boolean;
+  cwd?: string; session_id?: string; agent_id?: string; hook_event_name?: string; stop_hook_active?: boolean;
   tool_name?: string; tool_input?: { job_id?: unknown; job_ids?: unknown }; tool_response?: unknown;
 }
 
@@ -67,7 +67,7 @@ export async function leadHook(input: HookInput, mode: string, request: typeof a
         if (!generation) {
           let watch;
           try {
-            ({ watch } = await send('watch', { deadline }));
+            ({ watch } = await send('watch', { deadline, cwd: input.cwd, interactive: process.env.CLAUDE_CODE_SESSION_ATTENDED === '1' && process.env.CLAUDE_CODE_ENTRYPOINT !== 'sdk-cli' }));
           } catch (error) {
             // No daemon, or one without delivery: nothing to watch, and the next Stop or Crew call arms again.
             // Retrying here would leave one process per hook alive for a day.

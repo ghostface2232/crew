@@ -6,9 +6,11 @@ import { checkArguments } from './arguments.ts';
 import { baseUrl, VERSION } from './config.ts';
 import type { LeadQuestion } from './jobs.ts';
 import { CORRECTNESS_SCALE, FINDINGS_SCALE } from './notes.ts';
+import { messageTools } from './messages.ts';
 import { clip as cut } from './text.ts';
 
 const TOOLS = [
+  ...messageTools(),
   {
     name: 'ask_lead',
     description: 'Ask the lead a question and keep working. At most 20 questions per job.',
@@ -160,6 +162,9 @@ async function callTool(name: string, args: any): Promise<unknown> {
     }
     case 'browser':
       return workerApi('POST', `${route}/browser`, { token });
+    case 'sessions':
+    case 'message':
+      return workerApi('POST', `${route}/${name}`, { token, address: args.address, text: args.text, reply_to: args.reply_to, all_projects: args.all_projects });
     case 'siblings':
       return workerApi('GET', `${route}/siblings?${auth}`);
     case 'rate':

@@ -138,6 +138,7 @@ export class BoardStore {
         // The optional fields named here count as changed for a save that started before it.
         this.update({
           ...state,
+          messages: state.messages ?? [],
           jobs: state.jobs ?? [],
           missions: state.missions ?? [],
           claude: state.claude ?? [],
@@ -184,6 +185,11 @@ export class BoardStore {
       case 'pull':
         this.update({ pulls: replace(current.pulls ?? [], value as BoardPull) });
         break;
+      case 'peerMessage': {
+        const messages = current.messages ?? [];
+        this.update({ messages: replace(messages, value as typeof messages[number]).slice(-200) });
+        break;
+      }
       case 'claude': {
         const { session, removed } = value as { session: ClaudeSession; removed: boolean };
         this.update({

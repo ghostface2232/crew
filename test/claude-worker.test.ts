@@ -295,6 +295,17 @@ test('Claude Code refuses edits through a link to a directory outside the job', 
   assert.equal(h.events.touched, undefined);
 });
 
+test('Claude peer turns leave the task report intact and cannot reopen an idle process', async (t) => {
+  const h = harness(t, 'hold');
+  await h.adapter.start(h.ctl);
+  await h.event('session');
+  await h.adapter.reply(h.ctl, 'peer question', true);
+  assert.equal((await h.report()).prompt, 'hold');
+  await assert.rejects(h.adapter.reply(h.ctl, 'late peer', true), /no running turn/);
+  await h.adapter.reply(h.ctl, 'lead follow-up');
+  assert.equal((await h.report(1)).prompt, 'lead follow-up');
+});
+
 test('Claude Code holds an in-flight reply until the turn ends, reuses an idle process, and resumes after release', async (t) => {
   const h = harness(t, 'hold');
   await h.adapter.start(h.ctl);

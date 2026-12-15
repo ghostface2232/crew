@@ -69,7 +69,7 @@ export interface CodexLimits {
   reached: boolean;
 }
 
-const CREW_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'];
+const CREW_TOOLS = ['ask_lead', 'lead_answers', 'sessions', 'message', 'siblings', 'search', 'recent_changes', 'rate'];
 const EMPTY_REVIEW = 'Reviewer failed to output a response.';
 const IDLE_SHUTDOWN_MS = 10 * 60_000;
 /**
@@ -200,7 +200,14 @@ export class CodexAdapter implements Adapter {
     return { peer, params, res: await peer.request('thread/start', params, THREAD_TIMEOUT_MS) };
   }
 
-  async reply(ctl: JobCtl, message: string): Promise<void> {
+  async reply(ctl: JobCtl, message: string, activeOnly = false): Promise<void> {
+    if (activeOnly) {
+      const threadId = ctl.job.sessionId!;
+      const run = this.runs.get(threadId);
+      if (!this.peer || !run?.turnId || run.awaitingTurn || run.interrupt || run.held) throw new Error('Codex has no running turn to steer.');
+      await this.peer.request('turn/steer', { threadId, input: [textInput(message)], expectedTurnId: run.turnId }, RPC_TIMEOUT_MS);
+      return;
+    }
     // Starting the server, reading the settings or a resume can outlast a cancel and the next reply; only the turn
     // that asked may go on to send its message.
     const turn = ctl.job.turns;

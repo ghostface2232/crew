@@ -751,6 +751,9 @@ test('a review of files as they stand audits the code: no diff, no rating of any
   const ran = await settled(jobs, await jobs.create({ kind: 'review', cwd: path.join(repo, 'pkg'), runsApp: true, review: { target: { type: 'files', paths: ['./app.js'] }, mode: 'adversarial' } }));
   assert.match(prompts.at(-1)!, /- `pkg\/app\.js`\n/);
   assert.deepEqual(ran.reviewTarget, { type: 'files', paths: ['pkg/app.js'] });
+  // settled() precedes snapshot cleanup. Removing the last worktree can delete .git/worktrees during the next add.
+  await jobs['snapshots'].get(ran.id);
+  assert.equal(ran.worktree, null);
   // A path Git ignores is not carried into the snapshot unless .worktreeinclude lists it: said before the job starts.
   const before = jobs.list().length;
   await assert.rejects(audit(['dist/out.js'], { runsApp: true }), /dist\/out\.js is not in the snapshot[^]*\.worktreeinclude/);

@@ -258,6 +258,43 @@ const textOf = (result: any): string => {
 };
 const pendingAfter = async (promise: Promise<unknown>) => assert.equal(await Promise.race([promise.then(() => false), new Promise((resolve) => setTimeout(() => resolve(true), 100))]), true);
 
+test('an explicit no-job wait receives a peer answer without polling', { timeout: 15000 }, async t => {
+  const h = await daemon(t);
+  const lead = stdio(t, 'mcp.ts', h.env);
+  const peer = stdio(t, 'mcp.ts', { ...h.env, CLAUDE_CODE_SESSION_ID: 'peer' });
+  await Promise.all([lead.request('initialize'), peer.request('initialize')]);
+  const [self] = JSON.parse(textOf(await lead.call('sessions')));
+  const waiting = lead.call('wait', { timeout_seconds: 5 });
+  await pendingAfter(waiting);
+  textOf(await peer.call('message', { address: self.address, text: 'seven' }));
+  assert.match(textOf(await waiting), /seven/);
+});
+
+test('peer MCP calls bind senders to their session or worker token and expose traffic in status', { timeout: 30000 }, async (t) => {
+  const h = await daemon(t);
+  const { job, server } = await h.create();
+  const worker = stdio(t, 'worker-mcp.ts', { ...h.env, ...server.env });
+  const lead = stdio(t, 'mcp.ts', h.env);
+  await lead.request('initialize');
+  await worker.request('initialize');
+  const address = 'job:' + job.id;
+  assert.equal((await h.api('POST', '/api/lead/message', { session: 'test-lead', address, text: 'spoof' })).status, 403);
+  assert.equal((await h.api('POST', '/api/jobs/' + job.id + '/message', { token: 'wrong' })).status, 403);
+  assert.equal((await worker.call('message', { from: 'test-lead', address, text: 'spoof' })).isError, true);
+  const list = JSON.parse(textOf(await lead.call('sessions')));
+  assert.equal(list[0].address, 'session:test-lead');
+  assert.equal(JSON.parse(textOf(await worker.call('sessions')))[0].address, address);
+  const sent = JSON.parse(textOf(await lead.call('message', { address, text: 'Which file?' })));
+  assert.match(sent.arrival, /running/);
+  textOf(await worker.call('message', { address: list[0].address, text: 'index.ts', reply_to: sent.id }));
+  const status = textOf(await lead.call('status'));
+  assert.match(status, /Worker messages/);
+  assert.match(status, /another agent, not the user/);
+  const messages = (await h.api('GET', '/api/state')).body.messages;
+  assert.deepEqual(messages.map((m: any) => m.from), [list[0].address, address]);
+  assert.ok(!JSON.stringify(messages).includes(server.env.CREW_JOB_TOKEN));
+});
+
 test('worker stdio and all question routes use a private token, with answers waking long-polls', { timeout: 15000 }, async (t) => {
   const h = await daemon(t);
   const { job, server } = await h.create();
@@ -273,7 +310,7 @@ test('worker stdio and all question routes use a private token, with answers wak
   const worker = stdio(t, 'worker-mcp.ts', { ...h.env, ...server.env });
   assert.equal((await worker.request('initialize', { protocolVersion: '2025-11-25' })).serverInfo.name, 'crew-worker');
   const tools = (await worker.request('tools/list')).tools;
-  assert.deepEqual(tools.map((tool: any) => tool.name), ['ask_lead', 'lead_answers', 'browser', 'siblings', 'search', 'recent_changes', 'rate']);
+  assert.deepEqual(tools.map((tool: any) => tool.name), ['sessions', 'message', 'ask_lead', 'lead_answers', 'browser', 'siblings', 'search', 'recent_changes', 'rate']);
   // Starting a browser outside the sandbox takes the worker's own token.
   assert.equal((await h.api('POST', `${route}/browser`, { token: 'wrong' })).status, 403);
   assert.deepEqual(await worker.request('ping'), {});

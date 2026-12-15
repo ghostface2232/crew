@@ -56,6 +56,7 @@ export type LeadEntry = { seq: number; at: number } & (
 export interface LeadChoice { host: LeadHost; model?: string; effort?: string }
 export interface BoardState {
   now: number;
+  messages?: { id: string; from: string; to: string; projects: string[]; text: string; at: number; workerDelivery?: 'sending' | 'accepted' | 'failed' }[];
   jobs: JobSummary[];
   /** Absent, with the three after it, from a daemon that cannot start leads. */
   leads?: AppLead[];

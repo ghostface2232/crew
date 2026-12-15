@@ -254,9 +254,11 @@ export class AntigravityAdapter implements Adapter {
     return this.appendsPrompt ? { _meta: { antigravity: { systemPrompt: { append: ctl.job.instructions } } } } : {};
   }
 
-  async reply(ctl: JobCtl, message: string): Promise<void> {
-    const session = this.session(ctl.job.sessionId!);
+  async reply(ctl: JobCtl, message: string, activeOnly = false): Promise<void> {
+    const session = activeOnly ? this.sessions.get(ctl.job.sessionId!) : this.session(ctl.job.sessionId!);
+    if (!session) throw new Error('Antigravity has no running session.');
     if (session.turn?.alive) return this.steer(session, session.turn, message);
+    if (activeOnly) throw new Error('Antigravity has no running turn.');
     const turn = new Turn(ctl);
     session.turn = turn;
     try {
@@ -1030,7 +1032,7 @@ export function antigravityAdapter(config: Config, home: string = HOME, user: st
   };
   return {
     start: (ctl) => pick(ctl, true).start(ctl),
-    reply: (ctl, message) => pick(ctl, true).reply(ctl, message),
+    reply: (ctl, message, activeOnly) => pick(ctl, !activeOnly).reply(ctl, message, activeOnly),
     answer: (ctl, approve, message, opts) => pick(ctl).answer(ctl, approve, message, opts),
     cancel: (ctl) => pick(ctl).cancel(ctl),
     shutdown: () => {
@@ -1083,7 +1085,7 @@ function windowsAdapter(config: Config, open: AntigravityAdapter, home: string):
   };
   return {
     start: (ctl) => pick(ctl, true).start(ctl),
-    reply: (ctl, message) => pick(ctl, true).reply(ctl, message),
+    reply: (ctl, message, activeOnly) => pick(ctl, !activeOnly).reply(ctl, message, activeOnly),
     answer: (ctl, approve, message, opts) => pick(ctl).answer(ctl, approve, message, opts),
     cancel: (ctl) => pick(ctl).cancel(ctl),
     shutdown: () => {
@@ -1357,7 +1359,7 @@ function commandGrantKey({ program, subcommand, cwd }: Grant): string | undefine
   }
 }
 
-const CREW_TOOLS = ['ask_lead', 'lead_answers', 'siblings', 'search', 'recent_changes', 'rate'];
+const CREW_TOOLS = ['ask_lead', 'lead_answers', 'sessions', 'message', 'siblings', 'search', 'recent_changes', 'rate'];
 const CREW_TITLE = new RegExp(`^(?:Run )?mcp_crew_(?:[0-9a-f]{8}_)?(?:${CREW_TOOLS.join('|')})$`);
 
 /**

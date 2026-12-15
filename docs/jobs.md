@@ -71,6 +71,8 @@ Undoing a round changes files only, not the worker's conversation. The next foll
 
 ## Follow-ups and sync
 
+[Session messages](session-messages.md) use only the running worker path below. The daemon refuses a peer message on a waiting request or ended job. The lead can read worker traffic in `status` without receiving an extra notification.
+
 Claude Code 2.1.341 began rolling out a block on `claude -p --resume` for sessions saved under another account or API key. Crew deliberately does not pass `--allow-account-switch`, so a Claude worker's follow-up after a switch fails with Claude Code's message, and the lead starts a new job. This is most likely when the daemon restarts with a different `ANTHROPIC_API_KEY` in its environment than the job started with. The block was not yet active for this Mac's account on 2026-12-11: resuming under another API key went ahead and failed on the key with an `is_error` result, which Crew reports as the turn's failure.
 
 When a project's `autoResume` switch is on, a job stopped by a usage limit resumes in the same worker session once a newer usage reading for that agent shows room (`ok` or `tight`), provided the job still has its worktree and belongs to an active mission. Crew tells the lead to expect an automatic resume when AgentGauge has a usage-window reading for that agent. Spend and session caps require manual follow-up. Subfolders and linked worktrees follow the main working tree's setting. Crew sends one follow-up per failure, up to three automatic resumes over the job's life; when the cap prevents a resume, a job note tells the lead it can continue with `reply`. Closing the mission or turning off `autoResume` before the turn starts leaves the job stopped.

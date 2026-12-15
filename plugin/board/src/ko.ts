@@ -110,6 +110,8 @@ export const ko: Record<string, string> = {
   'Watch pull requests while away': '자리를 비운 동안 PR 감시',
   'Wrap-up': '마무리 요약',
   '{agent} needs your input.': '{agent}가 응답을 기다리고 있어요.',
+  'Session messages': '세션 간 메시지',
+  'Delivery failed': '전달 실패',
   'Lead sessions': '리드 세션',
   '{agent} · Lead': '{agent} · 리드',
   'Close': '닫기',

@@ -545,7 +545,7 @@ test('Codex merges crew MCP into a read-only permissions profile', { timeout: 50
   assert.equal(config.mcp_servers.crew.default_tools_approval_mode, 'approve');
   // The user's skills, plugins, and app connectors stay out of the worker's context.
   assert.deepEqual(config.skills, { include_instructions: false });
-  assert.deepEqual(config.features, { apps: false, plugins: false, tool_suggest: false, multi_agent_v2: false });
+  assert.deepEqual(config.features, { apps: false, plugins: false, tool_suggest: false });
 });
 
 test('a daemon running as the desktop app starts the worker MCP server as Node', { timeout: 5000 }, async (t) => {
@@ -692,14 +692,13 @@ test('Codex turns on only the plugins a job is to have, and asks the user before
   // Each start or restore with plugins asks for the current installation and user settings.
   assert.deepEqual(seen.map((msg) => msg.method), ['thread/start', 'plugin/installed', 'thread/start', 'plugin/installed', 'thread/start', 'plugin/installed', 'thread/resume']);
   const configs = seen.filter((msg) => ['thread/start', 'thread/resume'].includes(msg.method)).map((msg) => msg.params.config);
-  assert.deepEqual([configs[0].features, configs[0].plugins, configs[0].skills], [{ apps: false, plugins: false, tool_suggest: false, multi_agent_v2: false }, undefined, { include_instructions: false }]);
-  assert.deepEqual(configs[1].features, { apps: false, plugins: true, tool_suggest: false, multi_agent_v2: false });
+  assert.deepEqual([configs[0].features, configs[0].plugins, configs[0].skills], [{ apps: false, plugins: false, tool_suggest: false }, undefined, { include_instructions: false }]);
+  assert.deepEqual(configs[1].features, { apps: false, plugins: true, tool_suggest: false });
   assert.deepEqual(configs[1].plugins, { _default: { enabled: false }, 'computer-use@bundled': { enabled: true }, 'browser@bundled': { enabled: false }, 'mail@bundled': { enabled: false }, 'crew@crew': { enabled: false } });
   assert.deepEqual(configs[2].plugins, { _default: { enabled: false }, 'computer-use@bundled': { enabled: false }, 'browser@bundled': { enabled: true }, 'mail@bundled': { enabled: false }, 'new@bundled': { enabled: false }, 'crew@crew': { enabled: false } });
   assert.deepEqual(configs[3].plugins, { ...configs[2].plugins, 'mail@bundled': { enabled: true } });
   assert.equal(configs[1].skills, undefined);
   for (const config of configs) {
-    assert.equal(config.features.multi_agent_v2, false);
     assert.deepEqual(config.memories, { generate_memories: false, use_memories: false });
     assert.deepEqual(config.auto_review, { circuit_break_action: 'strict' });
   }

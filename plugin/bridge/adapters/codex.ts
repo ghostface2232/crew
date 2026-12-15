@@ -93,7 +93,7 @@ const WORKER_CWD = /[\\/]worktrees[\\/][^\\/]+-[0-9a-f]{8}[\\/](cx|ag)-[0-9a-f]{
 const CREW_PLUGIN = 'crew@crew';
 const LEAN = {
   skills: { include_instructions: false },
-  features: { apps: false, plugins: false, tool_suggest: false, multi_agent_v2: false },
+  features: { apps: false, plugins: false, tool_suggest: false },
   memories: { generate_memories: false, use_memories: false },
   auto_review: { circuit_break_action: 'strict' },
 };
@@ -275,8 +275,13 @@ export class CodexAdapter implements Adapter {
         if (peer && turnId) {
           // Approval responses carry no text. Write the steer first, release the refusal without waiting, and
           // retry after the refusal if Codex rejected the steer while the approval was open.
-          const steer = () => peer.request('turn/steer', { threadId: requestedTurn ? request.threadId : threadId, input: [textInput(note)], expectedTurnId: turnId }, RPC_TIMEOUT_MS);
-          void steer().catch(steer).catch((err) => undelivered(err.message));
+          const steer = (to: string, expectedTurnId: string) => peer.request('turn/steer', { threadId: to, input: [textInput(note)], expectedTurnId }, RPC_TIMEOUT_MS);
+          const send = () => steer(requestedTurn ? request.threadId : threadId, turnId);
+          void send().catch(send).catch((err) => {
+            // Multi-agent v2 refuses input to a sub-agent from outside; its parent can act on the reason or pass it on.
+            if (request.threadId === threadId || !requestedTurn || !run.turnId) throw err;
+            return steer(threadId, run.turnId);
+          }).catch((err) => undelivered(err.message));
         } else undelivered(peer ? 'no confirmed turn to steer' : 'the Codex connection is closed');
       } else ctl.note(`The user declined an action: ${request.reason}\nDo it another way within the job permissions, or report what could not be verified.`, { declined: true });
     }
@@ -699,6 +704,7 @@ export class CodexAdapter implements Adapter {
     }
     const threadId: string | undefined = p?.threadId;
     if (!threadId) return;
+    if (method === 'item/started' && p.item?.type === 'subAgentActivity') this.adoptChild(threadId, p.item);
     if (method === 'mcpServer/startupStatus/updated') {
       if (p.name !== 'crew') return;
       if (p.status === 'failed') {
@@ -766,6 +772,7 @@ export class CodexAdapter implements Adapter {
     if (!run) {
       // Sub-agent work only proves the job is alive; its turns must not end the parent job.
       if (method === 'turn/started') owner?.busyChildren.set(threadId, p.turn?.id ?? null);
+      if (method === 'item/completed' && owner) this.touched(owner.ctl, p.item);
       if (method === 'turn/completed') {
         for (const key of owner?.items.keys() ?? []) if (key.startsWith(`${threadId}\0`)) owner?.items.delete(key);
         if (owner) this.childSettled(owner, threadId);
@@ -851,6 +858,20 @@ export class CodexAdapter implements Adapter {
     }
   }
 
+  /**
+   * Multi-agent v2, which the model catalog selects whatever the `multi_agent_v2` feature says, sends no
+   * `thread/started` for a sub-agent; it is named only by this item on the thread that acted on it. A sub-agent
+   * messaging its parent or a sibling is reported the same way, so the target may be the job's own thread.
+   */
+  private adoptChild(threadId: string, item: any): void {
+    const owner = this.runs.get(threadId) ?? this.children.get(threadId);
+    const child = item.agentThreadId;
+    if (!owner || typeof child !== 'string' || !child || this.runs.has(child)) return;
+    this.children.set(child, owner);
+    // Busy from the spawn: the parent's turn could end before the sub-agent's first turn is reported.
+    if (item.kind === 'started' && !owner.busyChildren.has(child)) owner.busyChildren.set(child, null);
+  }
+
   /** A sub-agent's turn ended; a parent completion held for it goes ahead once none is left. */
   private childSettled(run: Run, threadId: string): void {
     const turnId = run.busyChildren.get(threadId);
@@ -916,6 +937,8 @@ export class CodexAdapter implements Adapter {
         return ctl.progress('searching the web');
       case 'collabAgentToolCall':
         return ctl.progress(`sub-agent: ${item.tool}`);
+      case 'subAgentActivity':
+        return ctl.progress(`sub-agent ${item.kind}: ${basename(item.agentPath ?? '') || 'unnamed'}`);
       case 'contextCompaction':
         return ctl.progress('compacting context');
       case 'enteredReviewMode':
@@ -942,13 +965,17 @@ export class CodexAdapter implements Adapter {
         run.reviewFailed = item.review?.trim() === EMPTY_REVIEW;
         break;
       case 'fileChange':
-        if (item.status === 'completed') for (const change of item.changes) ctl.touched(change.path);
+        this.touched(ctl, item);
         break;
       case 'commandExecution':
         if (item.exitCode) ctl.progress(`exit ${item.exitCode}: ${shortCommand(item.command)}`);
         break;
     }
     ctl.activity();
+  }
+
+  private touched(ctl: JobCtl, item: any): void {
+    if (item?.type === 'fileChange' && item.status === 'completed') for (const change of item.changes ?? []) ctl.touched(change.path);
   }
 
   private settleRequest(run: Run, index: number, answer: Answer | null): void {

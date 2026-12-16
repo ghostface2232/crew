@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ClaudeSessions } from '../plugin/bridge/claude.ts';
 import { CodexLeads, QUEUED_NOTE } from '../plugin/bridge/codex-lead.ts';
 import { Delivery, MESSAGE_WAKES, OFFER_MS } from '../plugin/bridge/delivery.ts';
-import { directory, discover, sendMessage, CONVERSATION_LIMIT, PAIR_LIMIT } from '../plugin/bridge/messages.ts';
+import { directory, discover, messageUsage, sendMessage, CONVERSATION_LIMIT, PAIR_LIMIT } from '../plugin/bridge/messages.ts';
 import type { ClaudeSession } from '../plugin/bridge/claude.ts';
 import type { Job } from '../plugin/bridge/jobs.ts';
 
@@ -81,6 +81,31 @@ test('duplicates, replies and fresh threads share bounded budgets across restart
   await assert.rejects(send(a, b, ' 0 '), /Already/);
   for (let i = CONVERSATION_LIMIT; i < PAIR_LIMIT; i++) await send(a, b, String(i));
   await assert.rejects(send(b, a, 'again'), /Hourly/);
+  d.restore(structuredClone(d.state));
+  const usage = messageUsage(d.state);
+  assert.deepEqual(usage.refused, { duplicate: 1, conversation: 1, pair: 1 });
+  assert.deepEqual(usage.conversationsByLength, { 4: 1, 1: 2 });
+  assert.equal(messageUsage(d.state, Date.now() + 3_600_000).refused.pair, 0);
+});
+
+test('usage counts batched wakes once, preserves receipts and omits content and expired traffic', async () => {
+  const { d, send } = fixture();
+  const first = await send(a, b, '가');
+  await send(a, b, 'secret');
+  d.offer('two', { automatic: true });
+  await send(b, a, 'yes', first.id);
+  await send(a, 'job:cx', 'file');
+  const before = structuredClone(d.state);
+  const usage = messageUsage(d.state);
+  assert.deepEqual(structuredClone(d.state), before);
+  assert.equal(usage.messages, 4);
+  assert.equal(usage.bytes, 16);
+  assert.equal(usage.wakeAttempts, 1);
+  assert.deepEqual(usage.sessions[b], { sent: 1, addressed: 2, sentBytes: 3, wakeAttempts: 1 });
+  assert.deepEqual(usage.conversationsByLength, { 1: 2, 2: 1 });
+  assert.ok(!JSON.stringify(usage).includes('secret'));
+  const later = usage.now + 3_600_000;
+  assert.deepEqual(messageUsage(d.state, later), messageUsage({ receipts: {}, offering: {} }, later));
 });
 
 test('an unanswered message cannot repeatedly wake an idle peer, and a reply confirms just its parent', async () => {
@@ -157,6 +182,8 @@ test('a failed worker handoff does not exhaust a conversation', async () => {
       () => {}, () => {}, async () => { throw new Error('busy'); }), /busy/);
   }
   await send(a, 'job:cx', 'file', question.id);
+  assert.equal(messageUsage(d.state).failed, CONVERSATION_LIMIT);
+  assert.equal(messageUsage(d.state).messages, 2);
 });
 
 test('history pruning retains unread peers and drops old completed conversations and idle hosts', async () => {

@@ -60,6 +60,7 @@ Each status event has the shape `{seq, ts, agent, session_id, job_id, project, k
 | Request | Body | Result |
 | --- | --- | --- |
 | `GET /api/usage` | | `Usage` |
+| `GET /api/message-usage` | | [Session message counts](session-messages.md#checking-usage) across projects, without message text |
 | `GET /api/route?kind=<role>\|lead&mission=<id>` | | `RouteDecision`, plus `preset` and `policy` (the mission's preset or global preset). `mission` is optional; an unknown id is refused |
 | `GET /api/missions/:id/runbook` | | `{ text }`; Markdown runbook for `crew export` |
 | `GET /api/notes?agents=&evidence=` | | `{ scores, text }`; model scores and rendered summaries/lines for the lead |

@@ -2235,6 +2235,10 @@ export class Jobs {
   private changed(job: Job): void {
     deliveryPosition(job);
     this.hooks.onJob(job);
+    this.scheduleSave();
+  }
+
+  scheduleSave(): void {
     this.saveTimer ??= setTimeout(() => {
       this.saveTimer = null;
       this.save();

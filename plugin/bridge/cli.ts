@@ -13,6 +13,7 @@ const USAGE = `crew ${VERSION} — lead a Claude + Codex + Antigravity crew
 
 Usage:
   crew status            What each agent is doing, and recent jobs
+  crew usage             Direct messages, wake attempts and refusals over the last 60 minutes (JSON)
   crew show <job>        Full result of one job
   crew cancel <job>      Stop a running job
   crew export <mission>  Print a mission as a Markdown runbook: decisions, dead ends, jobs and their checks
@@ -85,6 +86,10 @@ try {
     case undefined:
     case 'status':
       await status();
+      break;
+    case 'usage':
+      await ensureDaemon();
+      console.log(JSON.stringify(await api('GET', '/api/message-usage'), null, 2));
       break;
     case 'show':
       await ensureDaemon();

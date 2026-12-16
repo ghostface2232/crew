@@ -176,7 +176,7 @@ Requirements R4 and R6 (computer use, side chat, visibility in the desktop app) 
 - Direct dispatch shape *(settled 2026-12-12)*: a command from the app goes to a lead, which the daemon starts ([app-leads.md](app-leads.md)), rather than to a worker with no lead as New Job did.
 - Arrival motion and History paging on the web board: the macOS app drives arrival motion from one place and shows History 24 missions at a time (2026-11-27, [design-tokens.md](design-tokens.md#motion--motion)). The web board, and with it the Windows app, still animates only a card's first appearance and lists every finished mission.
 - PR watches while the owning session is closed *(settled 2026-11-25)*: polled every 10 minutes when turned on for the project, and not otherwise (F2).
-- [Session messages](session-messages.md) phase one is implemented. User-opened Antigravity sessions, read-only answers from ended workers and the native macOS message view remain open.
+- [Session messages](session-messages.md) phase one is implemented. Use [message usage](session-messages.md#checking-usage) to check conversation lengths and wake attempts before expanding access. User-opened Antigravity sessions, read-only answers from ended workers and the native macOS message view remain open.
 
 ## 7. Sources
 

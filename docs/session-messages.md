@@ -33,14 +33,27 @@ The board shows the latest 200 messages, filtered by either endpoint's project. 
 - `PAIR_LIMIT` is six messages between two addresses in a rolling hour, enough for one additional question and answer even after a clarification. Restarting a thread cannot sustain a loop. Repeating identical trimmed text in the same direction within an hour is refused.
 - `MESSAGE_WAKES` is four automatic message wake attempts per recipient in a rolling hour across all senders. This allows two exchanges with clarification while bounding unattended turns. A batch costs one attempt, including an attempt the host fails to accept. Reading while active and ordinary job news remain available.
 
+## Checking usage
+
+Run `crew usage` to inspect all projects on this machine. The daemon computes JSON on request from the current minute and the preceding 59 minutes. `since` and `now` are Unix milliseconds. The rolling safety limits above still use exact timestamps. Reading the report starts no model turns, sends no messages and acknowledges no news.
+
+- `messages` counts messages queued for sessions or accepted by workers. `sessions` groups sent and addressed counts by address. A message addressed to a session may still be unread. Worker handoffs still in progress or failed appear separately as `sending` and `failed`.
+- `conversationsByLength` groups conversations by the number of messages inside this window. For example, `{"2": 3}` means three conversations with two messages each. `wakeAttempts` counts automatic batches containing messages, including mixed job news. The host may decline a wake.
+- `refused` counts duplicate, conversation and pair limit rejections by the first rule that stopped each send. Only minute totals are saved, using the jobs snapshot's batched write. A crash can lose the last half-second of refusal counts.
+- `bytes` and `sentBytes` measure UTF-8 body size. The report omits bodies. A turn can also include user input and job news, so its token usage cannot reliably be attributed to a single message.
+
 ## Not verified
 
-The interactive macOS hosts, a live Antigravity worker and a live app lead remain unverified. User-opened Antigravity sessions and waking finished workers are outside phase one.
+The interactive macOS hosts, delivery into a running Antigravity worker and a live app lead remain unverified. User-opened Antigravity sessions and waking finished workers are outside phase one.
 
 ## Tests
+
+On Windows on 2026-12-16, `crew usage` counted two messages and one wake attempt for a Codex question and an idle Claude Code session's reply. In a separate run, a read-only Antigravity worker sent one message to an idle Codex session. Codex woke and acknowledged it without replying. The report counted one message and one wake attempt. Both runs used isolated daemons.
 
 `test/messages.test.ts` covers discovery, replies, recovery, limits and refusals. `test/questions.test.ts` exercises the two MCP servers and daemon authentication. On Windows on 2026-12-15 an idle Claude Code session answered a Codex question, the queued answer woke Codex, and a running Claude worker received an answer after its current turn.
 
 ## History
+
+On 2026-12-16 Crew added on-demand counts to spot unnecessary exchanges and unattended wakes without asking an agent to monitor conversations.
 
 On 2026-12-15 Crew reversed the [2026-11-25 decision](../research/codex-claude-code-source-2026-11-25.md#not-for-crew) to route all coordination through the lead. The [prototype](../research/session-messages.md) showed how to recover facts from the session that made a decision and avoid overlapping edits without asking the user or lead to relay every question.

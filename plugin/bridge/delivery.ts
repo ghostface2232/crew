@@ -71,6 +71,7 @@ export interface DeliveryState {
   offering: Record<string, Lease>;
   messages?: PeerMessage[];
   wakes?: Record<string, number[]>;
+  messageBlocks?: { minute: number; duplicate: number; conversation: number; pair: number }[];
   hosts?: Record<string, Hosted>;
 }
 export interface Offer { receipt: string; text: string; items: Item[] }
@@ -162,7 +163,7 @@ export class Delivery {
   restore(state?: DeliveryState): void {
     // A restarted daemon must fence every old process, but issued receipts remain valid.
     this.state = { receipts: Object.assign(Object.create(null), state?.receipts), offering: Object.create(null),
-      messages: state?.messages, wakes: Object.assign(Object.create(null), state?.wakes),
+      messages: state?.messages, wakes: Object.assign(Object.create(null), state?.wakes), messageBlocks: state?.messageBlocks,
       hosts: Object.assign(Object.create(null), Object.fromEntries(Object.entries(state?.hosts ?? {}).filter(([, entry]) => entry?.host === 'codex' && Number.isFinite(entry.at)))) };
     this.watching.clear();
   }

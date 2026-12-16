@@ -293,6 +293,12 @@ test('peer MCP calls bind senders to their session or worker token and expose tr
   const messages = (await h.api('GET', '/api/state')).body.messages;
   assert.deepEqual(messages.map((m: any) => m.from), [list[0].address, address]);
   assert.ok(!JSON.stringify(messages).includes(server.env.CREW_JOB_TOKEN));
+  const usage = (await h.api('GET', '/api/message-usage')).body;
+  assert.equal(usage.messages, 2);
+  assert.equal(usage.sessions[address].sent, 1);
+  assert.ok(!JSON.stringify(usage).includes('index.ts'));
+  const printed = execFileSync(process.execPath, [path.resolve('plugin/bridge/cli.ts'), 'usage'], { env: h.env, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(printed).sessions, usage.sessions);
 });
 
 test('worker stdio and all question routes use a private token, with answers waking long-polls', { timeout: 15000 }, async (t) => {

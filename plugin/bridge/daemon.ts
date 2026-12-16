@@ -7,7 +7,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
 import { boardAsset, BOARD_CSP } from './assets.ts';
-import { BOARD_MESSAGES, directory, discover, messageView, sendMessage } from './messages.ts';
+import { BOARD_MESSAGES, directory, discover, messageUsage, messageView, sendMessage } from './messages.ts';
 import { clipped } from './delivery.ts';
 import { boardCredential, sessionSeal, boardExpiry, ensureToken, evidenceSeal, healthProof, sameToken, SESSION_COOKIE } from './auth.ts';
 import { ClaudeAppLead } from './adapters/claude-lead.ts';
@@ -726,7 +726,7 @@ function peerCall(caller: string, tool: string, body: Record<string, unknown>) {
   const peers = directory(jobs.delivery, claude.sessions.values(), leads.list(), jobs.list());
   if (tool === 'sessions') return discover(peers, caller, body.all_projects);
   return sendMessage(jobs.delivery, peers, caller, body, () => jobs.flush(),
-    m => broadcast('peerMessage', messageView(m)), (job, text) => jobs.steerPeer(job, text));
+    m => broadcast('peerMessage', messageView(m)), (job, text) => jobs.steerPeer(job, text), () => jobs.scheduleSave());
 }
 
 async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {
@@ -803,6 +803,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse): Promi
       return { file, text: readInstructions(file, project ? 'project' : 'every') };
     }
     if (pathname === '/api/usage') return usage.current();
+    if (pathname === '/api/message-usage') return messageUsage(jobs.delivery.state);
     if (pathname === '/api/issues') {
       const project = url.searchParams.get('project') ?? '';
       knownProject(project);

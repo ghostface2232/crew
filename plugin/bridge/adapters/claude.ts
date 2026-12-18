@@ -476,9 +476,10 @@ class Session {
         break;
       case 'result':
         if (typeof message.session_id === 'string' && message.session_id !== ctl.job.sessionId) ctl.session(message.session_id);
-        if (message.usage) counted(ctl, message.usage, this.turns === 1 || message.is_error || message.subtype !== 'success');
-        this.held = false;
         const hold = this.agents.size > 0 && !this.stopping && !message.is_error && message.subtype === 'success';
+        // A held job runs on, so its usage so far is not the final count and its budget is still checked.
+        if (message.usage) counted(ctl, message.usage, (this.turns === 1 && !hold) || message.is_error || message.subtype !== 'success');
+        this.held = false;
         // A request still open when its turn ends is stale; it is denied rather than left without an answer. One a
         // background sub-agent made is still live while the job waits for it.
         if (this.pending.length && !hold) {
@@ -517,7 +518,7 @@ class Session {
   /** `now` stops the process at once, for a turn that must not go on running. */
   private fail(message: string, limit: boolean, now = false): void {
     // A sub-agent left running would go on editing a job that has ended.
-    if (this.turns || this.agents.size) void this.stop(now ? 'cancel' : 'graceful');
+    if (this.turns || this.agents.size) void this.stop(now || this.agents.size ? 'cancel' : 'graceful');
     else this.idle = setTimeout(() => void this.stop(), IDLE_SHUTDOWN_MS).unref();
     this.turns = 0;
     this.queue.length = 0;

@@ -124,7 +124,7 @@ const fakeClaude = `
       // The sub-agent asks while the main thread is still in its turn; the request outlives that turn.
       send({ type: 'control_request', request_id: 'sub-ask', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'npm test' } } });
       if (prompt === 'background agent error') return send({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Main thread failed'] });
-      send({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'main thread ended first' });
+      send({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'main thread ended first', usage: { input_tokens: 1, output_tokens: 1 } });
       return setTimeout(() => {
         send({ type: 'assistant', parent_tool_use_id: 'agent-use', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: local }, id: 'sub-edit' }] } });
         send({ type: 'system', subtype: 'task_notification', task_id: 'agent-1', status: 'completed' });
@@ -371,6 +371,13 @@ for (const [prompt, message, limit] of [
 
 test('Claude Code holds the job while a background sub-agent works, and reports its own next turn', async (t) => {
   const h = harness(t, 'background agent');
+  // A held job runs on, so the first result's usage is not the final count.
+  const finals: boolean[] = [];
+  const tokens = h.ctl.tokens;
+  h.ctl.tokens = (total, parts, final) => {
+    finals.push(Boolean(final));
+    tokens(total, parts, final);
+  };
   await h.adapter.start(h.ctl);
   assert.deepEqual(await h.event('phase', 1), ['waiting for 1 sub-agent(s) to finish']);
   assert.equal(h.events.done?.length ?? 0, 0);
@@ -386,6 +393,8 @@ test('Claude Code holds the job while a background sub-agent works, and reports 
   assert.equal(h.events.done.length, 1);
   assert.deepEqual(h.events.touched, [[path.join(h.cwd, 'inside.txt')]]);
   assert.deepEqual(result.replies.map((reply: any) => [reply.request_id, reply.response.behavior]), [['sub-ask', 'allow']]);
+  // The peer's queued message is the last turn, so only its result is final.
+  assert.deepEqual(finals, [false, false, true]);
 });
 
 test('A held Claude job whose sub-agents reported, but whose own turn never came, is not reported working', async (t) => {

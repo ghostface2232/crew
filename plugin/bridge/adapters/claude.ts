@@ -208,6 +208,13 @@ class Session {
   private open = false;
   /** Messages sent and not yet answered by a result, written or queued. */
   turns = 0;
+  /**
+   * Sub-agents Claude Code runs in the background, by task id. It ends a turn while one still works and, once it
+   * reports, runs a turn of its own with a result of its own (Claude Code 2.1.346 and 2.1.349).
+   */
+  private agents = new Set<string>();
+  /** The job waits for Claude Code's own turn after its background sub-agents, and that turn has not started yet. */
+  held = false;
   stopping = false;
   private budgetInterrupt = false;
   private idle?: NodeJS.Timeout;
@@ -251,6 +258,11 @@ class Session {
 
   get alive(): boolean {
     return !this.stopping && this.running && this.child.stdin.writable;
+  }
+
+  /** Held for sub-agents that have all reported, so Claude Code's own turn should be under way. */
+  get stalled(): boolean {
+    return this.held && !this.agents.size;
   }
 
   get running(): boolean {
@@ -384,6 +396,8 @@ class Session {
     switch (message.type) {
       case 'system':
         if (message.subtype === 'init') {
+          // Claude Code has started the turn the job was held for.
+          this.held = false;
           if (typeof message.session_id === 'string') ctl.session(message.session_id);
           ctl.model(message.model, message.effort ?? ctl.job.effort);
           const actual = message.permissionMode;
@@ -392,6 +406,12 @@ class Session {
             if (this.mode === 'auto' && actual === 'default') this.fellBack();
             else this.fail(`Claude Code started the turn in ${actual} permissions, not ${this.mode}.`, false, true);
           }
+        } else if (message.subtype === 'background_tasks_changed' && Array.isArray(message.tasks)) {
+          // Background shell commands are left out: a server the worker started would hold the job forever.
+          this.agents = new Set(message.tasks.filter((task: any) => typeof task?.task_id === 'string' && /agent/.test(String(task.task_type)))
+            .map((task: any) => task.task_id));
+        } else if (message.subtype === 'task_notification' && typeof message.task_id === 'string') {
+          this.agents.delete(message.task_id);
         } else if (message.subtype === 'permission_denied') {
           const use = typeof message.tool_use_id === 'string' ? this.uses.get(message.tool_use_id) : undefined;
           const tool = typeof message.tool_name === 'string' ? message.tool_name : use?.name ?? 'an action';
@@ -456,9 +476,13 @@ class Session {
         break;
       case 'result':
         if (typeof message.session_id === 'string' && message.session_id !== ctl.job.sessionId) ctl.session(message.session_id);
-        if (message.usage) counted(ctl, message.usage, this.turns === 1 || message.is_error || message.subtype !== 'success');
-        // A request still open when its turn ends is stale; it is denied rather than left without an answer.
-        if (this.pending.length) {
+        const hold = this.agents.size > 0 && !this.stopping && !message.is_error && message.subtype === 'success';
+        // A held job runs on, so its usage so far is not the final count and its budget is still checked.
+        if (message.usage) counted(ctl, message.usage, (this.turns === 1 && !hold) || message.is_error || message.subtype !== 'success');
+        this.held = false;
+        // A request still open when its turn ends is stale; it is denied rather than left without an answer. One a
+        // background sub-agent made is still live while the job waits for it.
+        if (this.pending.length && !hold) {
           for (const request of this.pending.splice(0)) this.respond(request.id, { behavior: 'deny', message: 'The turn ended before this was answered.' });
           ctl.resumed();
         }
@@ -471,6 +495,12 @@ class Session {
           const errors = Array.isArray(message.errors) ? message.errors.join('\n') : '';
           const detail = message.result || errors || `Claude Code ended with ${message.subtype ?? 'an error'}.`;
           this.fail(detail, limitReached(message));
+        } else if (hold) {
+          // The job is not done while a sub-agent may still edit it. Claude Code's own next turn answers for the task.
+          this.turns++;
+          this.open = true;
+          this.held = true;
+          ctl.phase(`waiting for ${this.agents.size} sub-agent(s) to finish`);
         } else if (!this.turns) {
           if (!this.stopping) this.idle = setTimeout(() => void this.stop(), IDLE_SHUTDOWN_MS).unref();
           ctl.done(this.taskReport);
@@ -487,7 +517,8 @@ class Session {
 
   /** `now` stops the process at once, for a turn that must not go on running. */
   private fail(message: string, limit: boolean, now = false): void {
-    if (this.turns) void this.stop(now ? 'cancel' : 'graceful');
+    // A sub-agent left running would go on editing a job that has ended.
+    if (this.turns || this.agents.size) void this.stop(now || this.agents.size ? 'cancel' : 'graceful');
     else this.idle = setTimeout(() => void this.stop(), IDLE_SHUTDOWN_MS).unref();
     this.turns = 0;
     this.queue.length = 0;
@@ -555,6 +586,8 @@ export function claudeAdapter(config: Config): Adapter {
     async probe(ctl): Promise<Probe> {
       const session = sessions.get(ctl.job.id);
       if (!session?.running) return { verdict: 'ended', detail: 'The Claude Code process is gone.' };
+      // Claude Code may not start the turn its sub-agents' reports should bring, and the lead is to hear of that.
+      if (session.alive && session.stalled) return { verdict: 'unknown', detail: "Claude Code's background sub-agents have reported, but no turn of its own reported back." };
       if (session.alive && session.turns) return { verdict: 'working', detail: 'Claude Code has an open turn.' };
       return { verdict: 'unknown', detail: 'Claude Code is running without an open turn.' };
     },

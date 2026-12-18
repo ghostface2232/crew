@@ -166,7 +166,7 @@ On macOS and Windows, `check` reads anywhere except the daemon token, writes onl
 ## Not verified
 
 - Whether Antigravity follows isolation instructions.
-- Antigravity actions that ran without asking were checked live only for a command covered by an allow rule (2026-11-22, agy 1.5.14). Edits, token reads, and mode switches are covered by protocol stubs.
+- Antigravity actions that ran without asking were checked live only for a command covered by an allow rule (2026-11-22, agy 1.5.14; again 2026-12-18, agy 1.6.0). Edits, token reads, and mode switches are covered by protocol stubs. Since agy 1.5.30 `agy acp` applies the `permissions` rules in its `settings.json`, the confined server's own one in `~/.gemini/antigravity-crew` included: on 1.6.0 an allow rule there let a review job's command run unasked, which stopped the turn, and a deny rule there refused an engineer's command without asking. Rules passed with `agy --settings` still did not apply.
 - On the confined server: a long job, two jobs at once, a review or polish job, a server restarted after sitting idle, a job that writes evidence, a real container engine or SSH agent (the socket rules were tested on stand-ins), and whether agy needs to write anywhere else in the home folder. The live checks ran one engineer job at a time, for one or two short turns.
 - On the sandboxed server on Windows: a long job, two jobs at once, a follow-up after its server was dropped, `npm install` and other tools that write outside the temp folder, a job that writes evidence, and the Windows app's bundled runtime. The live check ran one short engineer job.
 - What the keychain hands out inside the confined server. Only `security list-keychains` was run there (it succeeded); no stored secret was requested.

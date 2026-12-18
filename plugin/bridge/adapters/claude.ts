@@ -208,6 +208,11 @@ class Session {
   private open = false;
   /** Messages sent and not yet answered by a result, written or queued. */
   turns = 0;
+  /**
+   * Sub-agents Claude Code runs in the background, by task id. It ends a turn while one still works and, once it
+   * reports, runs a turn of its own with a result of its own (Claude Code 2.1.346 and 2.1.349).
+   */
+  private agents = new Set<string>();
   stopping = false;
   private budgetInterrupt = false;
   private idle?: NodeJS.Timeout;
@@ -392,6 +397,12 @@ class Session {
             if (this.mode === 'auto' && actual === 'default') this.fellBack();
             else this.fail(`Claude Code started the turn in ${actual} permissions, not ${this.mode}.`, false, true);
           }
+        } else if (message.subtype === 'background_tasks_changed' && Array.isArray(message.tasks)) {
+          // Background shell commands are left out: a server the worker started would hold the job forever.
+          this.agents = new Set(message.tasks.filter((task: any) => typeof task?.task_id === 'string' && /agent/.test(String(task.task_type)))
+            .map((task: any) => task.task_id));
+        } else if (message.subtype === 'task_notification' && typeof message.task_id === 'string') {
+          this.agents.delete(message.task_id);
         } else if (message.subtype === 'permission_denied') {
           const use = typeof message.tool_use_id === 'string' ? this.uses.get(message.tool_use_id) : undefined;
           const tool = typeof message.tool_name === 'string' ? message.tool_name : use?.name ?? 'an action';
@@ -471,6 +482,12 @@ class Session {
           const errors = Array.isArray(message.errors) ? message.errors.join('\n') : '';
           const detail = message.result || errors || `Claude Code ended with ${message.subtype ?? 'an error'}.`;
           this.fail(detail, limitReached(message));
+        } else if (this.agents.size && !this.stopping) {
+          // The job is not done while a sub-agent may still edit it. Claude Code's own next turn answers for the task.
+          this.turns++;
+          this.open = true;
+          this.peerTurn = false;
+          ctl.phase(`waiting for ${this.agents.size} sub-agent(s) to finish`);
         } else if (!this.turns) {
           if (!this.stopping) this.idle = setTimeout(() => void this.stop(), IDLE_SHUTDOWN_MS).unref();
           ctl.done(this.taskReport);
@@ -487,7 +504,8 @@ class Session {
 
   /** `now` stops the process at once, for a turn that must not go on running. */
   private fail(message: string, limit: boolean, now = false): void {
-    if (this.turns) void this.stop(now ? 'cancel' : 'graceful');
+    // A sub-agent left running would go on editing a job that has ended.
+    if (this.turns || this.agents.size) void this.stop(now ? 'cancel' : 'graceful');
     else this.idle = setTimeout(() => void this.stop(), IDLE_SHUTDOWN_MS).unref();
     this.turns = 0;
     this.queue.length = 0;

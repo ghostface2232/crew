@@ -112,6 +112,24 @@ const fakeClaude = `
       return process.exit(2);
     }
     if (prompt === 'hold') return setTimeout(() => success(), 500);
+    if (prompt.startsWith('background agent')) {
+      // As Claude Code 2.1.349 does with a background sub-agent: the turn's result comes first, and the sub-agent's
+      // report starts a turn of its own with a second result. A background shell command never holds the job.
+      const tasks = (agent) => ({ type: 'system', subtype: 'background_tasks_changed', tasks: [
+        ...(agent ? [{ task_id: 'agent-1', task_type: 'local_agent' }] : []), { task_id: 'shell-1', task_type: 'local_bash' }] });
+      send({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Agent', input: { prompt: 'sub' }, id: 'agent-use' }] } });
+      send(tasks(true));
+      send({ type: 'system', subtype: 'task_started', task_id: 'agent-1', is_backgrounded: true, task_type: 'local_agent' });
+      if (prompt === 'background agent error') return send({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Main thread failed'] });
+      send({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'main thread ended first' });
+      return setTimeout(() => {
+        send({ type: 'assistant', parent_tool_use_id: 'agent-use', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: local }, id: 'sub-edit' }] } });
+        send({ type: 'system', subtype: 'task_notification', task_id: 'agent-1', status: 'completed' });
+        send(tasks(false));
+        send(init);
+        success();
+      }, 300);
+    }
     success();
   });
 `;
@@ -346,6 +364,31 @@ for (const [prompt, message, limit] of [
     assert.equal(h.events.done, undefined);
   });
 }
+
+test('Claude Code holds the job while a background sub-agent works, and reports its own next turn', async (t) => {
+  const h = harness(t, 'background agent');
+  await h.adapter.start(h.ctl);
+  assert.deepEqual(await h.event('phase', 1), ['waiting for 1 sub-agent(s) to finish']);
+  assert.equal(h.events.done, undefined);
+  assert.equal((await h.adapter.probe!(h.ctl)).verdict, 'working');
+  // A peer's message waits for Claude Code's own turn, and its answer is not the job's report.
+  await h.adapter.reply(h.ctl, 'peer question', true);
+  const result = await h.report();
+  assert.equal(result.prompt, 'background agent');
+  assert.equal(result.overlap, false);
+  assert.equal(h.events.done.length, 1);
+  assert.deepEqual(h.events.touched, [[path.join(h.cwd, 'inside.txt')]]);
+});
+
+test('A failed turn stops Claude Code so a background sub-agent cannot go on editing', async (t) => {
+  const h = harness(t, 'background agent error');
+  await h.adapter.start(h.ctl);
+  assert.match(String((await h.event('fail'))[0]), /Main thread failed/);
+  const until = Date.now() + 5_000;
+  while ((await h.adapter.probe!(h.ctl)).verdict !== 'ended' && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal((await h.adapter.probe!(h.ctl)).verdict, 'ended');
+  assert.equal(h.events.done, undefined);
+});
 
 test('Claude Code cancel stops an open turn without failure', async (t) => {
   const h = harness(t, 'hold');

@@ -328,6 +328,21 @@ test('Claude peer turns leave the task report intact and cannot reopen an idle p
   assert.equal((await h.report(1)).prompt, 'lead follow-up');
 });
 
+test("the turn that reads an answer to a Claude worker's own question supplies the job report", async (t) => {
+  for (const prompt of ['hold', 'background agent']) {
+    const h = harness(t, prompt);
+    await h.adapter.start(h.ctl);
+    await h.event('session');
+    await h.adapter.reply(h.ctl, 'the answer', true, true);
+    // A peer's own question after it still leaves that report alone.
+    await h.adapter.reply(h.ctl, 'peer question', true);
+    const result = await h.report();
+    assert.match(result.prompt, /^the answer\n\n.*whole final report/s);
+    assert.equal(result.overlap, false);
+    assert.equal(h.events.done.length, 1);
+  }
+});
+
 test('Claude Code holds an in-flight reply until the turn ends, reuses an idle process, and resumes after release', async (t) => {
   const h = harness(t, 'hold');
   await h.adapter.start(h.ctl);

@@ -143,7 +143,7 @@ export function messageUsage(state: DeliveryState, now = Date.now()) {
 
 export async function sendMessage(delivery: Delivery, peers: Map<string, Peer>, caller: string,
   input: { address?: unknown; text?: unknown; reply_to?: unknown },
-  flush: () => void, publish: (message: PeerMessage) => void, steer: (job: Job, text: string) => Promise<void>, scheduleSave = flush) {
+  flush: () => void, publish: (message: PeerMessage) => void, steer: (job: Job, text: string, answer: boolean) => Promise<void>, scheduleSave = flush) {
   const { address, text, reply_to } = input;
   const sender = peers.get(caller);
   const target = typeof address === 'string' && peers.get(address);
@@ -197,7 +197,8 @@ export async function sendMessage(delivery: Delivery, peers: Map<string, Peer>, 
   }
   if (target.job) {
     try {
-      await steer(target.job, note);
+      // In a conversation the worker started, a reply is what it asked for, not a peer's question to it.
+      await steer(target.job, note, history.some(h => h.id === conversation && h.from === target.address));
       m.workerDelivery = 'accepted';
     } catch (error) {
       m.workerDelivery = 'failed';

@@ -70,6 +70,7 @@ const fakeClaude = `
     if (message.type === 'control_response') {
       const reply = message.response;
       replies.push(reply);
+      if (prompt.startsWith('background agent')) return;
       if (nonFileTools.has(prompt) || ['read-only edit', 'linked edit', 'git edit', 'evidence edit', 'relative edit', 'browser', 'granted follow-up'].includes(prompt)) return success();
       if (step === 0 && reply.response.behavior === 'allow') fs.writeFileSync(reply.response.updatedInput.file_path, 'inside');
       if (++step < policy.length) return ask(...policy[step]);
@@ -120,12 +121,15 @@ const fakeClaude = `
       send({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Agent', input: { prompt: 'sub' }, id: 'agent-use' }] } });
       send(tasks(true));
       send({ type: 'system', subtype: 'task_started', task_id: 'agent-1', is_backgrounded: true, task_type: 'local_agent' });
+      // The sub-agent asks while the main thread is still in its turn; the request outlives that turn.
+      send({ type: 'control_request', request_id: 'sub-ask', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'npm test' } } });
       if (prompt === 'background agent error') return send({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Main thread failed'] });
       send({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'main thread ended first' });
       return setTimeout(() => {
         send({ type: 'assistant', parent_tool_use_id: 'agent-use', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: local }, id: 'sub-edit' }] } });
         send({ type: 'system', subtype: 'task_notification', task_id: 'agent-1', status: 'completed' });
         send(tasks(false));
+        if (prompt === 'background agent stall') return;
         send(init);
         success();
       }, 300);
@@ -369,8 +373,11 @@ test('Claude Code holds the job while a background sub-agent works, and reports 
   const h = harness(t, 'background agent');
   await h.adapter.start(h.ctl);
   assert.deepEqual(await h.event('phase', 1), ['waiting for 1 sub-agent(s) to finish']);
-  assert.equal(h.events.done, undefined);
+  assert.equal(h.events.done?.length ?? 0, 0);
   assert.equal((await h.adapter.probe!(h.ctl)).verdict, 'working');
+  assert.match(String((await h.event('waiting'))[1]), /npm test/);
+  assert.equal(h.events.resumed, undefined);
+  await h.adapter.answer(h.ctl, true);
   // A peer's message waits for Claude Code's own turn, and its answer is not the job's report.
   await h.adapter.reply(h.ctl, 'peer question', true);
   const result = await h.report();
@@ -378,6 +385,18 @@ test('Claude Code holds the job while a background sub-agent works, and reports 
   assert.equal(result.overlap, false);
   assert.equal(h.events.done.length, 1);
   assert.deepEqual(h.events.touched, [[path.join(h.cwd, 'inside.txt')]]);
+  assert.deepEqual(result.replies.map((reply: any) => [reply.request_id, reply.response.behavior]), [['sub-ask', 'allow']]);
+});
+
+test('A held Claude job whose sub-agents reported, but whose own turn never came, is not reported working', async (t) => {
+  const h = harness(t, 'background agent stall');
+  await h.adapter.start(h.ctl);
+  await h.event('waiting');
+  await h.adapter.answer(h.ctl, false);
+  const until = Date.now() + 5_000;
+  while ((await h.adapter.probe!(h.ctl)).verdict === 'working' && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal((await h.adapter.probe!(h.ctl)).verdict, 'unknown');
+  assert.equal(h.events.done, undefined);
 });
 
 test('A failed turn stops Claude Code so a background sub-agent cannot go on editing', async (t) => {

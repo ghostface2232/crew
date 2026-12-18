@@ -376,8 +376,11 @@ export interface JobCtl {
 export interface Adapter {
   /** Starts the first turn. Resolves once the worker has accepted it. */
   start(ctl: JobCtl): Promise<void>;
-  /** Sends a follow-up message, steering the active turn or starting a new one. */
-  reply(ctl: JobCtl, message: string, activeOnly?: boolean): Promise<void>;
+  /**
+   * Sends a follow-up message, steering the active turn or starting a new one. activeOnly is for a peer's message,
+   * which starts no turn on an ended job; answer marks one that replies to the worker's own question.
+   */
+  reply(ctl: JobCtl, message: string, activeOnly?: boolean, answer?: boolean): Promise<void>;
   /** Resolves the pending approval or question. forJob also allows later requests with the same grant in this job. */
   answer(ctl: JobCtl, approve: boolean, message?: string, opts?: { forJob?: boolean; by?: 'lead' }): Promise<void>;
   /** A budget stop can return false if the worker has already finished and is reporting its result. */
@@ -1632,11 +1635,11 @@ export class Jobs {
     return { endpoint };
   }
 
-  steerPeer(job: Job, text: string): Promise<void> {
+  steerPeer(job: Job, text: string, answer = false): Promise<void> {
     if (job.state !== 'running' || job.waiting || !job.sessionId || this.cancelling.has(job.id) || this.finalizing.has(job.id) || this.preparingReviews.has(job.id)) {
       throw new Error('Worker cannot accept a message in this turn.');
     }
-    return this.adapter(job.agent).reply(this.ctl(job), text, true);
+    return this.adapter(job.agent).reply(this.ctl(job), text, true, answer);
   }
 
   workerAuthorized(id: string, token: unknown): boolean {

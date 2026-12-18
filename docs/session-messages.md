@@ -20,7 +20,7 @@ For sessions and app leads the daemon saves a separate news subject per message 
 
 An active session receives a tool digest or Stop hook. An idle Claude session uses an interactive watcher. An idle Codex thread gets a queue note to read the digest with `status`. One outstanding Codex note covers peer messages until its page is acknowledged. If more remain, the digest directs the reader to pass the receipt to `status` for the next page. A closed thread may wait for the user. App leads use the daemon's existing news turns. Wake capability reports a path and available budget, not proof that a host is open.
 
-Workers use [live turn delivery](jobs.md#follow-ups-and-sync). Codex and Antigravity accept a steer. Claude queues text until the current result and retains the task report separately from the reply to the peer. The sender waits for adapter acceptance only. A waiting permission request, missing turn or ended worker cannot be continued by a peer. No worker turn survives daemon restart. An interrupted handoff remains in the log as failed and is never replayed into a later turn. Adapter acceptance does not prove that the model read the text.
+Workers use [live turn delivery](jobs.md#follow-ups-and-sync). Codex and Antigravity accept a steer. Claude queues text until the current result, or until the whole wait for its background sub-agents is over. What it then says about a peer's question stays out of the job's report. An answer in a conversation the worker started is part of its task, so Crew asks it to finish what waited on the answer and report again, and that report replaces the earlier one. The sender waits for adapter acceptance only. A waiting permission request, missing turn or ended worker cannot be continued by a peer. No worker turn survives daemon restart. An interrupted handoff remains in the log as failed and is never replayed into a later turn. Adapter acceptance does not prove that the model read the text.
 
 With no pending jobs, a lead can call `wait` with an explicit `timeout_seconds` to wait once for a reply, up to 20 seconds. Running workers receive peer messages through the adapter directly.
 
@@ -48,11 +48,15 @@ The interactive macOS hosts, delivery into a running Antigravity worker and a li
 
 ## Tests
 
+On Windows on 2026-12-18, two Claude workers (Claude Code 2.1.348) asked a scripted lead session for a fact and ended their turn, one of them with a background sub-agent still running. Both final reports carried the answer.
+
 On Windows on 2026-12-16, `crew usage` counted two messages and one wake attempt for a Codex question and an idle Claude Code session's reply. In a separate run, a read-only Antigravity worker sent one message to an idle Codex session. Codex woke and acknowledged it without replying. The report counted one message and one wake attempt. Both runs used isolated daemons.
 
 `test/messages.test.ts` covers discovery, replies, recovery, limits and refusals. `test/questions.test.ts` exercises the two MCP servers and daemon authentication. On Windows on 2026-12-15 an idle Claude Code session answered a Codex question, the queued answer woke Codex, and a running Claude worker received an answer after its current turn.
 
 ## History
+
+On 2026-12-18 an answer to a Claude worker's own question began to update the job's report. Until then every peer turn was kept out of it, so a worker that asked reported `partial` for want of an answer, and the corrected report it wrote on reading one was dropped.
 
 On 2026-12-16 Crew added on-demand counts to spot unnecessary exchanges and unattended wakes without asking an agent to monitor conversations.
 

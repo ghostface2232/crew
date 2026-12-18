@@ -174,6 +174,20 @@ test('Codex settles only a status page and directs the reader to remaining messa
   assert.equal(d.offer('two', { bytes: 4000 })!.items.length + page.items.length, 4);
 });
 
+test('a worker handoff says whether the message answers a question the worker asked', async () => {
+  const { d, peers } = fixture();
+  const answers: boolean[] = [];
+  const send = (from: string, address: string, text: string, reply_to?: string) =>
+    sendMessage(d, peers(), from, { address, text, reply_to }, () => {}, () => {}, async (_, _note, answer) => { answers.push(answer); });
+  const asked = await send('job:cx', a, 'Which file?');
+  await send(a, 'job:cx', 'app.ts', asked.id);
+  const question = await send(b, 'job:cx', 'Which port?');
+  const answer = await send('job:cx', b, '7', question.id);
+  // A reply to the worker's answer is still the peer's question.
+  await send(b, 'job:cx', 'On Windows too?', answer.id);
+  assert.deepEqual(answers, [true, false, false]);
+});
+
 test('a failed worker handoff does not exhaust a conversation', async () => {
   const { d, peers, send } = fixture();
   const question = await send('job:cx', a, 'Which file?');

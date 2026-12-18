@@ -158,6 +158,7 @@ Related tests include `test/jobs.test.ts`, `test/worktrees.test.ts`, `test/gc.te
 
 ## History
 
+- 2026-12-18: The turn in which a Claude worker reads an answer to its own question supplies the job's report ([session-messages.md](session-messages.md#delivery-and-authority)).
 - 2026-12-18: A Claude worker waits for its background sub-agents. Before, Crew ended the job at the first `result`, while the sub-agent could still edit the worktree, and ignored the turn that carried the final report.
 - 2026-12-15: Crew tracks multi-agent v2 sub-agents. Before, it knew only v1's, so a job could end while one was still editing, and a sub-agent's approval request was declined unseen.
 - 2026-12-12: The progress card no longer skips repeated height reports. That check was added on 2026-12-09 on a guess about the shaking, but the shaking came from two heights reported by turns, which passed it. The margin before rounding ([progress card](#progress-card)) replaced it.

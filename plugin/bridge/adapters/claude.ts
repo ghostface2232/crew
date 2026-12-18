@@ -181,6 +181,9 @@ export function spawnClaude(bin: string, args: string[], cwd: string, env: NodeJ
 export const claudeControlResponse = (id: string, response: Decision) =>
   ({ type: 'control_response', response: { subtype: 'success', request_id: id, response } });
 
+/** Added to an answer the worker asked for: the turn that reads it comes after the report, so it has to supply a new one. */
+const ANSWERED = 'This answers a question you asked. Finish any work that waited on it, within your task. Then give your whole final report again, updated: it replaces the one before.';
+
 class Session {
   ctl: JobCtl;
   readonly child: ChildProcessWithoutNullStreams;
@@ -487,7 +490,8 @@ class Session {
           ctl.resumed();
         }
         this.open = false;
-        // A peer's answer belongs to its conversation. Only task and lead turns supply the job report.
+        // What the worker tells a peer belongs to their conversation. Task and lead turns, and those that read an answer
+        // the worker asked for, supply the job report.
         if (!this.peerTurn) this.taskReport = message.result ?? '';
         this.turns = Math.max(0, this.turns - 1);
         if (!this.turns) this.uses.clear();
@@ -556,11 +560,11 @@ export function claudeAdapter(config: Config): Adapter {
 
   return {
     start: (ctl) => send(ctl, ctl.job.prompt),
-    async reply(ctl, message, activeOnly) {
+    async reply(ctl, message, activeOnly, answer) {
       if (activeOnly) {
         const session = sessions.get(ctl.job.id);
         if (!session?.alive || !session.turns) throw new Error('Claude has no running turn.');
-        return session.send(ctl, message, true);
+        return session.send(ctl, answer ? `${message}\n\n${ANSWERED}` : message, !answer);
       }
       if (!sessions.get(ctl.job.id)?.alive && !ctl.job.sessionId) throw new Error('The job has no Claude Code session to resume.');
       await send(ctl, message, ctl.job.sessionId ?? undefined);

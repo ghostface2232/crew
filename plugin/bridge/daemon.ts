@@ -726,7 +726,7 @@ function peerCall(caller: string, tool: string, body: Record<string, unknown>) {
   const peers = directory(jobs.delivery, claude.sessions.values(), leads.list(), jobs.list());
   if (tool === 'sessions') return discover(peers, caller, body.all_projects);
   return sendMessage(jobs.delivery, peers, caller, body, () => jobs.flush(),
-    m => broadcast('peerMessage', messageView(m)), (job, text) => jobs.steerPeer(job, text), () => jobs.scheduleSave());
+    m => broadcast('peerMessage', messageView(m)), (job, text, answer) => jobs.steerPeer(job, text, answer), () => jobs.scheduleSave());
 }
 
 async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {

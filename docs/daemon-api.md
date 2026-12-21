@@ -25,6 +25,7 @@ The Crew daemon provides HTTP routes and server-sent events for the React board,
 | `modelScores` | `ModelScore[]` (`notes.ts`) | Per-model scores and item breakdowns |
 | `pulls` | `PullWatch[]` (`pulls.ts`) | Watched pull requests linked to missions (without internal delivery fields) |
 | `messages` | Optional array of [session messages](session-messages.md) | Recent message IDs, endpoints, project paths, timestamp, text, optional reply ID and worker delivery state |
+| `leadHosts` | Record keyed by `codex` and `claude` | Availability, model choices, and optional host defaults for the [composer's lead picker](app-leads.md#http) |
 | `leadHooks` | `{ compactedAt?: number } \| undefined` | Only with `?lead_session=<id>`: whether the daemon has heard that lead session's hooks, and when it last compacted (the lead's status footer uses it) |
 
 A stream whose reader has stopped (a frozen tab, a suspended app) is dropped once more than 8 MiB has waited for it at two 25-second pings running, so its frames do not pile up in the daemon; the client reconnects and gets the whole state again. One ping is not enough to tell: the first frame is the whole state, which can pass that size while a reader that keeps up is still receiving it.
@@ -39,6 +40,7 @@ Server-sent events on `GET /api/stream` (in addition to `mission`, `event`, `cla
 | `preset` | `{ preset, presets }` | `config.json` changes or `POST /api/preset` saves |
 | `roles` / `roleSettings` | `Record<Role, RoleAssignment>` / `RoleSettings` | `config.json` changes or `POST /api/roles` saves |
 | `agents` | `Agents` (`board/src/types.ts`) | `agy models` answers with this account's Antigravity models ([model settings](roles.md#model-and-effort-settings)) |
+| `leadHosts` | Same as in state | A lead host's model choices or defaults change |
 | `peerRatings` | `boolean` | `config.json` changes or `POST /api/peer-ratings` saves (followed by `modelScores`) |
 | `progressCards` | `boolean` | `config.json` changes or `POST /api/progress-cards` saves |
 | `turnTokenBudget` | `number \| "unlimited" \| null` | `config.json` changes or `POST /api/turn-token-budget` saves |

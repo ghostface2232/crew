@@ -12,12 +12,12 @@ export type Tier = (typeof TIERS)[number];
 
 /**
  * Model family per tier. Families, not versions: when a newer model of a family ships, jobs use it
- * without a change here. Antigravity has two families worth using: Hydrogen for nearly everything,
+ * without a change here. Antigravity has two families worth using: Helium for nearly everything,
  * Neon only for literary or very complex document editing.
  */
 export const TIER_FAMILIES: Record<JobAgent, Record<Tier, string>> = {
   codex: { fast: 'luna', light: 'terra', standard: 'sol', frontier: 'astra' },
-  antigravity: { fast: 'hydrogen', light: 'hydrogen', standard: 'hydrogen', frontier: 'neon' },
+  antigravity: { fast: 'helium', light: 'helium', standard: 'helium', frontier: 'neon' },
   // Claude Code takes these aliases for its newest model of each family.
   claude: { fast: 'haiku', light: 'haiku', standard: 'sonnet', frontier: 'opus' },
 };
@@ -26,7 +26,7 @@ export const TIER_FAMILIES: Record<JobAgent, Record<Tier, string>> = {
  * Families no tier picks any more, by the tier they held. A model of one named outright still runs,
  * and a preset's cap still lowers it. Google names Antigravity's families after elements, which say nothing of rank.
  */
-const FORMER_FAMILIES: Partial<Record<JobAgent, Record<string, Tier>>> = { antigravity: { argon: 'frontier' } };
+const FORMER_FAMILIES: Partial<Record<JobAgent, Record<string, Tier>>> = { antigravity: { argon: 'frontier', hydrogen: 'standard' } };
 
 
 /** The tier a job runs at when the lead names none. A read-only question is usually a lookup; a debate is one in form only. */
@@ -95,10 +95,10 @@ export function codexModels(cache = codexCache()): ModelChoice[] {
 const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 /**
- * Thinking levels each Antigravity family offered on agy 1.5.12. They only fill the settings' choices:
+ * Thinking levels each Antigravity family offered when Helium shipped (2026-12). They only fill the settings' choices:
  * a job takes its levels from its own session, which lists what this account and version really offer.
  */
-const ANTIGRAVITY_EFFORTS: Record<string, string[]> = { hydrogen: ['low', 'medium', 'high', 'xhigh'], neon: ['low', 'medium', 'high', 'xhigh'] };
+const ANTIGRAVITY_EFFORTS: Record<string, string[]> = { helium: ['low', 'medium', 'high', 'xhigh'], neon: ['low', 'medium', 'high', 'xhigh'] };
 
 /**
  * The tier families, offered until `agy models` has answered or when it cannot. A job matches a family against

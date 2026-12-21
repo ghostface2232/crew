@@ -29,8 +29,8 @@ test('a Codex tier picks the newest listed model of its family, skipping hidden 
 });
 
 test('Antigravity tiers name a family that the session list resolves', () => {
-  assert.equal(tierModel('antigravity', 'standard'), 'hydrogen');
-  assert.equal(tierModel('antigravity', 'light'), 'hydrogen');
+  assert.equal(tierModel('antigravity', 'standard'), 'helium');
+  assert.equal(tierModel('antigravity', 'light'), 'helium');
   assert.equal(tierModel('antigravity', 'frontier'), 'neon');
   // The list agy 1.5.12 gives a Pro account.
   const options = [{ value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' }, { value: 'gemini-4-neon' }, { value: 'gemini-4-argon' }, { value: 'gemini-4-hydrogen' }];
@@ -39,22 +39,25 @@ test('Antigravity tiers name a family that the session list resolves', () => {
   assert.equal(pickModel(options, 'hydrogen'), 'gemini-4-hydrogen');
   assert.equal(pickModel(options, 'gemini-4-argon'), 'gemini-4-argon');
   assert.equal(pickModel(options, 'helium'), undefined);
+  // Helium's ID carries no generation number.
+  assert.equal(pickModel([...options, { value: 'gemini-helium' }], 'helium'), 'gemini-helium');
   assert.equal(pickModel(undefined, 'hydrogen'), undefined);
 });
 
 test('a family name the lead passes as a model stands for its tier, and a display name for its ID', (t) => {
   assert.equal(familyTier('codex', 'Astra'), 'frontier');
   assert.equal(familyTier('codex', ' luna '), 'fast');
-  assert.equal(familyTier('antigravity', 'Hydrogen'), 'standard');
+  assert.equal(familyTier('antigravity', 'Helium'), 'standard');
   assert.equal(familyTier('antigravity', 'NEON'), 'frontier');
   // Only the whole name counts.
   assert.equal(familyTier('codex', 'astra (frontier)'), undefined);
   assert.equal(familyTier('claude', 'unknown-opus-alias'), undefined);
   assert.deepEqual([familyAgent('Neon'), familyAgent('opus'), familyAgent('gpt-6-astra')], ['antigravity', 'claude', undefined]);
   assert.deepEqual(families('codex'), ['luna', 'terra', 'sol', 'astra']);
-  assert.deepEqual(families('antigravity'), ['hydrogen', 'neon']);
+  assert.deepEqual(families('antigravity'), ['helium', 'neon']);
   // A former family is a model named outright, not the tier it held.
   assert.equal(familyTier('antigravity', 'Argon'), undefined);
+  assert.equal(familyTier('antigravity', 'Hydrogen'), undefined);
   // IDs, other names, and labels naming two families are not family names.
   assert.equal(familyTier('codex', 'gpt-6-astra'), undefined);
   assert.equal(familyTier('codex', 'console'), undefined);
@@ -72,6 +75,7 @@ test('a named model is placed in the tier of its family', () => {
   assert.equal(tierOf('antigravity', 'gemini-4-neon'), 'frontier');
   assert.equal(tierOf('antigravity', 'gemini-4-argon'), 'frontier');
   assert.equal(tierOf('antigravity', 'Gemini 4 Hydrogen'), 'standard');
+  assert.equal(tierOf('antigravity', 'gemini-helium'), 'standard');
   assert.equal(tierOf('codex', 'custom'), undefined);
 });
 
@@ -94,7 +98,7 @@ test('the settings offer the models Codex lists, with the efforts each accepts, 
     { id: 'gpt-6-luna', name: 'gpt-6-luna', efforts: [] },
   ]);
   assert.deepEqual(codexModels(path.join(os.tmpdir(), 'no-such-cache.json')), []);
-  assert.deepEqual(ANTIGRAVITY_MODELS, [{ id: 'hydrogen', name: 'Hydrogen', efforts: ['low', 'medium', 'high', 'xhigh'] }, { id: 'neon', name: 'Neon', efforts: ['low', 'medium', 'high', 'xhigh'] }]);
+  assert.deepEqual(ANTIGRAVITY_MODELS, [{ id: 'helium', name: 'Helium', efforts: ['low', 'medium', 'high', 'xhigh'] }, { id: 'neon', name: 'Neon', efforts: ['low', 'medium', 'high', 'xhigh'] }]);
 });
 
 test('the settings offer every model agy lists, one per model with its thinking levels', () => {

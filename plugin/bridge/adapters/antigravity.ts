@@ -57,7 +57,7 @@ class Turn {
   phase: TurnPhase = 'starting';
   message = '';
   earlier = '';
-  pending: { type: 'approval' | 'question'; reason: string; grant?: Grant; resolve: (answer: Answer | null) => void }[] = [];
+  pending: { type: 'approval' | 'question'; reason: string; grant?: Grant; call?: string; resolve: (answer: Answer | null) => void }[] = [];
   /** How often each command, or other request, has come to the user this turn: a worker that polls asks again and again. */
   asked = new Map<string, number>();
   declined: string[] = [];
@@ -764,6 +764,19 @@ export class AntigravityAdapter implements Adapter {
     // An ACP update replaces the fields it carries.
     for (const key of ['name', 'kind', 'title', 'locations', 'rawInput', '_meta'] as const) if (update[key] !== undefined) (call as any)[key] = update[key];
     turn.calls.set(id, call);
+    // agy 1.6 stops waiting on a `self` subagent's or a run_workflow worker's request after 60 seconds, ends the call
+    // failed, and sends nothing else, so the request leaves the user's queue here.
+    const expired = update.status === 'failed' || update.status === 'completed' ? turn.pending.findIndex((request) => request.call === id) : -1;
+    if (expired >= 0) {
+      const [request] = turn.pending.splice(expired, 1);
+      request.resolve(null);
+      turn.ctl.progress(`Antigravity stopped waiting for an answer: ${request.reason.split('\n', 1)[0]}`);
+      const next = turn.pending[0];
+      if (expired === 0) {
+        if (next) turn.ctl.waiting(next.type, next.reason, next.grant && commandGrantKey(next.grant) ? next.grant.label : undefined);
+        else turn.ctl.resumed();
+      }
+    }
     // agy reports a call as in progress before it asks, so only a completed one is known to have run unasked. A failed
     // one may never have run, and calls end failed when the turn is cancelled.
     if (update.status === 'completed' && !call.asked && !call.checked) {
@@ -773,9 +786,9 @@ export class AntigravityAdapter implements Adapter {
   }
 
   /** Puts a request before the user and resolves with their answer, or null once the turn can no longer use one. */
-  private ask(turn: Turn, type: 'approval' | 'question', reason: string, grant?: Grant): Promise<Answer | null> {
+  private ask(turn: Turn, type: 'approval' | 'question', reason: string, grant?: Grant, call?: string): Promise<Answer | null> {
     return new Promise((resolve) => {
-      turn.pending.push({ type, reason, grant, resolve });
+      turn.pending.push({ type, reason, grant, call, resolve });
       if (turn.pending.length === 1) turn.ctl.waiting(type, reason, grant?.label);
     });
   }
@@ -838,7 +851,7 @@ export class AntigravityAdapter implements Adapter {
         const same = commandLine(toolCall.rawInput)?.trim() || reason;
         const times = (turn.asked.get(same) ?? 0) + 1;
         turn.asked.set(same, times);
-        const answer = await this.ask(turn, 'approval', times > 1 ? `${reason}\nAsked ${times} times this turn.` : reason, key ? grant : undefined);
+        const answer = await this.ask(turn, 'approval', times > 1 ? `${reason}\nAsked ${times} times this turn.` : reason, key ? grant : undefined, toolCall.toolCallId);
         if (answer === null || !turn.alive) return cancelled;
         allow = answer.approve;
       }

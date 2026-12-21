@@ -22,10 +22,19 @@ const codex = (config: object) => `
   if (msg.id) send({ id: msg.id, result: results[msg.method] });`;
 
 test("codex runs each model at its own effort unless the config names one", async (t) => {
-  assert.deepEqual(await codexEfforts(fake(t, codex({}))), { effort: 'medium', models: { sol: 'medium', luna: 'low' } });
-  assert.deepEqual(await codexEfforts(fake(t, codex({ model: 'luna' }))), { effort: 'low', models: { sol: 'medium', luna: 'low' } });
   const set = await codexEfforts(fake(t, codex({ model: 'luna', model_reasoning_effort: 'high' })));
-  assert.deepEqual(set, { effort: 'high', models: { sol: 'high', luna: 'high', old: 'high' } });
+  assert.deepEqual(set, { defaultModel: 'luna', effort: 'high', models: { sol: 'high', luna: 'high', old: 'high' } });
+});
+
+test('codex identifies the configured model, else the app-server default', async (t) => {
+  const models = { sol: 'medium', luna: 'low' };
+  assert.deepEqual(await codexEfforts(fake(t, codex({ model: 'luna' }))), {
+    defaultModel: 'luna', effort: 'low', models,
+  });
+  assert.deepEqual(await codexEfforts(fake(t, codex({}))), {
+    defaultModel: 'sol', effort: 'medium', models,
+  });
+  assert.deepEqual(await codexEfforts(fake(t, codex({ model: 'old' }))), { defaultModel: 'old', effort: 'medium', models });
 });
 
 test('claude is asked for the effort it would apply to each model, with hooks off', async (t) => {
@@ -51,16 +60,20 @@ test('claude lists current model names in its own order and probes their default
       { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
       { value: 'opus', displayName: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       { value: 'fable', displayName: 'Fable 5.2', supportsEffort: true, supportedEffortLevels: ['high', 'max', 'turbo'] },
-      { value: 'sonnet', displayName: 'Sonnet 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+      { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
       { value: 'haiku', displayName: 'Haiku 5.5', supportsEffort: false, supportedEffortLevels: ['low'] },
       { value: 'claude-sonnet-5', displayName: 'Sonnet 5', overflow: true },
       { value: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5', overflow: true },
     ];
     const response = subtype === 'initialize' ? { models }
-      : subtype === 'get_settings' ? { applied: { effort: globalThis.model ? defaults[globalThis.model] : 'medium' } } : {};
+      : subtype === 'get_settings' ? { applied: {
+        model: globalThis.model ?? 'claude-sonnet-5-5',
+        effort: globalThis.model ? defaults[globalThis.model] : 'medium',
+      } } : {};
     send({ type: 'control_response', response: { request_id: msg.request_id, subtype: 'success', response } });
   `);
   assert.deepEqual(await claudeEfforts(bin, ['haiku', 'sonnet', 'opus']), {
+    defaultModel: 'sonnet',
     effort: 'medium',
     models: { opus: 'high', fable: 'max', sonnet: 'medium' },
     choices: [
@@ -70,6 +83,21 @@ test('claude lists current model names in its own order and probes their default
       { id: 'haiku', name: 'Haiku 5.5', efforts: [] },
     ],
   });
+});
+
+test('claude omits an applied model with no matching picker choice', async (t) => {
+  const bin = fake(t, `
+    const { subtype } = msg.request;
+    const models = [
+      { value: 'default', description: 'Uses Sonnet' },
+      { value: 'sonnet', displayName: 'Sonnet', resolvedModel: 'claude-sonnet' },
+      { value: 'old', displayName: 'Old', resolvedModel: 'claude-old', overflow: true },
+    ];
+    const response = subtype === 'initialize' ? { models }
+      : subtype === 'get_settings' ? { applied: { model: 'claude-old' } } : {};
+    send({ type: 'control_response', response: { request_id: msg.request_id, subtype: 'success', response } });
+  `);
+  assert.equal((await claudeEfforts(bin, [])).defaultModel, undefined);
 });
 
 test('a host that exits without an answer is an error, not a wait', async (t) => {

@@ -62,7 +62,7 @@ export interface BoardState {
   leads?: AppLead[];
   /** Null until the user has chosen. */
   leadDefault?: LeadChoice | null;
-  leadHosts?: Record<LeadHost, { available: boolean; models: ModelChoice[]; defaultEffort?: string }>;
+  leadHosts?: Record<LeadHost, { available: boolean; models: ModelChoice[]; defaultModel?: string; defaultEffort?: string }>;
   /** Folders added with Open Folder, which may have no work yet. */
   openedProjects?: string[];
   missions: Mission[];

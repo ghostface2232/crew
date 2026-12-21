@@ -283,6 +283,7 @@ private struct PickerRow: View {
     let title: String
     var symbol: String? = nil
     var selected = false
+    var note: String? = nil
     let pick: () -> Void
     @State private var hovered = false
     var body: some View {
@@ -290,6 +291,7 @@ private struct PickerRow: View {
             HStack(spacing: Space.m) {
                 if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).frame(width: WorkspaceStyle.iconColumn) }
                 Text(title).lineLimit(1)
+                if let note { Text(note).font(Typeface.caption).foregroundStyle(.secondary).fixedSize() }
                 Spacer(minLength: WorkspaceStyle.rowSpacer)
                 if selected { Image(systemName: "checkmark").font(Symbol.control) }
             }
@@ -298,6 +300,7 @@ private struct PickerRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovered = $0 }
+        .accessibilityLabel(Text([title, note].compactMap { $0 }.joined(separator: ", ")), isEnabled: note != nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -332,47 +335,72 @@ struct LeadPicker: View {
     let hosts: [String: LeadHost]
     let choice: LeadChoice?
     let choose: (LeadChoice) -> Void
-    private var models: [ModelChoice] { choice.flatMap { hosts[$0.host]?.models } ?? [] }
-    /// Because the host's default model is unknown, offer only efforts shared by all models that support effort.
-    static func efforts(_ model: String?, among models: [ModelChoice]) -> [String] {
-        if let model { return models.first { $0.id == model }?.efforts ?? [] }
+    @Namespace private var segment
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    static func efforts(_ model: String?, among models: [ModelChoice], defaultModel: String? = nil) -> [String] {
+        if let model = model ?? defaultModel { return models.first { $0.id == model }?.efforts ?? [] }
+        // An unknown default can be any model, so offer only efforts shared by those that support effort.
         let taking = models.filter { $0.efforts?.isEmpty == false }
         return (taking.first?.efforts ?? []).filter { effort in taking.allSatisfy { $0.efforts?.contains(effort) == true } }
     }
     static func defaultEffort(_ choice: LeadChoice, hosts: [String: LeadHost]) -> String? {
         guard let host = hosts[choice.host] else { return nil }
-        return choice.model == nil ? host.defaultEffort : host.models.first { $0.id == choice.model }?.defaultEffort
+        let model = choice.model ?? host.defaultModel
+        let effort = host.models.first { $0.id == model }?.defaultEffort
+        return choice.model == nil ? effort ?? host.defaultEffort : effort
     }
     /// A new model drops an effort it does not take.
-    static func choice(_ current: LeadChoice, model: String?, among models: [ModelChoice]) -> LeadChoice {
-        LeadChoice(host: current.host, model: model, effort: current.effort.flatMap { efforts(model, among: models).contains($0) ? $0 : nil })
+    static func choice(_ current: LeadChoice, model: String?, among models: [ModelChoice], defaultModel: String? = nil) -> LeadChoice {
+        LeadChoice(host: current.host, model: model == defaultModel ? nil : model,
+                   effort: current.effort.flatMap { efforts(model, among: models, defaultModel: defaultModel).contains($0) ? $0 : nil })
     }
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             section(String(localized: "Lead")) {
-                HStack(spacing: Space.m) {
+                // One track whose selection slides between the hosts, as a segmented control's does.
+                HStack(spacing: 0) {
                     ForEach(leadHostOrder, id: \.self) { host in
-                        Button { if host != choice?.host { choose(LeadChoice(host: host)) } } label: {
-                            HStack(spacing: Space.s) { AgentMark(agent: host, size: MarkSize.inline); Text(agentName(host)) }.frame(maxWidth: .infinity)
+                        let selected = host == choice?.host
+                        let tint = host == "claude" ? Palette.claude : Palette.accent
+                        Button { if !selected { choose(LeadChoice(host: host)) } } label: {
+                            HStack(spacing: Space.s) { AgentMark(agent: host, size: MarkSize.inline); Text(agentName(host)) }
+                                .font(Typeface.calloutStrong).lineLimit(1)
+                                .foregroundStyle(selected ? tint.ink(scheme) : .secondary)
+                                .frame(maxWidth: .infinity).padding(Pill.insets)
+                                .background {
+                                    if selected { Capsule().fill(Palette.chip(tint)).matchedGeometryEffect(id: "selection", in: segment) }
+                                }
+                                .contentShape(Capsule())
                         }
-                        .pillButton(selected: host == choice?.host).disabled(hosts[host]?.available != true)
-                        .accessibilityAddTraits(host == choice?.host ? .isSelected : [])
+                        .buttonStyle(.plain).disabled(hosts[host]?.available != true)
+                        .opacity(hosts[host]?.available == true ? 1 : 0.45)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
+                .padding(Space.xxs).background(Pill.fill, in: Capsule())
             }
             if let choice {
+                let host = hosts[choice.host]
+                let models = host?.models ?? []
+                let defaultModel = host?.defaultModel
                 section(String(localized: "Model")) {
                     ScrollView {
                         VStack(spacing: 0) {
-                            PickerRow(title: String(localized: "Default model"), selected: choice.model == nil) { choose(Self.choice(choice, model: nil, among: models)) }
+                            if defaultModel == nil {
+                                PickerRow(title: String(localized: "Default model"), selected: choice.model == nil) { choose(Self.choice(choice, model: nil, among: models)) }
+                            }
                             ForEach(models) { model in
-                                PickerRow(title: model.name, selected: model.id == choice.model) { choose(Self.choice(choice, model: model.id, among: models)) }
+                                PickerRow(title: model.name, selected: model.id == (choice.model ?? defaultModel),
+                                          note: model.id == defaultModel ? String(localized: "Default") : nil) {
+                                    choose(Self.choice(choice, model: model.id, among: models, defaultModel: defaultModel))
+                                }
                             }
                         }
                     }
                     .frame(maxHeight: WorkspaceStyle.leadPickerListHeight).fixedSize(horizontal: false, vertical: true)
                 }
-                let efforts = Self.efforts(choice.model, among: models)
+                let efforts = Self.efforts(choice.model, among: models, defaultModel: defaultModel)
                 if !efforts.isEmpty {
                     Divider()
                     EffortBar(efforts: efforts, value: choice.effort, fallback: Self.defaultEffort(choice, hosts: hosts)) { choose(LeadChoice(host: choice.host, model: choice.model, effort: $0)) }
@@ -380,6 +408,9 @@ struct LeadPicker: View {
             }
         }
         .padding(Space.xl).frame(width: WorkspaceStyle.leadPickerWidth)
+        // A pick here changes the host, so the picker animates it: the selection slides, the model list and effort
+        // bar change in place, and the popover resizes with them.
+        .animation(Motion.reduced(Motion.content, reduceMotion), value: choice?.host)
     }
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {

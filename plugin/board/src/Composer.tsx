@@ -6,7 +6,6 @@ import {
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 import type { AppLead, BoardJob, LeadChoice, LeadHost, Snapshot } from './types.ts';
-import type { ModelChoice } from '../../bridge/tiers.ts';
 import { actions, drafts, request, requestOnce } from './api.ts';
 import { choiceDetail, effortName, isComposing, NAMES, projectOf } from './model.ts';
 import { board } from './store.ts';
@@ -386,18 +385,22 @@ function Item({ icon, checked, disabled, title, onClick, children }: { icon: Flu
 
 /** Who leads, on which model, how hard it thinks. Nothing is picked for a new user, since the choice decides whose usage a task spends. */
 function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; state: Snapshot; choose: (next: LeadChoice) => void }) {
-  const models = choice ? state.leadHosts?.[choice.host]?.models ?? [] : [];
-  const model = models.find((item) => item.id === choice?.model);
-  // Because the host's default model is unknown, offer only efforts shared by all models that support effort.
-  const effortsOf = (item?: ModelChoice) => {
-    if (item) return item.efforts ?? [];
+  const host = choice ? state.leadHosts?.[choice.host] : undefined;
+  const models = host?.models ?? [];
+  const defaultModel = models.find((item) => item.id === host?.defaultModel);
+  const selectedId = choice?.model ?? defaultModel?.id;
+  const model = models.find((item) => item.id === selectedId);
+  const effortsOf = (id?: string) => {
+    const item = id === undefined ? defaultModel : models.find((model) => model.id === id);
+    if (item || defaultModel) return item?.efforts ?? [];
+    // When the host's default model is unknown, offer only efforts shared by all models that support effort.
     const taking = models.filter((other) => other.efforts?.length);
     return (taking[0]?.efforts ?? []).filter((effort) => taking.every((other) => other.efforts!.includes(effort)));
   };
-  const efforts = effortsOf(model);
+  const efforts = effortsOf(choice?.model);
   const pickModel = (id?: string) => {
-    const effort = effortsOf(models.find((item) => item.id === id)).find((item) => item === choice!.effort);
-    choose({ host: choice!.host, ...(id ? { model: id } : {}), ...(effort ? { effort } : {}) });
+    const effort = effortsOf(id).find((item) => item === choice!.effort);
+    choose({ host: choice!.host, ...(id && id !== defaultModel?.id ? { model: id } : {}), ...(effort ? { effort } : {}) });
   };
   return (
     <div className={styles.picker}>
@@ -413,18 +416,23 @@ function LeadPicker({ choice, state, choose }: { choice: LeadChoice | null; stat
         <>
           <p className="menu-label">{t('Model')}</p>
           <div className={styles.models} role="radiogroup" aria-label={t('Model')}>
-            {[{ id: undefined, name: t('Default model') }, ...models].map((item) => (
-              <button key={item.id ?? ''} type="button" role="radio" aria-checked={item.id === choice.model} onClick={() => pickModel(item.id)}>
-                <span>{item.name}</span>
-                {item.id === choice.model && <Icon icon={Checkmark16Regular} className={styles.check} />}
-              </button>
-            ))}
+            {(defaultModel ? models : [{ id: undefined, name: t('Default model') }, ...models]).map((item) => {
+              const checked = item.id === selectedId;
+              const note = item === defaultModel ? t('Default') : undefined;
+              return (
+                <button key={item.id ?? ''} type="button" role="radio" aria-checked={checked} aria-label={note ? `${item.name}, ${note}` : undefined} onClick={() => pickModel(item.id)}>
+                  <span>{item.name}</span>
+                  {note && <span className={styles.modelNote}>{note}</span>}
+                  {checked && <Icon icon={Checkmark16Regular} className={styles.check} />}
+                </button>
+              );
+            })}
           </div>
           {efforts.length > 0 && (
             <EffortBar
               efforts={efforts}
               value={choice.effort}
-              fallback={model ? model.defaultEffort : state.leadHosts?.[choice.host]?.defaultEffort}
+              fallback={model?.defaultEffort ?? (!model || choice.model === undefined ? host?.defaultEffort : undefined)}
               pick={(effort) => choose({ host: choice.host, ...(choice.model ? { model: choice.model } : {}), ...(effort ? { effort } : {}) })}
             />
           )}

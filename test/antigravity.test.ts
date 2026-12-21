@@ -28,7 +28,7 @@ function server(options: { append?: boolean; form?: unknown; mode?: string; refu
     const options = ${JSON.stringify(options)};
     const log = (entry) => fs.appendFileSync(path.join(__dirname, 'log.jsonl'), JSON.stringify(entry) + '\\n');
     const send = (message) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
-    const levels = { 'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-argon': ['low', 'medium', 'high'], plain: [] };
+    const levels = { 'gemini-helium': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-argon': ['low', 'medium', 'high'], plain: [] };
     let model = 'gemini-4-argon', level = 'medium', promptId;
     const config = () => ({ configOptions: [
       { id: 'model', category: 'model', currentValue: model, options: Object.keys(levels).map((value) => ({ value })) },
@@ -1446,6 +1446,45 @@ test('on Windows no command offers a job grant', { timeout: 5000, skip: process.
   assert.equal(request.grant, undefined);
   await h.jobs.reply(job.id, { decision: 'deny', request_id: request.id });
   await h.ended(job);
+});
+
+test('a subagent request agy stops waiting on leaves the queue, and the next request comes forward', { timeout: 5000 }, async (t) => {
+  // agy 1.6.1, seen live: a `self` subagent's request goes unanswered for 60 seconds, then its call ends failed with no
+  // other word, while the main agent's request is already queued behind it.
+  const h = harness(t, `
+    const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+    const update = (update) => send({ method: 'session/update', params: { sessionId: 's1', update } });
+    const options = [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }];
+    const answers = {};
+    let promptId;
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      const { method, id, result } = JSON.parse(line);
+      if (method === 'initialize') send({ id, result: { agentCapabilities: {} } });
+      else if (method === 'session/new') send({ id, result: { sessionId: 's1' } });
+      else if (method === 'session/prompt') {
+        promptId = id;
+        send({ id: 'sub', method: 'session/request_permission', params: { sessionId: 's1', toolCall: { toolCallId: 'a1:c1', kind: 'execute', title: 'touch sub', rawInput: { CommandLine: 'touch sub' } }, options } });
+        send({ id: 'main', method: 'session/request_permission', params: { sessionId: 's1', toolCall: { toolCallId: 'c2', kind: 'execute', title: 'touch main', rawInput: { CommandLine: 'touch main' } }, options } });
+        setTimeout(() => update({ sessionUpdate: 'tool_call_update', toolCallId: 'a1:c1', status: 'failed' }), 100);
+      } else if (id === 'sub' || id === 'main') {
+        answers[id] = result.outcome.optionId ?? result.outcome.outcome;
+        if (answers.sub && answers.main) {
+          update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(answers) } });
+          send({ id: promptId, result: { stopReason: 'end_turn' } });
+        }
+      }
+    });
+  `);
+  const job = await h.jobs.create({ kind: 'delegate', cwd: h.home, isolation: 'in_place', task: 'test' });
+  const first = await h.waiting(job);
+  assert.match(first.reason, /touch sub/);
+  while (job.waiting?.id === first.id) await h.jobs.wait(job.id, job.seq, 1000);
+  const second = await h.waiting(job);
+  assert.match(second.reason, /touch main/);
+  await assert.rejects(h.jobs.reply(job.id, { decision: 'approve', request_id: first.id }), /withdrawn unanswered/);
+  await h.jobs.reply(job.id, { decision: 'approve', request_id: second.id });
+  await h.ended(job);
+  assert.deepEqual(JSON.parse(job.report ?? ''), { sub: 'cancelled', main: 'yes' });
 });
 
 test('a command asked again in the same turn says how often, and a late answer says who settled it', { timeout: 5000 }, async (t) => {

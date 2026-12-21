@@ -1773,6 +1773,10 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(LeadPicker.choice(high, model: "b", among: models) == LeadChoice(host: "codex", model: "b"))
         // The default model may be any of them.
         #expect(LeadPicker.choice(high, model: nil, among: models).effort == nil)
+        #expect(LeadPicker.efforts(nil, among: models, defaultModel: "a") == ["low", "high"])
+        #expect(LeadPicker.efforts("b", among: models, defaultModel: "a") == ["low"])
+        #expect(LeadPicker.choice(high, model: "a", among: models, defaultModel: "a") == LeadChoice(host: "codex", effort: "high"))
+        #expect(LeadPicker.choice(high, model: "b", among: models, defaultModel: "b") == LeadChoice(host: "codex"))
     }
     @Test func theEffortBarPicksTheNearestStop() {
         // Stops at 13, 63, 113, 163 and 213 along a bar 226 wide.
@@ -1781,9 +1785,24 @@ private final class MockProtocol: URLProtocol, @unchecked Sendable {
         #expect(EffortBar.stop(at: 100, width: 226, count: 1) == 0)
     }
     @Test func anEffortLeftToTheHostIsTheModelsOwnDefault() {
-        let hosts = ["codex": LeadHost(available: true, models: [ModelChoice(id: "a", name: "A", defaultEffort: "low"), ModelChoice(id: "b", name: "B")], defaultEffort: "high")]
+        var hosts = ["codex": LeadHost(available: true, models: [ModelChoice(id: "a", name: "A", defaultEffort: "low"), ModelChoice(id: "b", name: "B")], defaultEffort: "high")]
         func effort(_ model: String?) -> String? { LeadPicker.defaultEffort(LeadChoice(host: "codex", model: model), hosts: hosts) }
         #expect(effort(nil) == "high" && effort("a") == "low" && effort("b") == nil)
+        hosts["codex"]?.defaultModel = "a"
+        #expect(effort(nil) == "low")
+        hosts["codex"]?.defaultModel = "b"
+        #expect(effort(nil) == "high")
+    }
+    @Test func theLeadChoiceNamesTheHostDefaultWhenKnown() throws {
+        var state = BoardState()
+        let json = #"{"available":true,"models":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}"#
+        let host = try JSONDecoder().decode(LeadHost.self, from: Data(json.utf8))
+        state.leadHosts = ["codex": host]
+        #expect(host.defaultModel == nil)
+        #expect(state.detail(of: LeadChoice(host: "codex")) == String(localized: "Default model"))
+        state.leadHosts?["codex"]?.defaultModel = "a"
+        #expect(state.detail(of: LeadChoice(host: "codex")) == "A")
+        #expect(state.detail(of: LeadChoice(host: "codex", model: "b")) == "B")
     }
     @Test func aPressOnTheComposersFootKeepsTheFocusInItsField() async throws {
         func field(in view: NSView) -> NSTextView? { view as? NSTextView ?? view.subviews.lazy.compactMap(field).first }

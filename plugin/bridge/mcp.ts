@@ -230,7 +230,7 @@ const buildTools = () => [
         done_when: { type: 'string', description: 'Concrete completion criteria the editor can check, e.g. which texts changed and that nothing else did.' },
         title: { type: 'string', description: 'Short label shown on the status board.' },
         ...worktreeProps,
-        model: { ...modelProps.model, description: 'Leave it out for nearly all wording work (Hydrogen for Antigravity); use Neon only for literary or very complex documents. Pass a family name or an exact model ID.' },
+        model: { ...modelProps.model, description: 'Leave it out for nearly all wording work (Helium for Antigravity); use Neon only for literary or very complex documents. Pass a family name or an exact model ID.' },
         effort: modelProps.effort,
         ...agentProp(),
         ...skillsProp,

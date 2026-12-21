@@ -166,6 +166,8 @@ enum WorkspaceStyle {
     static let windowMinHeight: CGFloat = 560
     static let windowDefaultSize = CGSize(width: 1180, height: 780)
     static let sidebarWidth = (min: CGFloat(180), ideal: CGFloat(210), max: CGFloat(300))
+    /// How far the sidebar's project list fades out under All Projects and above Settings.
+    static let sidebarFade = Space.x3l
     /// The composer open and at rest, where it is one line.
     static let composerWidth: CGFloat = 640
     static let composerIdleWidth: CGFloat = 440
@@ -213,6 +215,9 @@ enum Palette {
     /// GitHub's own merged purple, so a merged PR reads as it does there.
     static let merged = WorkspaceStyle.dynamic(light: NSColor(srgbRed: 0x82 / 255, green: 0x50 / 255, blue: 0xdf / 255, alpha: 1),
                                                dark: NSColor(srgbRed: 0xa3 / 255, green: 0x71 / 255, blue: 0xf7 / 255, alpha: 1))
+    /// Claude's own terracotta, so choosing Claude to lead reads as Claude; Codex keeps the accent.
+    static let claude = WorkspaceStyle.dynamic(light: NSColor(srgbRed: 0xd9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1),
+                                               dark: NSColor(srgbRed: 0xe5 / 255, green: 0x8a / 255, blue: 0x6c / 255, alpha: 1))
     /// A row or card that needs attention, tinted with its status color.
     static func attention(_ color: Color) -> Color { color.opacity(0.07) }
     /// A chip's background.

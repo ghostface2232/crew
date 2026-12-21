@@ -79,6 +79,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `windowMinHeight` | 560 | The main window's minimum height |
 | `windowDefaultSize` | 1180 × 780 | The main window's first size |
 | `sidebarWidth` | 180 / 210 / 300 | The project sidebar's minimum, ideal and maximum width |
+| `sidebarFade` | 24 | How far the sidebar's project list fades out under the pinned All Projects row and above Settings |
 | `composerWidth`, `composerIdleWidth` | 640, 440 | The composer open, and at rest as one line |
 | `composerInset`, `composerRadius` | 8, 22 | From the composer's edge to its round buttons, and its corner, concentric with them |
 | `composerBottom`, `composerRoom` | 20, 44 | Below the composer, and the height it covers, which the page adds below its last card |
@@ -117,6 +118,7 @@ Surfaces change between light and dark appearances. In light mode, the page is w
 | `Palette.success` | Done |
 | `Palette.warning` | Waiting, stalled, unsaved, usage at 70% or more or a window reported tight |
 | `Palette.danger` | Failed, errors, refusals, usage at 90% or more or at its limit |
+| `Palette.claude` | Claude's terracotta (`#d97757`, `#e58a6c` in dark mode) on the lead picker's selection when Claude leads; Codex keeps the accent |
 | `Palette.merged` | A merged PR, in GitHub's own purple (`#8250df`, `#a371f7` in dark mode) |
 | `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color. A request in the detail panel stays untinted; rows waiting on the user also stay untinted and show their state through their status icon |
 | `Palette.chip(color)` | A chip's background, 12% of its status color |

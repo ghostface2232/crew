@@ -362,13 +362,14 @@ struct LeadPicker: View {
                 HStack(spacing: 0) {
                     ForEach(leadHostOrder, id: \.self) { host in
                         let selected = host == choice?.host
+                        let tint = host == "claude" ? Palette.claude : Palette.accent
                         Button { if !selected { choose(LeadChoice(host: host)) } } label: {
                             HStack(spacing: Space.s) { AgentMark(agent: host, size: MarkSize.inline); Text(agentName(host)) }
                                 .font(Typeface.calloutStrong).lineLimit(1)
-                                .foregroundStyle(selected ? Palette.accent.ink(scheme) : .secondary)
+                                .foregroundStyle(selected ? tint.ink(scheme) : .secondary)
                                 .frame(maxWidth: .infinity).padding(Pill.insets)
                                 .background {
-                                    if selected { Capsule().fill(Palette.chip(Palette.accent)).matchedGeometryEffect(id: "selection", in: segment) }
+                                    if selected { Capsule().fill(Palette.chip(tint)).matchedGeometryEffect(id: "selection", in: segment) }
                                 }
                                 .contentShape(Capsule())
                         }

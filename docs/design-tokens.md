@@ -118,6 +118,7 @@ Surfaces change between light and dark appearances. In light mode, the page is w
 | `Palette.success` | Done |
 | `Palette.warning` | Waiting, stalled, unsaved, usage at 70% or more or a window reported tight |
 | `Palette.danger` | Failed, errors, refusals, usage at 90% or more or at its limit |
+| `Palette.claude` | Claude's terracotta (`#d97757`, `#e58a6c` in dark mode) on the lead picker's selection when Claude leads; Codex keeps the accent |
 | `Palette.merged` | A merged PR, in GitHub's own purple (`#8250df`, `#a371f7` in dark mode) |
 | `Palette.attention(color)` | A card or banner that needs attention (the connection banner), tinted 7% with its status color. A request in the detail panel stays untinted; rows waiting on the user also stay untinted and show their state through their status icon |
 | `Palette.chip(color)` | A chip's background, 12% of its status color |

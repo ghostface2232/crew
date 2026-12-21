@@ -94,9 +94,18 @@ export function MissionMenu({ mission, actionKey, jobs, appLead, leadModel, proj
     setAt(null);
     setSubmenu(false);
   };
+  const tokens = jobs.reduce((sum, job) => sum + (job.tokens ?? 0), 0);
+  const tasks = mission.tasks?.filter((task) => task.state !== 'dropped') ?? [];
+  // As in the app: a done mission with nothing to show or do offers no menu at all.
+  const hasMenu = mission.state !== 'done' || Boolean(appLead || mission.preset || tasks.length || tokens > 0 || projectName);
+  const offered = useRef(hasMenu);
+  offered.current = hasMenu;
   useEffect(() => {
     const element = card.current!;
     const context = (event: MouseEvent) => {
+      // Links and text keep the browser's own menu, for opening a pull request or copying a note.
+      const target = event.target as Element;
+      if (!offered.current || target.closest('a, .selectable') || !document.getSelection()?.isCollapsed) return;
       event.preventDefault();
       setSubmenu(false);
       setAt({ x: event.clientX, y: event.clientY });
@@ -130,8 +139,6 @@ export function MissionMenu({ mission, actionKey, jobs, appLead, leadModel, proj
   const update = (body: object, done: string, once = true) => void actions.run(actionKey, () => request(`/api/missions/${mission.id}`, body), { done, once });
   const markDone = () => update({ done: true, ...(mission.state === 'abandoned' ? { reopen: true } : {}), outcome: 'Marked done on the board.' }, t('Marked done'));
   const stopTracking = () => update({ abandoned: true, outcome: 'Dismissed on the board.' }, t('Dismissed'));
-  const tokens = jobs.reduce((sum, job) => sum + (job.tokens ?? 0), 0);
-  const tasks = mission.tasks?.filter((task) => task.state !== 'dropped') ?? [];
   const model = [leadModel, mission.preset && PRESETS().find(([preset]) => preset === mission.preset)?.[1]].filter(Boolean).join(' · ');
   const facts = [
     tokens > 0 ? t('{count} tokens', { count: tokens.toLocaleString() }) : null,
@@ -154,7 +161,7 @@ export function MissionMenu({ mission, actionKey, jobs, appLead, leadModel, proj
         }
       }}
     >
-      {expanded && (
+      {expanded && hasMenu && (
         <button ref={button} className="icon mission-options" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={!!at}
           onClick={() => at ? close() : setAt('button')}>
           <Icon icon={MoreHorizontalRegular} />
@@ -162,9 +169,8 @@ export function MissionMenu({ mission, actionKey, jobs, appLead, leadModel, proj
       )}
       {at && (
         <Popup label={label} trigger={button} at={at} close={close}>
-          {!model && !facts && !appLead && mission.state === 'done' && <p className="menu-label">{mission.title}</p>}
-          {model && <p className="menu-label">{model}</p>}
-          {facts && <p className="menu-label">{facts}</p>}
+          {model && <p className="menu-label" role="presentation">{model}</p>}
+          {facts && <p className="menu-label" role="presentation">{facts}</p>}
           {(model || facts) && (appLead || mission.state !== 'done') && <hr />}
           {appLead && (
             <button role="menuitem" onClick={() => openLead(appLead.id)}>

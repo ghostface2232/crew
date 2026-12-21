@@ -101,7 +101,6 @@ export const ko: Record<string, string> = {
   'Sends “{message}”': '“{message}” 메시지를 보내요.',
   'Open Issue': '이슈 열기',
   'Open issue #{number}': '이슈 #{number} 열기',
-  'Stalled': '정체됨',
   'Start Work': '작업 시작',
   'Start from an issue': '이슈에서 시작하기',
   'Start work on #{number}': '#{number} 작업 시작',

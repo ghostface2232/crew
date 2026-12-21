@@ -937,30 +937,51 @@ struct ProjectSidebar: View {
     @State private var choosingIcon: String?
     /// The project whose right-click menu is open.
     @State private var menuTarget: String?
+    /// The pinned All Projects list's own height, measured, since a List does not size to its rows.
+    @State private var allProjectsHeight: CGFloat?
     var body: some View {
         let projects = store.projects
         // A project's pages show only its own requests, so the sidebar says which other projects have one, as the board's does.
         let waiting = Set(store.state.waitingProjectPaths)
         let working = Set(store.state.jobs.filter { $0.state == "running" }.map(\.projectPath) + store.state.claude.filter { $0.state == "working" }.map(\.projectPath)
             + (store.state.leads ?? []).filter(\.isBusy).map(\.projectPath))
-        List(selection: Binding<String?>(
+        let selection = Binding<String?>(
             get: { store.project },
             set: { path in store.project = path ?? "" }
-        )) {
-            Label("All Projects", systemImage: "square.stack").tag("")
-            let pinned = store.pinnedProjects
-            // Pinned projects leave the list below, so each project is in one place and one row is selected.
-            let rest = projects.filter { !pinned.contains($0) }
-            if !pinned.isEmpty {
-                Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: true) } }
+        )
+        VStack(spacing: 0) {
+            // All Projects stays put while the projects scroll; a list of its own keeps the system's selected-row look.
+            List(selection: selection) {
+                Label("All Projects", systemImage: "square.stack").tag("")
             }
-            if !rest.isEmpty {
-                Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: false) } }
+            .listStyle(.sidebar)
+            .scrollDisabled(true)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, height in
+                allProjectsHeight = height
             }
-        }
-        .listStyle(.sidebar)
-        .background(OverlayScrollers())
-        .safeAreaInset(edge: .bottom) {
+            .frame(height: allProjectsHeight)
+            List(selection: selection) {
+                let pinned = store.pinnedProjects
+                // Pinned projects leave the list below, so each project is in one place and one row is selected.
+                let rest = projects.filter { !pinned.contains($0) }
+                if !pinned.isEmpty {
+                    Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: true) } }
+                }
+                if !rest.isEmpty {
+                    Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: false) } }
+                }
+            }
+            .listStyle(.sidebar)
+            // Rows fade out at both ends rather than meet All Projects or Settings edge to edge; the margins let the
+            // first and last rows come to rest clear of the fade.
+            .contentMargins(.vertical, WorkspaceStyle.sidebarFade, for: .scrollContent)
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: WorkspaceStyle.sidebarFade)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: WorkspaceStyle.sidebarFade)
+                }
+            }
             VStack(spacing: Space.xs) {
                 // A pin that was not saved, until the next one is tried: the row itself has nowhere to say so.
                 if let error = store.pinError {
@@ -994,6 +1015,7 @@ struct ProjectSidebar: View {
             }
             .padding(.horizontal, Space.ml).padding(.bottom, Space.ml)
         }
+        .background(OverlayScrollers())
         .navigationSplitViewColumnWidth(min: WorkspaceStyle.sidebarWidth.min, ideal: WorkspaceStyle.sidebarWidth.ideal, max: WorkspaceStyle.sidebarWidth.max)
     }
     @ViewBuilder private func row(_ path: String, among projects: [String], waiting: Set<String>, working: Set<String>, pinned: Bool) -> some View {

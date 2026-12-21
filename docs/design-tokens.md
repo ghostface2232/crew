@@ -79,6 +79,7 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `windowMinHeight` | 560 | The main window's minimum height |
 | `windowDefaultSize` | 1180 × 780 | The main window's first size |
 | `sidebarWidth` | 180 / 210 / 300 | The project sidebar's minimum, ideal and maximum width |
+| `sidebarFade` | 24 | How far the sidebar's project list fades out under the pinned All Projects row and above Settings |
 | `composerWidth`, `composerIdleWidth` | 640, 440 | The composer open, and at rest as one line |
 | `composerInset`, `composerRadius` | 8, 22 | From the composer's edge to its round buttons, and its corner, concentric with them |
 | `composerBottom`, `composerRoom` | 20, 44 | Below the composer, and the height it covers, which the page adds below its last card |

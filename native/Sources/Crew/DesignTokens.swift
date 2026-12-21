@@ -166,6 +166,8 @@ enum WorkspaceStyle {
     static let windowMinHeight: CGFloat = 560
     static let windowDefaultSize = CGSize(width: 1180, height: 780)
     static let sidebarWidth = (min: CGFloat(180), ideal: CGFloat(210), max: CGFloat(300))
+    /// How far the sidebar's project list fades out under All Projects and above Settings.
+    static let sidebarFade = Space.x3l
     /// The composer open and at rest, where it is one line.
     static let composerWidth: CGFloat = 640
     static let composerIdleWidth: CGFloat = 440

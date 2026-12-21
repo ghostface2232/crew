@@ -426,14 +426,26 @@ async function codexLeadItems(bin: string): Promise<{ registered: boolean; plugi
   const version = columns && columns.length > 3 ? columns[2] : undefined;
   // Another version is a registration that did not finish; on Windows its copy of the runtime may be gone.
   const expected = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, '.codex-plugin', 'plugin.json'), 'utf8')).version;
-  const ok = installed && version === expected;
-  const detail = !installed ? 'Not installed.' : ok ? `Installed (${version})` : `Installed (${version ?? 'unknown version'}); this copy is ${expected}.`;
+  // A registration the app leaves as it is keeps its own version, which Install would not change.
+  const other = installed && version !== expected ? await codexLeftAlone(bin) : undefined;
+  const ok = installed && (version === expected || other !== undefined);
+  const detail = !installed ? 'Not installed.'
+    : other ? `Installed from ${other} (${version ?? 'unknown version'}); the app leaves it as it is.`
+    : ok ? `Installed (${version})` : `Installed (${version ?? 'unknown version'}); this copy is ${expected}.`;
   const plugin: SetupItem = {
     id: 'codex-plugin', label: 'Crew plugin in Codex', ok, detail, repairable: true,
     summary: ok ? 'Installed' : 'Select Install to set up the Crew plugin in Codex.',
   };
   // Trust is read by this copy's hook keys, so a copy of another version is reinstalled before its hooks are asked about.
   return { registered: installed, plugin, hooks: ok ? await codexHooksItem(bin) : undefined };
+}
+
+/** The `crew` marketplace Codex runs that a built copy leaves as it is, as `registerCodex` does; undefined otherwise. */
+async function codexLeftAlone(bin: string): Promise<string | undefined> {
+  if (!PACKAGED) return undefined;
+  const list = await run(bin, ['plugin', 'marketplace', 'list'], 60_000);
+  const current = list.ok ? codexMarketplaces(list.out).get('crew') : undefined;
+  return current && !sameFolder(current, path.join(CODEX_DIR, 'marketplace')) && !writtenByCrew(current) ? current : undefined;
 }
 
 /** The Crew hooks' trust as Codex reports it; never "trusted" unless Codex says every one is. */
@@ -450,11 +462,10 @@ export async function codexHooksItem(bin: string, timeout = HOOK_LIST_TIMEOUT_MS
     };
   }
   if (trust === 'trusted') return { ...item, ok: true, detail: 'Trusted.', summary: 'Complete' };
-  if (trust === 'missing' && PACKAGED) {
+  if (trust === 'missing') {
     // The app leaves a source checkout's registration as it is, so its Install would not add the hooks.
-    const list = await run(bin, ['plugin', 'marketplace', 'list'], 60_000);
-    const current = list.ok ? codexMarketplaces(list.out).get('crew') : undefined;
-    if (current && !sameFolder(current, path.join(CODEX_DIR, 'marketplace')) && !writtenByCrew(current)) return {
+    const current = await codexLeftAlone(bin);
+    if (current) return {
       ...item, ok: false, detail: `Codex runs Crew from ${current}, which the app leaves as it is. Run \`crew install\` from there to add its hooks to ${codexHooksFile()}.`,
       summary: 'Run `crew install` from the Crew checkout Codex runs.',
     };

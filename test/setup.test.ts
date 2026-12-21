@@ -237,6 +237,7 @@ test('a built copy registers with Codex, records it as complete only when both h
   const claudeAuth = path.join(profile, 'claude-auth');
   const missingCodexPlugin = path.join(profile, 'missing-codex-plugin');
   const strictList = path.join(profile, 'strict-list');
+  const staleCodexPlugin = path.join(profile, 'stale-codex-plugin');
   const codexVersion = JSON.parse(fs.readFileSync('plugin/.codex-plugin/plugin.json', 'utf8')).version;
   const log = `require('node:fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(1)) + '\\n');`;
   writeFakeBin(path.join(profile, 'claude'), `${log}
@@ -258,7 +259,7 @@ test('a built copy registers with Codex, records it as complete only when both h
     if (args === 'plugin marketplace list' && broken) { console.error('Error: failed to load marketplace(s): marketplace root does not contain a supported manifest'); process.exit(1); }
     if (args === 'plugin marketplace list') console.log('MARKETPLACE  ROOT\\n' + listed);
     if (args === 'plugin add crew@crew' && fs.existsSync(${JSON.stringify(failAdd)})) { console.error('no space left'); process.exit(1); }
-    if (args === 'plugin list --marketplace crew') console.log(fs.existsSync(${JSON.stringify(missingCodexPlugin)}) ? 'crew@crew  not installed  local' : 'crew@crew  installed, enabled  ${codexVersion}  local');
+    if (args === 'plugin list --marketplace crew') console.log(fs.existsSync(${JSON.stringify(missingCodexPlugin)}) ? 'crew@crew  not installed  local' : 'crew@crew  installed, enabled  ' + (fs.existsSync(${JSON.stringify(staleCodexPlugin)}) ? '0.0.0' : '${codexVersion}') + '  local');
     if (args === 'app-server') require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
       const { id, method } = JSON.parse(line);
       if (id === undefined) return;
@@ -312,6 +313,12 @@ test('a built copy registers with Codex, records it as complete only when both h
   const sourceOwned = (await checks()).find((item: SetupItem) => item.id === 'codex-hooks');
   assert.deepEqual([sourceOwned?.ok, sourceOwned?.repairable, sourceOwned?.summary], [false, undefined, 'Run `crew install` from the Crew checkout Codex runs.']);
   assert.match(sourceOwned?.detail ?? '', /Codex runs Crew from .*checkout, which the app leaves as it is\. Run `crew install` from there/);
+  // Nor is its version: a checkout's plugin of another version is installed, not one for Install to replace.
+  fs.writeFileSync(staleCodexPlugin, '');
+  const staleOwned = (await checks()).find((item: SetupItem) => item.id === 'codex-plugin');
+  fs.rmSync(staleCodexPlugin);
+  assert.equal(staleOwned?.ok, true);
+  assert.match(staleOwned?.detail ?? '', /^Installed from .*checkout \(0\.0\.0\); the app leaves it as it is\.$/);
   // Claude Code runs this copy, but Codex does not: recorded, so an older copy finds this one registered, but not
   // complete, so the next start tries again.
   const complete = () => JSON.parse(fs.readFileSync(record, 'utf8')).complete;

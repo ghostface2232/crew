@@ -63,8 +63,8 @@ These aliases name a role for a scale step. Use the alias when the role fits, so
 | `rowSpacer` | 8 | The least room between a row's text and what follows it |
 | `summaryBarHeight` | 6 | Height of the summary bar and a mission track's segments |
 | `barGap` | 6 | Between glass segments in the summary bar and a mission track. At 4 points, a segment's tint still showed on the tip of the next |
-| `stepGap` | 4 | Between a folded mission's steps, which are flat rather than glass |
-| `currentStep` | 16 | Length of a folded mission's current step; the others are as long as `summaryBarHeight` |
+| `stepGap` | 4 | Between a folded mission's steps (flat rather than glass) |
+| `currentStep` | 16 | Length of a folded mission's current step; other steps match `summaryBarHeight` |
 | `usageBarHeight` | 3 | An agent's usage bar |
 | `editorHeight` | 80–180 | A message editor grows within this range; a question's answer row (`otherAnswerLines`) expands up to 4 lines |
 | `liveDiffHeight` | 360 | A running turn's diff scrolls within this height in the job details |
@@ -197,11 +197,11 @@ These views keep their own geometry next to their code, built from the tokens ab
 - Each segment has its own glass effect. Inside a `GlassEffectContainer`, one segment's tint runs into the end of the next, even with the container's spacing set to zero.
 - VoiceOver reads the track as one element: the step number, the step count, and the step's name, or that all steps passed.
 
-**Mission card (`MissionPanel`).** Open or folded, the head is one line `IconButton.diameter` tall, so the lead's mark and the title stay put as the card folds. The mark sits `Space.m` plus `Space.xxs` before the title.
-- Open, the head ends with a `StatusBadge` only when there is more to say than the track (waiting, stalled, failed, done, abandoned) and the options menu. A foot band below a `hairline` holds the pull requests on the left and the lead, elapsed time, and job count on the right, `Space.m` above and below; the facts take a pull request's height, so the band keeps one height with or without them.
-- Folded, the head ends with the stops as steps (`MissionSteps`): flat capsules `summaryBarHeight` tall and as long, `stepGap` apart, the current one `currentStep` long. Then the current stop's name (or what the mission waits on, or how it ended) in `captionStrong`, the elapsed time, and a chevron.
-- Folding, each segment of the track shrinks into its step and the current stop's name moves beside them (`matchedGeometryEffect`, animated with `Motion.expand`); opening reverses it. Under Reduce Motion the card changes at once.
-- A pull request in the foot is its symbol and number with its most urgent status word in that status's ink, as tall as the facts; only hovering gives it a `rowFill` square.
+**Mission card (`MissionPanel`).** Open or folded, the head stays one line at `IconButton.diameter` tall so the lead's mark and title stay in place across folding. The mark sits `Space.m` plus `Space.xxs` before the title.
+- When open, the head ends with a `StatusBadge` (only when there is more to say than the track: waiting, stalled, failed, done, or abandoned) and the options menu. Below a `hairline`, a foot band padded `Space.m` vertically holds pull requests on the left and the lead, elapsed time, and job count on the right; the facts match a pull request's height so the band keeps one height either way.
+- When folded, the head ends with the stops as steps (`MissionSteps`): flat capsules `summaryBarHeight` tall and as long, `stepGap` apart, with the current step `currentStep` long, followed by the current stop's name (or what the mission waits on, or how it ended) in `captionStrong`, the elapsed time, and a chevron.
+- On fold, each track segment shrinks into its step and the current stop's name moves beside them (`matchedGeometryEffect`, animated with `Motion.expand`); opening reverses the motion, and Reduce Motion switches immediately.
+- Each pull request in the foot shows its symbol, number, and most urgent status word in that status's ink, matching the facts' height; hovering gives it a `rowFill` square.
 
 **List rows (`ListRow`).** Job rows, session rows, and a question's choices are drawn like rows in a System Settings group.
 - A row has no fill at rest. A `hairline` separates it from the row above, running from the card's leading line to its trailing line through the middle of `rowGap`. The lower row draws the hairline, so a row that comes or goes takes its line with it, and the first row of a list has none.

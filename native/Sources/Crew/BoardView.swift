@@ -433,7 +433,7 @@ struct MissionPanel: View {
         case "active":
             if let appLead, appLead.status == "waiting" || appLead.status == "failed" { return (appLead.status, appLead.statusTitle) }
             if jobs.contains(where: \.waitsOnUser) || store.state.leadRow(for: mission)?.waitingFor != nil { return ("waiting", String(localized: "Needs you")) }
-            if jobs.contains(where: { $0.isActive && $0.stalled }) { return ("stalled", localizedCrewLabel("Stalled")) }
+            if jobs.contains(where: { $0.isActive && $0.stalled }) { return ("stalled", String(localized: "May be stuck")) }
             return nil
         default: return (mission.state, localizedCrewLabel(mission.state.capitalized))
         }
@@ -495,8 +495,8 @@ struct MissionPanel: View {
         .gesture(TapGesture().onEnded { toggle() }, including: expanded ? .subviews : .all)
         .contextMenu { menuItems }
     }
-    /// Open: the lead's mark, the title over a short meta line, a status chip only when there is more to say than
-    /// the track does, and the menu. Folded: one line, the track shrunk to steps beside the title.
+    /// Open: the lead's mark, the title, a status badge only when there is more to say than the track does, and
+    /// the menu. Folded: one line, the track shrunk to steps beside the title.
     private func header(attention: (state: String, title: String)?, waiting: Bool) -> some View {
         HStack(alignment: .center, spacing: Space.m) {
             // The header starts as far in as the rows below, which take the same inset beside their marks.
@@ -513,7 +513,7 @@ struct MissionPanel: View {
             Spacer(minLength: WorkspaceStyle.rowSpacer)
             if expanded {
                 if let attention { StatusBadge(state: attention.state, title: attention.title).transition(.opacity) }
-                missionMenu.transition(.opacity)
+                if hasMenu { missionMenu.transition(.opacity) }
             } else {
                 MissionSteps(mission: mission, waiting: waiting, namespace: steps)
                 let label = Text(attention?.title ?? mission.stops[mission.step])
@@ -548,7 +548,7 @@ struct MissionPanel: View {
     }
     private func foldedColor(_ attention: (state: String, title: String)?) -> Color {
         guard let attention else { return mission.state == "active" ? Palette.accent.ink(scheme) : .secondary }
-        let color = StatusLabel(state: attention.state).color
+        let color = StatusStyle(state: attention.state).color
         return color == .secondary ? .secondary : color.ink(scheme)
     }
     /// The lead first, then the jobs in the order of their stops, each saying which stop it ran in.
@@ -575,6 +575,11 @@ struct MissionPanel: View {
         appLead?.isOpen != true && mission.looksFinished(jobs: store.state.jobs, now: store.now, lead: store.state.claude.first { $0.id == mission.owner })
     }
     private var locked: Bool { !store.connected || store.actions[mission.actionKey]?.locked == true }
+    /// A finished mission with nothing to tell or do would open an empty menu.
+    private var hasMenu: Bool {
+        mission.state != "done" || appLead != nil || mission.preset != nil || !(mission.tasks ?? []).isEmpty
+            || jobs.contains { ($0.tokens ?? 0) > 0 } || store.project.isEmpty
+    }
     private var missionMenu: some View {
         Menu { menuItems } label: {
             Image(systemName: "ellipsis").font(Symbol.control)
@@ -733,7 +738,7 @@ private struct MissionPullChip: View {
         let details = ([pull.title] + statuses.map(\.localizedWord) + (unread ? [String(localized: "Could not be read")] : []) + (stale ? [String(localized: "Checked \(checked) ago")] : []))
             .filter { !$0.isEmpty }.joined(separator: " · ")
         // Stale statuses keep their words but lose their color.
-        let tone = StatusLabel(state: stale ? "" : statuses.first?.tone ?? "").color
+        let tone = StatusStyle(state: stale ? "" : statuses.first?.tone ?? "").color
         let ink = tone == .secondary ? Color.secondary : tone.ink(scheme)
         Link(destination: pull.url) {
             HStack(spacing: Space.xs) {

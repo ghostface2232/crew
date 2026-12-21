@@ -11,11 +11,9 @@ struct AgentMark: View {
     }
 }
 
-struct StatusLabel: View {
+/// A status's symbol and color, which `StatusBadge` and `StatusIcon` draw.
+struct StatusStyle {
     let state: String
-    var title: String? = nil
-    /// Whether the symbol turns, for work under way.
-    var spins = false
     var symbol: String {
         switch state {
         case "waiting": return "bell.badge.fill"
@@ -37,9 +35,6 @@ struct StatusLabel: View {
         default: return .secondary
         }
     }
-    var body: some View {
-        Label { Text(title ?? localizedCrewLabel(state.capitalized)) } icon: { StatusSymbol(name: symbol, color: color, spins: spins) }.chip(color, insets: Chip.symbolInsets)
-    }
 }
 
 /// A status as its symbol alone on a round tint of its color, as every card and panel shows one; the title is its
@@ -48,7 +43,7 @@ struct StatusBadge: View {
     let state: String
     let title: String
     var body: some View {
-        let label = StatusLabel(state: state)
+        let label = StatusStyle(state: state)
         // Work under way turns, as a row's status symbol does.
         StatusSymbol(name: label.symbol, color: label.color, spins: ["running", "working", "active"].contains(state))
             .font(Typeface.chip)
@@ -180,7 +175,7 @@ struct StatusIcon: View {
     let title: String
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let label = StatusLabel(state: state)
+        let label = StatusStyle(state: state)
         // Work under way turns, as on the agent cards; the turn is the render server's, so many rows cost nothing.
         StatusSymbol(name: label.symbol, color: label.color, spins: state == "running" || state == "working")
             .font(Typeface.body).help(title).accessibilityLabel(title)
@@ -205,7 +200,7 @@ private struct ChipStyle<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    /// A status chip's face in `color`, as `StatusLabel` draws it.
+    /// A chip's face in `color`, such as a model's verdict word.
     func chip(_ color: Color, insets: EdgeInsets = Chip.insets) -> some View { chip(color, in: Capsule(), insets: insets) }
     /// The same face in another shape.
     func chip(_ color: Color, in shape: some InsettableShape, insets: EdgeInsets = Chip.insets) -> some View { modifier(ChipStyle(color: color, shape: shape, insets: insets)) }

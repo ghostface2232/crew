@@ -335,6 +335,9 @@ struct LeadPicker: View {
     let hosts: [String: LeadHost]
     let choice: LeadChoice?
     let choose: (LeadChoice) -> Void
+    @Namespace private var segment
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static func efforts(_ model: String?, among models: [ModelChoice], defaultModel: String? = nil) -> [String] {
         if let model = model ?? defaultModel { return models.first { $0.id == model }?.efforts ?? [] }
         // An unknown default can be any model, so offer only efforts shared by those that support effort.
@@ -355,15 +358,26 @@ struct LeadPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             section(String(localized: "Lead")) {
-                HStack(spacing: Space.m) {
+                // One track whose selection slides between the hosts, as a segmented control's does.
+                HStack(spacing: 0) {
                     ForEach(leadHostOrder, id: \.self) { host in
-                        Button { if host != choice?.host { choose(LeadChoice(host: host)) } } label: {
-                            HStack(spacing: Space.s) { AgentMark(agent: host, size: MarkSize.inline); Text(agentName(host)) }.frame(maxWidth: .infinity)
+                        let selected = host == choice?.host
+                        Button { if !selected { choose(LeadChoice(host: host)) } } label: {
+                            HStack(spacing: Space.s) { AgentMark(agent: host, size: MarkSize.inline); Text(agentName(host)) }
+                                .font(Typeface.calloutStrong).lineLimit(1)
+                                .foregroundStyle(selected ? Palette.accent.ink(scheme) : .secondary)
+                                .frame(maxWidth: .infinity).padding(Pill.insets)
+                                .background {
+                                    if selected { Capsule().fill(Palette.chip(Palette.accent)).matchedGeometryEffect(id: "selection", in: segment) }
+                                }
+                                .contentShape(Capsule())
                         }
-                        .pillButton(selected: host == choice?.host).disabled(hosts[host]?.available != true)
-                        .accessibilityAddTraits(host == choice?.host ? .isSelected : [])
+                        .buttonStyle(.plain).disabled(hosts[host]?.available != true)
+                        .opacity(hosts[host]?.available == true ? 1 : 0.45)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
+                .padding(Space.xxs).background(Pill.fill, in: Capsule())
             }
             if let choice {
                 let host = hosts[choice.host]
@@ -393,6 +407,9 @@ struct LeadPicker: View {
             }
         }
         .padding(Space.xl).frame(width: WorkspaceStyle.leadPickerWidth)
+        // A pick here changes the host, so the picker animates it: the selection slides, the model list and effort
+        // bar change in place, and the popover resizes with them.
+        .animation(Motion.reduced(Motion.content, reduceMotion), value: choice?.host)
     }
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {

@@ -255,34 +255,4 @@ import Testing
         settings.setRole("delegate", agent: "codex", \.model, to: "build-model")
         #expect(!settings.dirty)
     }
-    @Test @MainActor func overviewListsEveryHolderAndOmitsUnchangedInheritedHolders() throws {
-        let state = try fixture("state-extended")
-        let store = CrewStore(api: CrewAPI(port: 0))
-        store.state.roleInfo = state.roleInfo
-        let assignment = RoleAssignment(agents: RoleAssignment.holderOrder)
-        store.state.roles = ["delegate": assignment, "refactor": assignment, "release": RoleAssignment(agents: ["codex", "claude"])]
-        let delegate = state.roleLabel("delegate"), release = state.roleLabel("release")
-        // With no lead session open, neither Claude nor Codex says Lead.
-        #expect(agentRole("claude", store: store) == "\(delegate) · \(release)")
-        #expect(agentRole("codex", store: store) == "\(delegate) · \(release)")
-        #expect(agentRole("antigravity", store: store) == delegate)
-        store.state.roleSettings = ["refactor": RoleSetting(agents: RoleAssignment.holderOrder)]
-        #expect(agentRole("antigravity", store: store) == "\(delegate) · \(state.roleLabel("refactor"))")
-        // Each lead's card says Lead while one of its own sessions in scope is active; an idle one left open does not count.
-        store.state.roleSettings = nil
-        var codex = state.claude[0]
-        codex.host = "codex"; codex.state = "idle"
-        store.state.claude = [codex]
-        #expect(agentRole("codex", store: store) == "\(delegate) · \(release)")
-        codex.state = "working"
-        store.state.claude = [codex]
-        #expect(agentRole("codex", store: store) == "Lead · \(delegate) · \(release)")
-        #expect(agentRole("claude", store: store) == "\(delegate) · \(release)")
-        store.state.claude = [state.claude[0]]
-        #expect(agentRole("claude", store: store) == "Lead · \(delegate) · \(release)")
-        #expect(agentRole("codex", store: store) == "\(delegate) · \(release)")
-        store.state.claude = [codex]
-        store.project = "/elsewhere"
-        #expect(agentRole("codex", store: store) == "\(delegate) · \(release)")
-    }
 }

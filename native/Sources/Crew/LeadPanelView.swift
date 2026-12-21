@@ -104,7 +104,7 @@ struct LeadPanelView: View {
                 .compactMap { $0 }.joined(separator: " · ")
         }
         return DetailHeader(title: lead?.title, subtitle: subtitle, scrolled: scrolled, close: store.closeDetail) {
-            if let lead { StatusLabel(state: lead.status, title: lead.statusTitle) }
+            if let lead { StatusBadge(state: lead.status, title: lead.statusTitle) }
         } actions: {
             if let lead {
                 let locked = !store.connected || store.actions[CrewStore.leadActionKey(id)]?.pending == true

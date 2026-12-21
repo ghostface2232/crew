@@ -14,7 +14,6 @@ export const CLAUDE_MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus',
 export const sessionAgent = (session: Pick<ClaudeSession, 'host'>) => session.host ?? 'claude';
 /** Every holder, in the order a role lists them, as config.ts HOLDERS does. */
 export const HOLDERS: Holder[] = ['codex', 'antigravity', 'claude'];
-export const holdersOf = (assignment?: Pick<RoleAssignment, 'agents'>): Holder[] => assignment?.agents ?? [];
 export const sortHolders = (agents: Holder[]) => HOLDERS.filter((holder) => agents.includes(holder));
 /** An agent's settings without blank fields, or nothing when none is left: a blank field is one never set. */
 export function agentSettings(settings?: AgentSettings): AgentSettings | undefined {

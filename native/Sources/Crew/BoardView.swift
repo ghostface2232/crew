@@ -325,11 +325,7 @@ struct AgentOverview: View {
                 VStack(alignment: .leading, spacing: Space.l) {
                     HStack(spacing: Space.ml) {
                         AgentMark(agent: agent, size: MarkSize.list)
-                        // The name as on the cards, with the role beside it: the row has room across, not down.
-                        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                            Text(agentName(agent)).font(Typeface.cardTitle).fixedSize()
-                            Text(agentRole(agent, store: store)).font(Typeface.caption).foregroundStyle(.secondary).fadeTruncated()
-                        }
+                        Text(agentName(agent)).font(Typeface.cardTitle).fixedSize()
                         Spacer(minLength: WorkspaceStyle.rowSpacer)
                         let activity = AgentActivity(store: store, agent: agent)
                         let count = activity.open + activity.jobs
@@ -338,7 +334,7 @@ struct AgentOverview: View {
                             : activity.idle == 1 ? String(localized: "1 idle session") : String(localized: "\(activity.idle) idle sessions")
                         let summary = [count > 0 ? String(localized: "\(count) active") : nil, activity.idle > 0 ? idle : nil].compactMap { $0 }
                         if !summary.isEmpty { Text(summary.joined(separator: " · ")).font(Typeface.caption).foregroundStyle(.secondary) }
-                        StatusLabel(state: activity.mark, title: activity.title, spins: activity.mark == "working")
+                        StatusBadge(state: activity.mark, title: activity.title)
                     }
                     if let usage = store.usage, usage.source != "none" { AgentUsageView(store: store, agent: agent) }
                 }.padding(.horizontal, WorkspaceStyle.cardPadding + WorkspaceStyle.rowTitleInset).padding(.vertical, Space.l)
@@ -352,23 +348,6 @@ struct AgentOverview: View {
         .padding(.vertical, WorkspaceStyle.cardPadding - Space.l)
         .card(padding: 0)
     }
-}
-
-/// A role following its parent to the same holders adds nothing to the overview.
-@MainActor func agentRole(_ agent: String, store: CrewStore) -> String {
-    let roles = store.state.roles
-    let labels = store.state.availableRoles.filter { info in
-        guard let assignment = roles[info.role], assignment.holders.contains(agent) else { return false }
-        if store.state.roleSettings?[info.role]?.agents == nil, let parent = info.parent, let inherited = roles[parent],
-           Set(assignment.holders) == Set(inherited.holders) { return false }
-        return true
-    }.map(\.localizedLabel)
-    // Claude and Codex alike say Lead while one of their sessions in this scope is active, as on the board; an idle one
-    // left open does not make the agent the lead.
-    let inScope = { (path: String) in store.project.isEmpty || path == store.project }
-    let leads = store.state.ownSessions.contains { $0.agent == agent && $0.state != "idle" && inScope($0.projectPath) }
-        || (store.state.leads ?? []).contains { $0.host == agent && $0.isOpen && inScope($0.projectPath) }
-    return ((leads ? [String(localized: "Lead")] : []) + labels).joined(separator: " · ")
 }
 
 /// What an agent has open in this scope: its lead sessions, working or between turns, and its jobs (as the board's agentActivity).
@@ -408,24 +387,23 @@ private struct AgentCard: View {
     var body: some View {
         let activity = AgentActivity(store: store, agent: agent)
         VStack(alignment: .leading, spacing: Space.xl) {
-            // The status keeps to the card's top padding; the mark sits on the middle of the name and role together.
+            // The status keeps to the card's top padding; the mark sits on the middle of the name and its work together.
             HStack(alignment: .top, spacing: Space.ml) {
                 HStack(alignment: .center, spacing: Space.ml) {
                     AgentMark(agent: agent, size: MarkSize.card)
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         Text(agentName(agent)).font(Typeface.cardTitle).fixedSize()
-                        // The role truncates and claims no width of its own, so the name and status set
-                        // the card's minimum and the cards give way to the list only when those no longer fit.
-                        Text(agentRole(agent, store: store))
-                            .font(Typeface.caption).foregroundStyle(.secondary).fadeTruncated()
+                        // What the agent has open, left out with nothing open rather than saying so. It truncates and
+                        // claims no width of its own, so the name and status set the card's minimum and the cards
+                        // give way to the list only when those no longer fit.
+                        if let line = activity.line {
+                            Text(line).font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated()
+                        }
                     }
                 }
                 Spacer(minLength: Space.m)
-                StatusLabel(state: activity.mark, title: activity.title, spins: activity.mark == "working")
+                StatusBadge(state: activity.mark, title: activity.title)
             }
-            // The agent's work on a line of its own, between its name above and its account usage below, whose
-            // leading edge it shares; with nothing open, the line is left out rather than saying so.
-            if let line = activity.line { Text(line).font(Typeface.callout).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
             if store.usage == nil || store.usage?.source == "none" { AgentUsageView(store: store, agent: agent) }
             // Cards in a row share a height; usage sits at the bottom, so one bar lines up with the last of two.
             if let usage = store.usage, usage.source != "none" {
@@ -441,103 +419,43 @@ struct MissionPanel: View {
     let mission: Mission
     let jobs: [Job]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    /// Ties the track's segments to the folded card's steps, so folding shrinks one into the other.
+    @Namespace private var steps
     private var expanded: Bool { store.isExpanded(mission) }
-    private var meta: String {
-        let tokens = jobs.reduce(0) { $0 + ($1.tokens ?? 0) }
-        let tasks = (mission.tasks ?? []).filter { $0.state != "dropped" }
-        return [
-            tokens > 0 ? String(localized: "\(tokens.formatted()) tokens") : nil,
-            store.project.isEmpty ? projectName(mission.root, among: store.projects) : nil,
-            jobs.count == 1 ? String(localized: "1 job") : String(localized: "\(jobs.count) jobs"),
-            tasks.isEmpty ? nil : String(localized: "\(tasks.filter { $0.state == "done" }.count)/\(tasks.count) tasks"),
-            mission.preset.map { localizedCrewLabel($0.rawValue.capitalized) },
-        ].compactMap { $0 }.joined(separator: " · ")
-    }
     /// Missions from before the daemon recorded their lead fall back to their session while it is still known.
     private var leadAgent: String? { mission.lead ?? store.state.claude.first { $0.id == mission.owner }?.agent }
-    /// The lead when Crew runs it: the title row then opens its conversation, and the card shows its latest line.
+    /// The lead when Crew runs it: its row opens its conversation.
     private var appLead: AppLead? { store.state.lead(ofSession: mission.owner) }
+    /// What the card says beyond its stops, or nil while the mission simply runs: the track already shows that.
+    private var attention: (state: String, title: String)? {
+        switch mission.state {
+        case "active":
+            if let appLead, appLead.status == "waiting" || appLead.status == "failed" { return (appLead.status, appLead.statusTitle) }
+            if jobs.contains(where: \.waitsOnUser) || store.state.leadRow(for: mission)?.waitingFor != nil { return ("waiting", String(localized: "Needs you")) }
+            if jobs.contains(where: { $0.isActive && $0.stalled }) { return ("stalled", String(localized: "May be stuck")) }
+            return nil
+        default: return (mission.state, localizedCrewLabel(mission.state.capitalized))
+        }
+    }
     var body: some View {
         let appLead = appLead
-        let leadRow = store.state.leadRow(for: mission)
+        let attention = attention
+        let waiting = mission.state == "active" && attention?.state == "waiting"
         let pulls = (store.state.pulls ?? []).filter { $0.mission == mission.id }
         VStack(alignment: .leading, spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                // Status and the controls sit on the middle of the title and its meta line together.
-                HStack(alignment: .center, spacing: Space.m) {
-                    // The lead's mark sits before the title and meta together, the same for every lead.
-                    // The header starts as far in as the stop names and outcomes below, which take the same inset
-                    // beside their rows: the mark when there is one, else the title.
-                    if let leadAgent { AgentMark(agent: leadAgent, size: MarkSize.list).padding(.leading, WorkspaceStyle.rowTitleInset) }
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        // One line each, so cards side by side keep the same height whatever their titles.
-                        Text(mission.title).font(Typeface.title).fadeTruncated().help(mission.title)
-                        HStack(spacing: 0) {
-                            if let leadAgent { Text([String(localized: "Led by \(agentName(leadAgent))"), appLead.flatMap(store.state.modelName(of:))].compactMap { $0 }.joined(separator: " · ") + " · ") }
-                            ElapsedText(store: store, start: mission.createdAt, end: mission.endedAt)
-                            Text(" · " + meta)
-                        }.font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated().help(mission.root)
-                    }
-                    .padding(.leading, leadAgent == nil ? WorkspaceStyle.rowTitleInset : 0)
-                    Spacer(minLength: WorkspaceStyle.rowSpacer)
-                    if mission.state == "active", let appLead, appLead.status != "working", appLead.status != "idle" {
-                        StatusLabel(state: appLead.status, title: appLead.statusTitle)
-                    } else {
-                        StatusLabel(state: mission.state == "active" ? "running" : mission.state, title: localizedCrewLabel(mission.state.capitalized), spins: mission.state == "active")
-                    }
-                    if mission.state != "done" { missionMenu }
-                    // A filled circle, so the control shows its hit area.
-                    Button { toggle() } label: {
-                        Image(systemName: "chevron.down").font(Symbol.control)
-                            .rotationEffect(.degrees(expanded ? 0 : -90)).frame(width: Symbol.controlFrame, height: Symbol.controlFrame)
-                            // Pointing right, the chevron's weight sits left of its frame; a point over centers it optically.
-                            .offset(x: expanded ? 0 : Symbol.chevronNudge)
-                    }.iconButton().accessibilityLabel(expanded ? String(localized: "Collapse mission") : String(localized: "Expand mission")).help(expanded ? String(localized: "Collapse") : String(localized: "Expand"))
-                }
-                // The title row opens and closes the card, or opens its app lead; its buttons keep their own click.
+            header(attention: attention, waiting: waiting)
+                // The head opens and closes the card; its menu keeps its own click.
                 .contentShape(Rectangle())
-                .onTapGesture { if let appLead { store.toggleLead(appLead.id) } else { toggle() } }
-            }
-            if mission.state == "active", let appLead, !appLead.line.isEmpty {
-                Button { store.toggleLead(appLead.id) } label: { LeadLine(lead: appLead) }.buttonStyle(WorkspacePressStyle()).help("Open the conversation")
-            }
+                .onTapGesture { toggle() }
             if expanded {
+                MissionTrack(mission: mission, waiting: waiting, namespace: steps, stopTravels: attention == nil).padding(.top, Space.xs)
                 VStack(alignment: .leading, spacing: Space.xl) {
                     ForEach(Array((mission.notes ?? []).enumerated()), id: \.offset) { _, note in
                         Text(note.text).font(Typeface.callout).textSelection(.enabled).padding(.leading, WorkspaceStyle.rowTitleInset)
                     }
-                    // As far from the title above as from what follows below.
-                    MissionTrack(mission: mission).padding(.vertical, Space.l)
-                    let shown = mission.stops.indices.filter { index in
-                        jobs.contains { mission.jobStep($0) == index } || (index == mission.step && leadRow != nil)
-                    }
-                    // Left out when empty, so it adds no second gap above the outcome.
-                    if !shown.isEmpty {
-                        let rows = { (index: Int) in (jobs: jobs.filter { mission.jobStep($0) == index }, lead: index == mission.step ? leadRow : nil) }
-                        let isOpen = { (index: Int) in
-                            let (mine, lead) = rows(index)
-                            return !foldsStages || store.isStageOpen(mission, index, jobs: mine, hasLead: lead != nil)
-                        }
-                        VStack(spacing: WorkspaceStyle.rowGap) {
-                            ForEach(shown, id: \.self) { index in
-                                let (mine, lead) = rows(index)
-                                let open = isOpen(index)
-                                // The first stage sits as far under the track as the track sits under the title.
-                                // Room under the name for the fill a hovered or selected first row draws past its edge.
-                                stageLabel(index, count: mine.count, open: open)
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, index == shown.first ? 0 : Space.m)
-                                    .padding(.bottom, open ? Space.xs : 0)
-                                if open {
-                                    if let lead {
-                                        SessionRow(session: lead, selected: store.selectedSession == lead.id, first: true, store: store) { store.toggleSession(lead.id) }.transition(.card)
-                                    }
-                                    ForEach(mine) { job in JobRow(job: job, selected: store.selectedJob == job.id, first: lead == nil && job.id == mine.first?.id, showsKind: false, store: store) { store.toggleJob(job.id) }.transition(.card) }
-                                }
-                            }
-                        }
-                        // Only when rows end it; a folded last stage ends on its name.
-                        .rowListEnd(isOpen(shown.last!))
-                    }
+                    rows(appLead: appLead)
+                    if finished { Text("Looks finished").font(Typeface.caption).foregroundStyle(.secondary).padding(.leading, WorkspaceStyle.rowTitleInset) }
                     outcome
                 }
                 .transition(reduceMotion ? .opacity : .asymmetric(
@@ -545,59 +463,169 @@ struct MissionPanel: View {
                     insertion: .modifier(active: Reveal(shown: false), identity: Reveal(shown: true)).animation(Motion.enter),
                     removal: .modifier(active: Reveal(shown: false), identity: Reveal(shown: true)).animation(Motion.leave)))
             }
-            // Its menu holds Mark Done, so the card only says so.
-            if finished { Text("Looks finished").font(Typeface.caption).foregroundStyle(.secondary).padding(.leading, WorkspaceStyle.rowTitleInset) }
             ActionMessage(state: store.actions[mission.actionKey]).padding(.leading, WorkspaceStyle.rowTitleInset)
-            if !pulls.isEmpty {
-                // Pull requests sit in a band across the card's foot, below a hairline that runs to the card's edges, whether
-                // the card is open or closed. The negative padding runs the hairline out over the card's side padding; the
-                // card's own bottom padding keeps the chips as far from its bottom as from its sides.
-                ActionRow(spacing: Space.s, leading: true) {
-                    ForEach(pulls) { MissionPullChip(pull: $0, now: store.now) }
+            if expanded {
+                // A band across the card's foot, below a hairline that runs to the card's edges: pull requests on the
+                // left, the mission's facts on the right. The negative padding runs the hairline out over the card's
+                // side padding; the card's own bottom padding keeps the band as far from its bottom as from its sides.
+                HStack(alignment: .center, spacing: Space.m) {
+                    if !pulls.isEmpty {
+                        ActionRow(spacing: Space.s, leading: true) {
+                            ForEach(pulls) { MissionPullChip(pull: $0, now: store.now) }
+                        }
+                    }
+                    Spacer(minLength: WorkspaceStyle.rowSpacer)
+                    facts
                 }
-                .padding(.horizontal, WorkspaceStyle.cardPadding).padding(.top, Space.xl)
+                .padding(.horizontal, WorkspaceStyle.cardPadding).padding(.vertical, Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .top) { Rectangle().fill(WorkspaceStyle.hairline).frame(height: 1) }
                 .padding(.horizontal, -WorkspaceStyle.cardPadding)
-                .padding(.top, WorkspaceStyle.cardPadding - Space.xl)
+                // A slim foot: its own padding replaces the card's bottom padding, so it sits centered in the band.
+                .padding(.bottom, -WorkspaceStyle.cardPadding)
+                .transition(.opacity)
             }
         }
         .card()
         // Closing, the contents fade while the card shrinks; they must not spill over the card below.
         .clipShape(RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius))
-        // Closed, the whole card opens it. Open, only the title row closes it, so text inside stays selectable
-        // and the job rows and sessions keep their clicks.
+        // Closed, the whole card opens it. Open, only the head closes it, so text inside stays selectable
+        // and the rows keep their clicks.
         .contentShape(RoundedRectangle(cornerRadius: WorkspaceStyle.cardRadius))
-        .gesture(TapGesture().onEnded { if let appLead { store.toggleLead(appLead.id) } else { toggle() } }, including: expanded ? .subviews : .all)
+        .gesture(TapGesture().onEnded { toggle() }, including: expanded ? .subviews : .all)
+        .contextMenu { menuItems }
+    }
+    /// Open: the lead's mark, the title, a status badge only when there is more to say than the track does, and
+    /// the menu. Folded: one line, the track shrunk to steps beside the title.
+    private func header(attention: (state: String, title: String)?, waiting: Bool) -> some View {
+        HStack(alignment: .center, spacing: Space.m) {
+            // The header starts as far in as the rows below, which take the same inset beside their marks.
+            // A little further from the title than the header's other parts are from each other.
+            if let leadAgent { AgentMark(agent: leadAgent, size: MarkSize.list).padding(.leading, WorkspaceStyle.rowTitleInset).padding(.trailing, Space.xxs) }
+            // A button, so the keyboard and VoiceOver can open and close the card as a click does.
+            Button { toggle() } label: {
+                // One line, so cards side by side keep the same height whatever their titles.
+                Text(mission.title).font(Typeface.title).foregroundStyle(.primary).fadeTruncated()
+            }
+            .buttonStyle(.plain).help(mission.title)
+            .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .padding(.leading, leadAgent == nil ? WorkspaceStyle.rowTitleInset : 0)
+            Spacer(minLength: WorkspaceStyle.rowSpacer)
+            if expanded {
+                if let attention { StatusBadge(state: attention.state, title: attention.title).transition(.opacity) }
+                if hasMenu { missionMenu.transition(.opacity) }
+            } else {
+                MissionSteps(mission: mission, waiting: waiting, namespace: steps)
+                let label = Text(attention?.title ?? mission.stops[mission.step])
+                    .font(Typeface.captionStrong).lineLimit(1).fixedSize()
+                    .foregroundStyle(foldedColor(attention))
+                if attention == nil {
+                    // The current stop's name travels from under its segment to here.
+                    label.matchedGeometryEffect(id: "stop", in: steps, properties: .position)
+                } else {
+                    label.transition(.opacity)
+                }
+                ElapsedText(store: store, start: mission.createdAt, end: mission.endedAt)
+                    .font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .frame(minWidth: WorkspaceStyle.elapsedColumn, alignment: .trailing).transition(.opacity)
+                Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true).transition(.opacity)
+            }
+        }
+        // As tall open, with its menu button, as folded, so the mark and title stay put as the card folds.
+        .frame(minHeight: IconButton.diameter)
+    }
+    /// The lead, how long the mission has run, and its jobs, on the foot's right. As tall as a pull request's chip,
+    /// so the band keeps one height with or without them.
+    private var facts: some View {
+        HStack(spacing: 0) {
+            if let leadAgent { Text(agentName(leadAgent) + " · ") }
+            ElapsedText(store: store, start: mission.createdAt, end: mission.endedAt)
+            if !jobs.isEmpty { Text(" · " + (jobs.count == 1 ? String(localized: "1 job") : String(localized: "\(jobs.count) jobs"))) }
+        }
+        .font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).fixedSize()
+        .padding(.vertical, Chip.symbolInsets.top).help(mission.root)
+    }
+    private func foldedColor(_ attention: (state: String, title: String)?) -> Color {
+        guard let attention else { return mission.state == "active" ? Palette.accent.ink(scheme) : .secondary }
+        let color = StatusStyle(state: attention.state).color
+        return color == .secondary ? .secondary : color.ink(scheme)
+    }
+    /// The lead first, then the jobs in the order of their stops, each saying which stop it ran in.
+    @ViewBuilder private func rows(appLead: AppLead?) -> some View {
+        let leadRow = store.state.leadRow(for: mission)
+        let ordered = jobs.enumerated().sorted { (mission.jobStep($0.element), $0.offset) < (mission.jobStep($1.element), $1.offset) }.map(\.element)
+        let lead = mission.state == "active" ? appLead : nil
+        if lead != nil || leadRow != nil || !ordered.isEmpty {
+            VStack(spacing: WorkspaceStyle.rowGap) {
+                if let lead {
+                    AppLeadRow(lead: lead, selected: store.selectedLead == lead.id, first: true, store: store).transition(.card)
+                } else if let leadRow {
+                    SessionRow(session: leadRow, selected: store.selectedSession == leadRow.id, first: true, store: store) { store.toggleSession(leadRow.id) }.transition(.card)
+                }
+                ForEach(ordered) { job in
+                    JobRow(job: job, selected: store.selectedJob == job.id, first: lead == nil && leadRow == nil && job.id == ordered.first?.id,
+                           showsKind: false, stage: mission.stops[mission.jobStep(job)], store: store) { store.toggleJob(job.id) }.transition(.card)
+                }
+            }
+            .rowListEnd()
+        }
     }
     private var finished: Bool {
         appLead?.isOpen != true && mission.looksFinished(jobs: store.state.jobs, now: store.now, lead: store.state.claude.first { $0.id == mission.owner })
     }
     private var locked: Bool { !store.connected || store.actions[mission.actionKey]?.locked == true }
-    /// Every action on the mission. An abandoned one can only be marked done; an active one can also be dropped, and
-    /// sets the preset its new jobs take, while jobs already running keep theirs.
+    /// A finished mission with nothing to tell or do would open an empty menu.
+    private var hasMenu: Bool {
+        mission.state != "done" || appLead != nil || mission.preset != nil || !(mission.tasks ?? []).isEmpty
+            || jobs.contains { ($0.tokens ?? 0) > 0 } || store.project.isEmpty
+    }
     private var missionMenu: some View {
-        Menu {
-            Button("Mark Done", systemImage: "checkmark.circle") { Task { await store.markDone(mission) } }
-            if mission.state == "active" {
-                Button("Stop Tracking", systemImage: "xmark.circle") { Task { await store.dismiss(mission) } }
-                    .help("Stops tracking without marking done. Its jobs keep running.")
-                Divider()
-                Picker("Model Preset", selection: Binding(get: { mission.preset }, set: { preset in
-                    Task { await store.setPreset(preset, for: mission) }
-                })) {
-                    Text("Default").tag(nil as PresetName?)
-                    ForEach(PresetName.allCases, id: \.self) { preset in
-                        Text(localizedCrewLabel(preset.rawValue.capitalized)).tag(Optional(preset))
-                    }
-                }.pickerStyle(.inline)
-            }
-        } label: {
+        Menu { menuItems } label: {
             Image(systemName: "ellipsis").font(Symbol.control)
                 .frame(width: Symbol.controlFrame, height: Symbol.controlFrame)
         }
         .menuStyle(.button).menuIndicator(.hidden).iconButton().fixedSize()
-        .disabled(locked).accessibilityLabel("Mission options").help("Mission options")
+        .accessibilityLabel("Mission options").help("Mission options")
+    }
+    /// What the folded meta line no longer carries, then every action on the mission. An abandoned one can only be
+    /// marked done; an active one can also be dropped, and sets the preset its new jobs take, while jobs already
+    /// running keep theirs.
+    @ViewBuilder private var menuItems: some View {
+        let tokens = jobs.reduce(0) { $0 + ($1.tokens ?? 0) }
+        let tasks = (mission.tasks ?? []).filter { $0.state != "dropped" }
+        let facts = [
+            [appLead.flatMap(store.state.modelName(of:)), mission.preset.map { localizedCrewLabel($0.rawValue.capitalized) }],
+            [tokens > 0 ? String(localized: "\(tokens.formatted()) tokens") : nil,
+             tasks.isEmpty ? nil : String(localized: "\(tasks.filter { $0.state == "done" }.count)/\(tasks.count) tasks"),
+             store.project.isEmpty ? projectName(mission.root, among: store.projects) : nil],
+        ].map { $0.compactMap { $0 }.joined(separator: " · ") }.filter { !$0.isEmpty }
+        if !facts.isEmpty {
+            Section { ForEach(facts, id: \.self) { Text($0) } }
+        }
+        if let appLead {
+            Button("Open Conversation", systemImage: "bubble.left") { store.openLead(appLead.id) }
+        }
+        if mission.state != "done" {
+            Section {
+                Button("Mark Done", systemImage: "checkmark.circle") { Task { await store.markDone(mission) } }.disabled(locked)
+                if mission.state == "active" {
+                    Button("Stop Tracking", systemImage: "xmark.circle") { Task { await store.dismiss(mission) } }
+                        .help("Stops tracking without marking done. Its jobs keep running.").disabled(locked)
+                }
+            }
+        }
+        if mission.state == "active" {
+            Picker(selection: Binding(get: { mission.preset }, set: { preset in
+                Task { await store.setPreset(preset, for: mission) }
+            })) {
+                Text("Default").tag(nil as PresetName?)
+                ForEach(PresetName.allCases, id: \.self) { preset in
+                    Text(localizedCrewLabel(preset.rawValue.capitalized)).tag(Optional(preset))
+                }
+            } label: { Label("Model Preset", systemImage: "slider.horizontal.3") }
+            .pickerStyle(.menu).disabled(locked)
+        }
     }
     @ViewBuilder private var outcome: some View {
         if !mission.outcome.isEmpty {
@@ -612,7 +640,6 @@ struct MissionPanel: View {
         // asked for: with several finished cards open, each wrap-up in full buries the cards themselves.
         if mission.state == "done", let summary = mission.summary, !summary.isEmpty {
             let shown = store.summaryExpanded[mission.id] ?? false
-            // Its label folds it as a stage's label folds its rows.
             VStack(alignment: .leading, spacing: Space.m) {
                 foldLabel(String(localized: "Wrap-up"), open: shown) { store.summaryExpanded[mission.id] = !shown }
                 if shown {
@@ -627,28 +654,13 @@ struct MissionPanel: View {
     private func toggle() {
         withAnimation(Motion.reduced(Motion.expand, reduceMotion)) { store.missionExpanded[mission.id] = !expanded }
     }
-    /// A mission with more jobs than this lets each stage fold from its label.
-    static let foldStagesAfter = 1
-    private var foldsStages: Bool { jobs.count > Self.foldStagesAfter }
-    /// A stop's name; on a folding mission, the button that folds it, with the stage's job count.
-    @ViewBuilder private func stageLabel(_ index: Int, count: Int, open: Bool) -> some View {
-        if foldsStages {
-            foldLabel(mission.stops[index], count: count, open: open) { store.stageExpanded["\(mission.id):\(index)"] = !open }
-                .accessibilityLabel(count == 1 ? String(localized: "\(mission.stops[index]), 1 job") : String(localized: "\(mission.stops[index]), \(count) jobs"))
-        } else {
-            Text(mission.stops[index]).font(Typeface.chip).foregroundStyle(.secondary)
-                .padding(.leading, WorkspaceStyle.rowTitleInset).accessibilityAddTraits(.isHeader)
-        }
-    }
-    /// A label that folds what is under it, a stage's rows or a finished mission's wrap-up: its name, a count when it
-    /// has one, and a chevron.
-    private func foldLabel(_ title: String, count: Int? = nil, open: Bool, toggle: @escaping () -> Void) -> some View {
+    /// A label that folds what is under it, a finished mission's wrap-up: its name and a chevron.
+    private func foldLabel(_ title: String, open: Bool, toggle: @escaping () -> Void) -> some View {
         Button {
             withAnimation(Motion.reduced(Motion.expand, reduceMotion)) { toggle() }
         } label: {
             HStack(spacing: Space.s) {
                 Text(title).font(Typeface.chip).foregroundStyle(.secondary)
-                if let count { Text(count, format: .number).font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary) }
                 Image(systemName: "chevron.down").font(Symbol.badge).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 0 : -90)).offset(x: open ? 0 : Symbol.chevronNudge)
                     .accessibilityHidden(true)
@@ -657,7 +669,7 @@ struct MissionPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(WorkspacePressStyle())
-        // The padding widens the target only; the label stays where an unfolding stage's name sits.
+        // The padding widens the target only; the label stays where the outcome's text starts.
         .padding(.vertical, -Space.xs)
         .accessibilityValue(open ? String(localized: "Expanded") : String(localized: "Collapsed"))
         .accessibilityAddTraits(.isHeader)
@@ -695,7 +707,7 @@ private struct LeadCard: View {
                         }.font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).fadeTruncated().help(lead.root)
                     }
                     Spacer(minLength: WorkspaceStyle.rowSpacer)
-                    StatusLabel(state: lead.status, title: lead.statusTitle, spins: lead.isBusy)
+                    StatusBadge(state: lead.status, title: lead.statusTitle)
                 }
                 if !lead.line.isEmpty { LeadLine(lead: lead) }
             }
@@ -706,11 +718,14 @@ private struct LeadCard: View {
     }
 }
 
-/// A chip that names a pull request's most urgent status and counts the others the lead must act on; it opens the
-/// pull request.
+/// A pull request in a mission's foot: its number, and its most urgent status in that status's color, with a count of
+/// the others the lead must act on. As tall as the foot's facts, and drawn as plainly; only hovering gives it a fill.
+/// It opens the pull request.
 private struct MissionPullChip: View {
     let pull: MissionPull
     let now: Double
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let statuses = pull.statuses
@@ -722,23 +737,31 @@ private struct MissionPullChip: View {
         let checked = elapsed(now - pull.checkedAt)
         let details = ([pull.title] + statuses.map(\.localizedWord) + (unread ? [String(localized: "Could not be read")] : []) + (stale ? [String(localized: "Checked \(checked) ago")] : []))
             .filter { !$0.isEmpty }.joined(separator: " · ")
+        // Stale statuses keep their words but lose their color.
+        let tone = StatusStyle(state: stale ? "" : statuses.first?.tone ?? "").color
+        let ink = tone == .secondary ? Color.secondary : tone.ink(scheme)
         Link(destination: pull.url) {
             HStack(spacing: Space.xs) {
                 Image(systemName: pull.state == "merged" ? "arrow.triangle.merge" : pull.state == "closed" ? "xmark.circle" : "arrow.triangle.pull")
-                Text("#\(pull.number)")
-                if let word { Text(word) }
-                if more > 0 { Text("+\(more)").fontWeight(.regular) }
+                    .foregroundStyle(ink)
+                Text("#\(pull.number)").foregroundStyle(.secondary)
+                if let word { Text(word).font(Typeface.captionStrong).foregroundStyle(ink) }
+                if more > 0 { Text("+\(more)").foregroundStyle(.secondary) }
                 if stale {
                     Image(systemName: "clock")
                     Text(checked)
                 }
             }
-            .monospacedDigit()
-            // Stale statuses keep their words but lose their color.
-            .chip(stale ? .secondary : StatusLabel(state: statuses.first?.tone ?? "").color,
-                  in: RoundedRectangle(cornerRadius: Chip.squareRadius, style: .continuous))
+            .font(Typeface.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            // The foot's facts take the same height, so the band keeps it with or without pull requests.
+            .padding(.vertical, Chip.symbolInsets.top).padding(.horizontal, Space.s)
+            .background(hovering ? WorkspaceStyle.rowFill : .clear, in: RoundedRectangle(cornerRadius: Chip.squareRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Chip.squareRadius, style: .continuous))
         }
         .buttonStyle(.plain)
+        // Its text starts on the card's line, as the rows' marks do; the fill reaches past it only on hover.
+        .padding(.leading, WorkspaceStyle.rowTitleInset - Space.s)
+        .onHover { hovering = $0 }
         .help(details)
         .accessibilityLabel("Pull request \(pull.repo) #\(pull.number)\(details.isEmpty ? "" : ": \(details)")")
     }
@@ -937,8 +960,12 @@ struct ProjectSidebar: View {
     @State private var choosingIcon: String?
     /// The project whose right-click menu is open.
     @State private var menuTarget: String?
-    /// The pinned All Projects list's own height, measured, since a List does not size to its rows.
-    @State private var allProjectsHeight: CGFloat?
+    /// The fixed list's own height, measured, since a List does not size to its rows. Its top inset is the title bar's
+    /// safe area, which lies outside the frame: counting it left that much empty space under the rows.
+    @State private var fixedHeight: CGFloat?
+    /// Which ends of the project list have rows scrolled past them, and so fade.
+    @State private var fadedEdges = ScrollEdges(top: false, bottom: false)
+    struct ScrollEdges: Equatable { var top: Bool; var bottom: Bool }
     var body: some View {
         let projects = store.projects
         // A project's pages show only its own requests, so the sidebar says which other projects have one, as the board's does.
@@ -949,37 +976,44 @@ struct ProjectSidebar: View {
             get: { store.project },
             set: { path in store.project = path ?? "" }
         )
+        let pinned = store.pinnedProjects
+        // Pinned projects leave the scrolling list, so each project is in one place and one row is selected.
+        let rest = projects.filter { !pinned.contains($0) }
         VStack(spacing: 0) {
-            // All Projects stays put while the projects scroll; a list of its own keeps the system's selected-row look.
+            // All Projects and the pinned projects stay put while the rest scroll; a list of their own keeps the
+            // system's selected-row look.
             List(selection: selection) {
                 Label("All Projects", systemImage: "square.stack").tag("")
-            }
-            .listStyle(.sidebar)
-            .scrollDisabled(true)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, height in
-                allProjectsHeight = height
-            }
-            .frame(height: allProjectsHeight)
-            List(selection: selection) {
-                let pinned = store.pinnedProjects
-                // Pinned projects leave the list below, so each project is in one place and one row is selected.
-                let rest = projects.filter { !pinned.contains($0) }
                 if !pinned.isEmpty {
                     Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: true) } }
                 }
+            }
+            .listStyle(.sidebar)
+            .scrollDisabled(true)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.bottom } action: { _, height in
+                fixedHeight = height
+            }
+            .frame(height: fixedHeight)
+            List(selection: selection) {
                 if !rest.isEmpty {
                     Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: false) } }
                 }
             }
             .listStyle(.sidebar)
-            // Rows fade out at both ends rather than meet All Projects or Settings edge to edge; the margins let the
-            // first and last rows come to rest clear of the fade.
-            .contentMargins(.vertical, WorkspaceStyle.sidebarFade, for: .scrollContent)
+            // Rows fade out under All Projects or above Settings only while more of the list lies that way, so the
+            // first and last rows rest unfaded at the list's ends.
+            .onScrollGeometryChange(for: ScrollEdges.self) { geometry in
+                let top = geometry.contentOffset.y + geometry.contentInsets.top
+                let end = geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom - geometry.containerSize.height
+                return ScrollEdges(top: top > 1, bottom: top < end - 1)
+            } action: { _, edges in
+                withAnimation(Motion.fade) { fadedEdges = edges }
+            }
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: WorkspaceStyle.sidebarFade)
+                    LinearGradient(colors: [fadedEdges.top ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: WorkspaceStyle.sidebarFade)
                     Rectangle()
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: WorkspaceStyle.sidebarFade)
+                    LinearGradient(colors: [.black, fadedEdges.bottom ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: WorkspaceStyle.sidebarFade)
                 }
             }
             VStack(spacing: Space.xs) {
@@ -1125,8 +1159,14 @@ private struct ProjectRow: View {
     @Environment(\.backgroundProminence) private var prominence
     var body: some View {
         HStack(spacing: Space.s) {
-            // Outlined and in one color, as in the icon picker, whatever the list asks for.
-            Label(name, systemImage: icon).symbolVariant(.none).symbolRenderingMode(.monochrome)
+            // Outlined and in one color, as in the icon picker, whatever the list asks for. The color is set here rather
+            // than left to the sidebar, whose blended icon color the list's fade mask erased.
+            Label {
+                Text(name)
+            } icon: {
+                Image(systemName: icon).symbolVariant(.none).symbolRenderingMode(.monochrome)
+                    .foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            }
             if waiting || working {
                 Spacer(minLength: 0)
                 // White on the selected row's accent, as the Settings sidebar's update dot turns.

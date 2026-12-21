@@ -34,7 +34,7 @@ struct WorkspaceSummary: View {
     private var leads: [AppLead] { (store.state.leads ?? []).filter { store.project.isEmpty || $0.projectPath == store.project } }
     private var metrics: [(String, Int, String, Color)] {
         // Lead sessions count like jobs, as they already do under Needs you.
-        [(String(localized: "In progress"), jobs.filter { $0.state == "running" }.count + store.state.ownSessions.filter { $0.state == "working" && (store.project.isEmpty || $0.projectPath == store.project) }.count + leads.filter(\.isBusy).count, StatusLabel(state: "running").symbol, Palette.accent),
+        [(String(localized: "In progress"), jobs.filter { $0.state == "running" }.count + store.state.ownSessions.filter { $0.state == "working" && (store.project.isEmpty || $0.projectPath == store.project) }.count + leads.filter(\.isBusy).count, StatusStyle(state: "running").symbol, Palette.accent),
          (String(localized: "Needs you"), store.scopedPendingCount, "bell.badge", Palette.warning),
          // Settled jobs stay in the list but leave the totals, which would otherwise only grow.
          (String(localized: "Finished"), jobs.filter { $0.state == "done" && $0.isUnsettled }.count, "checkmark.circle", .secondary),
@@ -89,15 +89,13 @@ struct MissionTrack: View {
     /// Stops not reached yet. Stronger in dark mode, where 0.12 measured about 1.4:1 against the card.
     static let upcoming = WorkspaceStyle.dynamic(light: NSColor(calibratedWhite: 0, alpha: 0.12), dark: NSColor(calibratedWhite: 1, alpha: 0.22))
     let mission: Mission
-    /// Passed stops: strongest while the mission runs, quieter once it is done, and quieter still once abandoned.
-    private var passedColor: Color {
-        switch mission.state {
-        case "active": Color.primary.opacity(0.5)
-        // Clear of `upcoming` in both appearances: 40% came out the same white as it in dark mode.
-        case "abandoned": Color.secondary.opacity(0.55)
-        default: Color.secondary.opacity(0.7)
-        }
-    }
+    /// The current stop waits on the user, and takes the warning color in place of the accent.
+    var waiting = false
+    /// Shared with the folded card's `MissionSteps`, which each segment shrinks into.
+    var namespace: Namespace.ID? = nil
+    /// The current stop's name moves to the folded card's line, which names that stop too.
+    var stopTravels = false
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         // Each segment is glass of its own. Inside one `GlassEffectContainer` a segment's tint ran into the end of
         // the next one, even with the container's spacing at zero.
@@ -108,10 +106,12 @@ struct MissionTrack: View {
                 // can keep its step on an earlier stop, and that stop is passed like the rest.
                 let emphasized = index == mission.step && (mission.state == "active" || !mission.passed(index))
                 VStack(alignment: .leading, spacing: Space.m) {
-                    Color.clear.frame(height: Self.bar).glassEffect(.regular.tint(tint(index)), in: .capsule)
+                    Color.clear.frame(height: Self.bar).glassEffect(.regular.tint(Self.tint(mission, index, waiting: waiting)), in: .capsule)
+                        .matched(index, in: namespace)
                     Text(title).font(emphasized ? Typeface.captionStrong : Typeface.caption)
-                        .foregroundStyle(current ? .primary : .secondary)
+                        .foregroundStyle(current ? (waiting ? Palette.warning : Palette.accent).ink(scheme) : .secondary)
                         .lineLimit(1)
+                        .matched(current && stopTravels ? "stop" : nil, in: namespace, properties: .position)
                         // A name the lead gave can be longer than its segment, and in a long plan a segment is
                         // narrower than any name: it is cut at the segment's edge rather than run over the next.
                         .frame(maxWidth: .infinity, alignment: .leading).clipped()
@@ -124,14 +124,52 @@ struct MissionTrack: View {
         // On the card's leading and trailing lines, as its titles and rows are.
         .padding(.horizontal, WorkspaceStyle.rowTitleInset)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mission.state == "done" ? String(localized: "Done, all \(mission.stops.count) steps passed") : String(localized: "Step \(mission.step + 1) of \(mission.stops.count), \(mission.stops[mission.step])"))
+        .accessibilityLabel(Self.accessibilityLabel(mission))
     }
-    /// The stop in progress takes the accent. A passed stop, and the one an ended mission stopped on, take the passed
-    /// color; the rest wait in the track's own.
-    private func tint(_ index: Int) -> Color {
-        if index == mission.step && mission.state == "active" { return Palette.accent }
-        if mission.passed(index) || (index == mission.step && mission.state != "active") { return passedColor }
-        return Self.upcoming
+    static func accessibilityLabel(_ mission: Mission) -> String {
+        mission.state == "done" ? String(localized: "Done, all \(mission.stops.count) steps passed") : String(localized: "Step \(mission.step + 1) of \(mission.stops.count), \(mission.stops[mission.step])")
+    }
+    /// Passed stops: strongest while the mission runs, quieter once it is done, and quieter still once abandoned.
+    static func passedColor(_ mission: Mission) -> Color {
+        switch mission.state {
+        case "active": Color.primary.opacity(0.5)
+        // Clear of `upcoming` in both appearances: 40% came out the same white as it in dark mode.
+        case "abandoned": Color.secondary.opacity(0.55)
+        default: Color.secondary.opacity(0.7)
+        }
+    }
+    /// The stop in progress takes the accent, or the warning color while it waits on the user. A passed stop, and
+    /// the one an ended mission stopped on, take the passed color; the rest wait in the track's own.
+    static func tint(_ mission: Mission, _ index: Int, waiting: Bool) -> Color {
+        if index == mission.step && mission.state == "active" { return waiting ? Palette.warning : Palette.accent }
+        if mission.passed(index) || (index == mission.step && mission.state != "active") { return passedColor(mission) }
+        return upcoming
+    }
+}
+
+/// A folded mission's stops: the track's segments shrunk to steps, the current one drawn longer.
+struct MissionSteps: View {
+    let mission: Mission
+    var waiting = false
+    var namespace: Namespace.ID? = nil
+    var body: some View {
+        HStack(spacing: WorkspaceStyle.stepGap) {
+            ForEach(mission.stops.indices, id: \.self) { index in
+                let current = index == mission.step && mission.state == "active"
+                Capsule().fill(MissionTrack.tint(mission, index, waiting: waiting))
+                    .frame(width: current ? WorkspaceStyle.currentStep : MissionTrack.bar, height: MissionTrack.bar)
+                    .matched(index, in: namespace)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MissionTrack.accessibilityLabel(mission))
+    }
+}
+
+private extension View {
+    /// `matchedGeometryEffect` when there is a namespace and an id, and nothing otherwise.
+    @ViewBuilder func matched<ID: Hashable>(_ id: ID?, in namespace: Namespace.ID?, properties: MatchedGeometryProperties = .frame) -> some View {
+        if let id, let namespace { matchedGeometryEffect(id: id, in: namespace, properties: properties) } else { self }
     }
 }
 

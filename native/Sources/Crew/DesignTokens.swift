@@ -150,6 +150,10 @@ enum WorkspaceStyle {
     /// Between the glass segments of the summary bar and a mission's track. At 4 points a segment's tint still
     /// showed on the tip of the next one.
     static let barGap = Space.s
+    /// Between a folded mission's steps, which are flat rather than glass and so can sit closer than `barGap`.
+    static let stepGap = Space.xs
+    /// The current step's length on a folded mission; the others are as long as the bar is tall.
+    static let currentStep = Space.xl
     static let usageBarHeight: CGFloat = 3
     /// Message editors grow with their text between these heights.
     static let editorHeight: ClosedRange<CGFloat> = 80...180

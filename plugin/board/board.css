@@ -243,27 +243,25 @@ kbd {
   }
 }
 
-/* StatusLabel: the symbol, then the word, on a flat tint of the state's color; a chip labels, so it is not raised. */
-.chip {
+.chip, .status-icon {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
   flex: none;
-  height: 22px;
-  padding: 0 8px 0 7px;
-  border-radius: 999px; corner-shape: round;
-  background: color-mix(in srgb, var(--tone, var(--secondary)) 11%, transparent);
   color: color-mix(in srgb, var(--tone, var(--secondary)), var(--tone-ink) var(--tone-darken));
-  font-size: 11px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
+}
+.chip {
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%; corner-shape: round;
+  background: color-mix(in srgb, var(--tone, var(--secondary)) 11%, transparent);
   transition: background-color 300ms var(--ease-out), color 300ms var(--ease-out);
 }
 .chip svg { width: 12px; height: 12px; }
-/* Keep the mission chip, current step halo, working project dot, and live connection light still to avoid rendering animation frames throughout active work. */
-.status-icon { display: inline-flex; flex: none; color: color-mix(in srgb, var(--tone, var(--secondary)), var(--tone-ink) var(--tone-darken)); }
 .status-icon svg { width: 16px; height: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.chip, .status-icon):is([data-state="running"], [data-state="working"], [data-state="active"]) svg { animation: spin 4s linear infinite; will-change: transform; }
+}
 @media (prefers-contrast: more) { .chip { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 50%, transparent); } }
 
 /* The service marks are template images: one shape, drawn in the text color. */
@@ -477,7 +475,8 @@ dialog.sheet.ask { width: min(380px, calc(100vw - 32px)); }
 .panel-title svg { width: 16px; height: 16px; color: var(--secondary); }
 .panel-list { display: grid; gap: 14px; }
 .spinner { width: 14px; height: 14px; border-radius: 50%; corner-shape: round; border: 2px solid var(--quaternary); border-top-color: var(--secondary); animation: spin 0.8s linear infinite; }
-@keyframes spin { to { rotate: 360deg; } }
+/* `transform` rather than `rotate`: Chrome runs a transform on an SVG in the compositor, but restyles every frame for `rotate`. */
+@keyframes spin { to { transform: rotate(360deg); } }
 .action-message { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary); overflow-wrap: anywhere; animation: swap 320ms var(--ease-out); }
 .action-message[data-tone="failed"] { color: var(--red); }
 .action-message:empty { display: none; }
@@ -516,10 +515,6 @@ dialog.sheet.ask { width: min(380px, calc(100vw - 32px)); }
 .collapse-inner { min-height: 0; overflow: hidden; visibility: hidden; opacity: 0; transition: opacity 220ms ease-out, visibility 0s 420ms; }
 .collapse[data-open] > .collapse-inner { overflow: visible; visibility: visible; opacity: 1; transition: opacity 320ms ease-out 90ms, visibility 0s, overflow 0s 420ms allow-discrete; }
 .swap { display: inline-block; max-width: 100%; animation: swap 360ms var(--ease-out) backwards; }
-.chip .swap { display: inline; }
-/* A chip's line is shorter than the font's ascent and descent, so their rounding decides where the word sits; trimmed to its
-   capitals and baseline, the word is centered by its letters instead. */
-.chip > .swap { display: block; text-box: trim-both cap alphabetic; }
 .word-reveal > span { display: inline-block; animation: swap 520ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 32ms + 60ms); }
 /* Digits roll to a new value, each column on its own. */
 .rolling { display: inline-flex; font-variant-numeric: tabular-nums; }
@@ -1166,17 +1161,15 @@ dialog.icon-picker {
 /* A divider within the text's width, not the rounded hover fill's. */
 .agent-card { position: relative; }
 .agent-card + .agent-card::before { content: ""; position: absolute; top: -2px; left: 12px; right: 12px; height: 1px; background: var(--hairline); }
-.agent-card-head { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.agent-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .agent-card-head > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.agent-card-head .caption { color: var(--secondary); }
+.agent-card-head .caption { color: var(--secondary); font-size: 12px; }
 .agent-avatar { position: relative; display: grid; place-items: center; flex: none; width: 26px; height: 26px; }
 .agent-avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; corner-shape: round; background: var(--tone); box-shadow: 0 0 0 2px var(--surface); }
 /* Opaque, so the logo does not show through the idle dot. */
 .agent-avatar[data-state="idle"]::after { background: color-mix(in srgb, var(--label) 22%, var(--surface)); }
-.agent-card-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--secondary); font-variant-numeric: tabular-nums; }
-/* An unmeasured agent with nothing to say leaves the row empty; without this it still takes the card's gap. */
-.agent-card-row:empty { display: none; }
-.agent-activity { padding: 4px 9px; border-radius: var(--inset-radius); background: var(--fill); }
+.agent-card-head .chip { align-self: flex-start; }
+.usage-limit { color: var(--secondary); }
 .usage { display: grid; gap: 9px; font-size: 11px; color: var(--secondary); }
 .usage-window { display: grid; gap: 5px; --tone: var(--label); }
 .usage-window[data-level="mid"] { --tone: var(--orange); }
@@ -1260,43 +1253,74 @@ dialog.icon-picker {
 /* Mission panel */
 /* No row gap: the collapsing body would leave its share of it behind, so spacing sits on the parts instead. */
 .mission { display: grid; transition: box-shadow 260ms var(--ease-out); }
-.mission > .action-message { margin-block-start: 14px; }
+.mission:not([data-expanded]) > .action-message { margin-block-start: 14px; }
 .mission:not([data-expanded]) { cursor: pointer; }
 @media (hover: hover) { .mission:not([data-expanded]):hover { box-shadow: var(--outline-ring), var(--shadow-card-hover); } }
-.mission-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; padding-inline-start: 4px; }
-.mission[data-expanded] .mission-head { cursor: pointer; }
-.mission[data-state="active"] { --tone: var(--accent); }
-.mission[data-state="done"] { --tone: var(--green); }
-.mission[data-state="abandoned"] { --tone: var(--secondary); }
+.mission-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline-start: 4px; cursor: pointer; }
+.mission[data-key] { overflow: clip; grid-template-columns: minmax(0, 1fr); }
+.mission[data-key] .mission-head { height: 28px; font-size: 12px; }
+.mission[data-key] .mission-heading { min-width: 15%; }
+.mission-head .title:active { scale: none; }
+.mission-head .mission-lead { margin-inline-end: 2px; }
+.mission-head .digits { flex: none; min-width: 32px; text-align: end; }
+.mission-step-label {
+  line-height: 1.2;
+  min-width: 0;
+  max-width: 35%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--tone), var(--tone-ink) var(--tone-darken));
+}
 /* The lead's latest line on a card: the one thing said there of a conversation that lives in its panel. */
-.lead-line, button.lead-line, button.lead-line:not(:disabled):hover { display: block; width: 100%; min-height: 0; margin: 12px 0 0; padding: 0 4px; border-radius: 0; background: none; box-shadow: none; color: var(--label); font-size: 12.5px; font-weight: 450; line-height: 1.5; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lead-line { display: block; width: 100%; min-height: 0; margin: 12px 0 0; padding: 0 4px; border-radius: 0; background: none; box-shadow: none; color: var(--label); font-size: 12.5px; font-weight: 450; line-height: 1.5; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lead-card { cursor: pointer; }
 .mission[data-selected] { box-shadow: 0 0 0 2px var(--accent), var(--shadow-card); }
-/* The status and menu stay beside the title until the title would drop under 220px; then they move to a line of their own. */
-.mission-heading { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.mission-heading { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: 2px; }
 /* The lead's mark sits before the title and meta together, the same for every lead. */
 .mission-lead { display: grid; place-items: center; flex: none; align-self: center; color: var(--label); }
 .mission-meta { color: var(--secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-/* Pull requests sit in a band across the card's foot, below a hairline that runs to the card's edges, whether the
-   card is open or closed. */
-.mission-pulls {
+/* The foot replaces the card's bottom inset. Its hairline reaches both edges. */
+.mission-foot {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  /* Out to the card's edges for the hairline; the card's own padding keeps the chips as far from its bottom as its sides. */
-  margin: var(--card-padding) calc(-1 * var(--card-padding)) 0;
-  padding: 16px var(--card-padding) 0;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--card-padding)) calc(-1 * var(--card-padding));
+  padding: 8px var(--card-padding);
   border-top: 1px solid var(--hairline);
+  color: var(--secondary);
+  font-size: 12px;
 }
-/* A smoothed rounded square, so a pull request does not read as one more status pill beside the mission's. */
-.pull-chip { border-radius: 6px; corner-shape: var(--smooth); text-decoration: none; }
-.pull-more { font-weight: 450; }
+.mission-facts, .pull-chip { display: inline-flex; align-items: center; min-height: 24px; white-space: nowrap; }
+.mission-facts { margin-inline-start: auto; }
+.mission-pulls { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-inline-start: -2px; }
+.pull-chip {
+  gap: 4px;
+  padding-inline: 6px;
+  border-radius: 6px; corner-shape: var(--smooth);
+  color: inherit;
+  text-decoration: none;
+}
+.pull-chip svg:first-child, .pull-chip b { color: color-mix(in srgb, var(--tone), var(--tone-ink) var(--tone-darken)); }
+.pull-chip b { font-weight: 600; }
+.pull-chip svg { width: 14px; height: 14px; }
 .pull-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (hover: hover) { .pull-chip:hover { background: color-mix(in srgb, var(--tone, var(--secondary)) 19%, transparent); } }
-.mission-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-.mission-hint { margin-top: 8px; }
-.mission-body { display: grid; gap: 16px; padding-block-start: 14px; }
+@media (hover: hover) { .pull-chip:hover { background: var(--fill); } }
+.mission-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block-start: 12px; }
+/* Let the segments travel above the body while opening. The card clips the rest as it shrinks. */
+.mission > .collapse[data-open] > .collapse-inner { overflow: visible; opacity: 1; transition: none; }
+.mission[data-expanded] .mission-body > :not(.track) { animation: fade 320ms ease-out 90ms backwards; }
+.mission:not([data-expanded]) .track { visibility: hidden; }
+.mission:not([data-expanded]) .mission-body .status-icon svg { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mission .collapse-inner { transition: none !important; }
+}
+@container page (max-width: 380px) {
+  .mission[data-key]:not([data-expanded]) .mission-head { gap: 4px; }
+  .mission[data-key]:not([data-expanded]) .mission-lead { margin-inline-end: 6px; }
+  .mission-head .digits { min-width: 0; }
+}
 /* Only where the title would be left too little room beside them do a row's time and status move under it, to the end. */
 @container page (max-width: 340px) {
   .job-row { flex-wrap: wrap; row-gap: 6px; }
@@ -1314,42 +1338,38 @@ dialog.icon-picker {
 .mission-summary .report { font-size: 12.5px; }
 /* MissionTrack: one segment a stop, as the app's track is, its name under it at the segment's leading edge. The segments
    share the card's width with no least width, so a long plan's stay inside it, and sit on the card's 4px title inset. */
-.track {
+.track, .mission-steps {
   display: flex;
-  gap: 6px;
+  min-width: 0;
   margin: 0;
-  padding: 8px 4px 0;
   list-style: none;
-  /* Passed stops: strongest while the mission runs, quieter once it is done, and quieter still once abandoned. */
   --passed: color-mix(in srgb, var(--label) 50%, transparent);
+  --current: var(--accent);
 }
-.track[data-state="done"] { --passed: color-mix(in srgb, var(--secondary) 70%, transparent); }
-.track[data-state="abandoned"] { --passed: color-mix(in srgb, var(--secondary) 55%, transparent); }
-.track > li { flex: 1 1 0; min-width: 0; display: grid; gap: 8px; }
-/* The bar, as tall as the app's and flat: the board takes the app's layout, not its glass. */
-.track > li::before {
-  content: "";
+.track { gap: 6px; padding: 8px 4px 0; }
+.mission-steps { gap: 4px; padding: 0; max-width: 35%; }
+.mission-steps > li { width: 6px; min-width: 0; }
+.mission-steps > li[data-pos="now"] { width: 16px; }
+.mission[data-attention="waiting"] :is(.track, .mission-steps) { --current: var(--orange); }
+:is(.track, .mission-steps)[data-state="done"] { --passed: color-mix(in srgb, var(--secondary) 70%, transparent); }
+:is(.track, .mission-steps)[data-state="abandoned"] { --passed: color-mix(in srgb, var(--secondary) 55%, transparent); }
+.track > li { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.track-segment {
+  display: block;
   height: 6px;
   border-radius: 999px; corner-shape: round;
   background: var(--track);
   transition: background-color 400ms var(--ease-out);
 }
-.track > li:is([data-pos="past"], [data-pos="stopped"])::before { background: var(--passed); }
-.track > li[data-pos="now"]::before { background: var(--accent); }
-/* Cut at the segment's edge rather than run over the next. */
+li:is([data-pos="past"], [data-pos="stopped"]) > .track-segment { background: var(--passed); }
+li[data-pos="now"] > .track-segment { background: var(--current); }
 .track-name { color: var(--secondary); font-size: 12px; line-height: 1.2; overflow: hidden; white-space: nowrap; }
 .track > li[data-current] .track-name { font-weight: 600; }
-.track > li[data-pos="now"] .track-name { color: var(--label); }
-.stage-groups { display: grid; gap: 6px; }
-/* The first stage sits as far under the track as the track sits under the title. */
-.stage-groups > .rows:first-child > .stage-name, .mission-wrap-up > .stage-name { padding-top: 0; }
-.stage-name { padding: 10px 4px 6px; color: var(--tertiary); font: 550 10.5px/1.2 var(--text-face); letter-spacing: 0.06em; text-transform: uppercase; }
-/* A folding stage's whole label (name, count, chevron) is the button, padded to an easy target; negative margins keep the
-   text in place, and the button ends as far above the first row as the rows sit from each other. On hover the label
-   only fades, because a fill would cover the padding and so start left of the rows' edge. */
-.stage-name > button { gap: 6px; min-height: 24px; margin: -6px -10px; padding: 0 10px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-.stage-name > button svg { width: 12px; height: 12px; }
-@media (hover: hover) { .stage-name > button:not(:disabled):hover { background: none; color: color-mix(in srgb, var(--tertiary) 65%, transparent); } }
+.track > li[data-pos="now"] .track-name { color: color-mix(in srgb, var(--current), var(--tone-ink) var(--tone-darken)); }
+.wrap-label { padding: 0 4px 6px; color: var(--tertiary); font: 550 10.5px/1.2 var(--text-face); letter-spacing: 0.06em; text-transform: uppercase; }
+.wrap-label > button { gap: 6px; min-height: 24px; margin: -6px -10px; padding: 0 10px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.wrap-label > button svg { width: 12px; height: 12px; }
+@media (hover: hover) { .wrap-label > button:not(:disabled):hover { background: none; color: color-mix(in srgb, var(--tertiary) 65%, transparent); } }
 
 /* Rows */
 .rows { display: grid; gap: 4px; }
@@ -1379,6 +1399,7 @@ dialog.icon-picker {
 .row-mark { display: grid; place-items: center; flex: none; width: 20px; color: var(--label); }
 .job-row-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .job-row-text b { font-weight: 550; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.job-row[data-lead] .job-row-text b { -webkit-line-clamp: 1; }
 .job-row-text span { color: var(--secondary); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-row-text span[data-error] { color: var(--red); }
 .job-row-time { min-width: 32px; text-align: end; color: var(--tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -1418,7 +1439,7 @@ th[aria-sort] .sort { color: var(--label); }
 /* Needs You */
 .need { display: grid; gap: 16px; align-content: start; box-shadow: var(--outline-ring), var(--shadow-card); }
 .need[data-opens-panel] { cursor: pointer; }
-/* Laid out as a mission card's head, with its mark (`.mission-lead`) and meta line (`.mission-meta`). */
+/* Request and standalone lead cards share their mark and meta line. */
 .need-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-inline-start: 4px; }
 .need-heading { flex: 1; min-width: 0; display: grid; gap: 2px; }
 /* The title is the card's keyboard stop, so it keeps the look of text. */
@@ -1479,11 +1500,24 @@ li.choice { display: flex; align-items: center; }
 .empty-state button { margin-top: 12px; }
 
 /* Menus */
-.menu { position: relative; }
+button.icon.mission-options { width: 28px; min-height: 28px; }
+.mission-menu[popover] {
+  bottom: auto;
+  margin: 0;
+  border: 0;
+  max-width: min(360px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  cursor: default;
+}
+.mission-menu .menu-label { overflow-wrap: anywhere; }
+.mission-menu .preset-arrow { margin-inline-start: auto; }
+.mission-menu [aria-checked="false"] svg { visibility: hidden; }
+.mission-menu-root { display: contents; }
 .menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
+  position: fixed;
+  right: auto;
+  top: auto;
   z-index: 9;
   display: grid;
   min-width: 190px;
@@ -1493,10 +1527,9 @@ li.choice { display: flex; align-items: center; }
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
   box-shadow: var(--shadow-pop);
-  transform-origin: top right;
+  transform-origin: top left;
   animation: menu-in 260ms var(--ease-out);
 }
-.menu-list.context { position: fixed; right: auto; top: auto; transform-origin: top left; }
 @keyframes menu-in { from { opacity: 0; scale: 0.94; filter: blur(4px); } }
 .menu-list button { justify-content: flex-start; min-height: 30px; padding: 0 10px; border-radius: 12px; corner-shape: var(--smooth); background: none; color: var(--label); font-weight: 450; white-space: nowrap; }
 .menu-list button svg { color: var(--secondary); }

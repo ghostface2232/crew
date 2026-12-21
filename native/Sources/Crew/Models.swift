@@ -351,7 +351,7 @@ struct MissionPull: Codable, Sendable, Identifiable, Equatable {
         }
     }
 }
-/// A pull request's status as a card shows it: a word, and the state whose color it takes (as StatusLabel's).
+/// A pull request's status as a card shows it: a word, and the state whose color it takes (as `StatusStyle`'s).
 struct PullStatus: Equatable {
     var localizedWord: String { localizedCrewLabel(word) }
     var word: String

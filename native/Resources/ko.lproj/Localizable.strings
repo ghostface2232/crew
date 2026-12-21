@@ -37,10 +37,6 @@
 "1 job" = "작업 1개";
 "%lld jobs" = "작업 %lld개";
 "%lld/%lld tasks" = "할 일 %1$lld/%2$lld";
-"Collapse mission" = "미션 접기";
-"Expand mission" = "미션 펼치기";
-"Collapse" = "접기";
-"Expand" = "펼치기";
 "Looks finished" = "끝난 것 같아요";
 "Led by %@" = "%@ 리드";
 "Mark Done" = "완료로 표시";
@@ -810,7 +806,7 @@
 "No mission yet." = "아직 미션이 없어요.";
 "Only PNG, JPEG, GIF, and WebP images can be added." = "PNG, JPEG, GIF, WebP 이미지만 추가할 수 있어요.";
 "Open Folder…" = "폴더 열기…";
-"Open the conversation" = "대화 열기";
+"Open Conversation" = "대화 열기";
 "Queued" = "대기 중";
 "Quick Question" = "빠른 질문";
 "Released" = "터미널로 이동함";

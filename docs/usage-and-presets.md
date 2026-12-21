@@ -78,7 +78,7 @@ A Codex lead asks with `lead=codex`. "The lead" in the table means that session,
 
 `subagentModel` and `subagentMax` name Claude models, so a Codex lead is told to keep its subagents on its own model under every preset.
 
-Under `economy`, `maxTier: "standard"` caps worker models at the `standard` tier (Sol for Codex, Hydrogen for Antigravity, Sonnet for Claude): a larger model the lead names is lowered to it, while the lead may still set a custom effort per job.
+Under `economy`, `maxTier: "standard"` caps worker models at the `standard` tier (Sol for Codex, Helium for Antigravity, Sonnet for Claude): a larger model the lead names is lowered to it, while the lead may still set a custom effort per job.
 
 Built-in presets name no worker models because account availability differs. Customize a preset's `codex`, `claude`, or `antigravity` `model` and `effort` under `presets`:
 
@@ -101,14 +101,14 @@ The lead sets `model` and `effort` separately on a job (`delegate`, `review`, `p
 
 | Tier | Codex | Antigravity | Claude worker |
 | --- | --- | --- | --- |
-| `fast` | Luna | Hydrogen | `haiku` |
-| `light` | Terra | Hydrogen | `haiku` |
-| `standard` | Sol | Hydrogen | `sonnet` |
+| `fast` | Luna | Helium | `haiku` |
+| `light` | Terra | Helium | `haiku` |
+| `standard` | Sol | Helium | `sonnet` |
 | `frontier` | Astra | Neon | `opus` |
 
 A family name passed as `model` must be the full family name in any case (`"Astra"`); it runs that family's newest model and is capped at its tier. Passing another agent's family is refused with a list of this agent's families. Any other value is treated as an exact model ID. When a preset cap lowers a named model, or lets an exact ID through because it cannot rank it, the job's notes say so.
 
-Tiers name model families, not versions. For Codex, Crew picks the newest unhidden model in that family from `$CODEX_HOME/models_cache.json` (falling back to Codex's default). For Antigravity, Crew matches the session's offered model list (skipping orchestrators) and falls back to the agent's default. Because Antigravity element names do not encode rank, families are mapped manually. `Neon` holds `frontier`. The displaced `Argon` stays recorded in `FORMER_FAMILIES` so explicit Argon models still run and preset caps still lower them.
+Tiers name model families, not versions. For Codex, Crew picks the newest unhidden model in that family from `$CODEX_HOME/models_cache.json` (falling back to Codex's default). For Antigravity, Crew matches the session's offered model list (skipping orchestrators) and falls back to the agent's default. Because Antigravity element names do not encode rank, families are mapped manually. `Helium` holds the lower three tiers and `Neon` holds `frontier`. The displaced `Argon` and `Hydrogen` (replaced by Helium on 2026-12-21, which Google released as matching Hydrogen at lower cost) stay recorded in `FORMER_FAMILIES` so explicit models of either still run and preset caps still lower them.
 
 - **Model precedence:** job `model`, configured model (role, preset, or `codex.model`/`antigravity.model`/`claude.model`), then the default tier.
 - **Effort precedence:** job `effort`, role or preset `effort`, the agent's own setting (`codex.effort`, `claude.effort`), then `medium` for Codex. The model never sets effort. Under `economy`, jobs stay `low` unless the lead overrides `effort`. Antigravity takes `effort` only from the job, role, or preset (mapped to `thought_level`).

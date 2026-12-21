@@ -1690,7 +1690,7 @@ test('a job\'s model comes from the lead\'s model, then the user\'s configuratio
   // Antigravity gets the family; its session resolves it to an exact model.
   current = resolveConfig({ roles: { polish: { agent: 'antigravity' } } });
   const polish = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place' });
-  assert.deepEqual([polish.tier, polish.model, polish.effort], ['standard', 'hydrogen', undefined]);
+  assert.deepEqual([polish.tier, polish.model, polish.effort], ['standard', 'helium', undefined]);
   const literary = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place', model: 'neon' });
   assert.equal(literary.model, 'neon');
 
@@ -1718,9 +1718,9 @@ test('a job\'s model comes from the lead\'s model, then the user\'s configuratio
   assert.deepEqual([(await start({ model: 'astra' })).tier, (await start({ model: 'astra' })).model], ['standard', tierModel('codex', 'standard')]);
   current = resolveConfig({ preset: 'economy', roles: { polish: { agent: 'antigravity' } } });
   const argon = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place', model: 'gemini-4-argon' });
-  assert.deepEqual([argon.tier, argon.model], ['standard', 'hydrogen']);
+  assert.deepEqual([argon.tier, argon.model], ['standard', 'helium']);
   const neon = await jobs.create({ kind: 'polish', cwd: repo, targets: ['README.md'], isolation: 'in_place', model: 'gemini-4-neon' });
-  assert.deepEqual([neon.tier, neon.model], ['standard', 'hydrogen']);
+  assert.deepEqual([neon.tier, neon.model], ['standard', 'helium']);
 });
 
 test('each job goes to its role\'s holder, gets the role\'s brief, and refuses a role its options contradict', async (t) => {

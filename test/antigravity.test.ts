@@ -28,7 +28,7 @@ function server(options: { append?: boolean; form?: unknown; mode?: string; refu
     const options = ${JSON.stringify(options)};
     const log = (entry) => fs.appendFileSync(path.join(__dirname, 'log.jsonl'), JSON.stringify(entry) + '\\n');
     const send = (message) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
-    const levels = { 'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-argon': ['low', 'medium', 'high'], plain: [] };
+    const levels = { 'gemini-helium': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-argon': ['low', 'medium', 'high'], plain: [] };
     let model = 'gemini-4-argon', level = 'medium', promptId;
     const config = () => ({ configOptions: [
       { id: 'model', category: 'model', currentValue: model, options: Object.keys(levels).map((value) => ({ value })) },

@@ -208,23 +208,14 @@ const STATUS_ICONS: Record<string, FluentIcon> = {
   cancelled: RecordStop16Regular,
   abandoned: RecordStop16Regular,
 };
-export const statusIcon = (state: string) => STATUS_ICONS[state] ?? Circle16Regular;
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-/** StatusLabel in the app: the state's symbol and word on a tint of its color. */
-export function Chip({ state, children }: { state: string; children?: ReactNode }) {
-  return (
-    <span className="chip" data-state={state}>
-      <Icon icon={statusIcon(state)} />
-      {/* A new word swaps in over the old one rather than cutting to it. */}
-      <span className="swap" key={typeof children === 'string' ? children : state}>{children ?? capitalized(state)}</span>
-    </span>
-  );
+/** StatusBadge in the app: the word is the symbol's tooltip and accessible name. */
+export function Chip({ state, children }: { state: string; children: string }) {
+  return <StatusIcon state={state} label={children} badge />;
 }
-/** A job's or session's status as its symbol alone, quieter than a chip in a list of them; the word is its name. */
-export function StatusIcon({ state, label }: { state: string; label: string }) {
+export function StatusIcon({ state, label, badge }: { state: string; label: string; badge?: boolean }) {
   return (
-    <span className="status-icon" data-state={state} role="img" aria-label={label} title={label}>
-      <Icon icon={statusIcon(state)} />
+    <span className={badge ? 'chip' : 'status-icon'} data-state={state} role="img" aria-label={label} title={label}>
+      <Icon icon={STATUS_ICONS[state] ?? Circle16Regular} />
     </span>
   );
 }
@@ -489,76 +480,6 @@ export function CopyButton({ text, short, children }: { text: string; short?: st
       </button>
       {failed && <span className="action-message selectable">{t('Could not copy. Select and copy: {text}', { text })}</span>}
     </>
-  );
-}
-/**
- * A pop-up menu: focus moves to its first item, arrows move between items, and a choice, Escape, a click
- * elsewhere or tabbing away closes it and returns focus to its button.
- */
-export function Menu({ label, icon, children }: { label: string; icon: FluentIcon; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const items = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
-  const close = (refocus: boolean) => {
-    setOpen(false);
-    if (refocus) button.current?.focus();
-  };
-  useEffect(() => {
-    if (!open) return;
-    items()[0]?.focus();
-    const away = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [open]);
-  return (
-    <div
-      className="menu"
-      ref={ref}
-      onBlur={(event) => {
-        if (open && !ref.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (!open) return;
-        if (event.key === 'Escape') {
-          // Keeps the Escape from also closing a dialog the menu sits in.
-          event.stopPropagation();
-          event.preventDefault();
-          close(true);
-        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault();
-          const list = items();
-          const at = list.indexOf(document.activeElement as HTMLButtonElement);
-          list[(at + (event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus();
-        }
-      }}
-    >
-      <button
-        ref={button}
-        className="icon"
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon icon={icon} />
-      </button>
-      {open && (
-        <div
-          className="menu-list"
-          role="menu"
-          aria-label={label}
-          // Safari and Firefox on macOS do not focus a clicked button; keep focus in the menu so blur does not close it first.
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => close(true)}
-        >
-          {children}
-        </div>
-      )}
-    </div>
   );
 }
 /**
@@ -862,7 +783,7 @@ export function ContextMenu({ at, label, onClose, children }: { at: { x: number;
   }, []);
   return (
     <div
-      className="menu-list context"
+      className="menu-list"
       role="menu"
       aria-label={label}
       ref={ref}

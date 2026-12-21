@@ -6,12 +6,11 @@ import {
   DismissRegular, ErrorCircle16Regular, ErrorCircleRegular, LayerRegular, SearchRegular,
 } from '@fluentui/react-icons';
 import type { ProviderUsage } from '../../bridge/usage.ts';
-import type { Holder } from '../../bridge/config.ts';
 import type { JobSummary, CrewEvent, IssueList, Mission, SetupState, Snapshot, WorkerAgent } from './types.ts';
 import { formatDate, longDay, shortDateTime, shortDay, shortMonth, timeOfDay } from './dates.ts';
 import { request } from './api.ts';
 import {
-  dailyCounts, elapsed, endedPerHour, eventsIn, holdersOf, jobLabel, leadMission, leadModel, leadOfSession, limitWindowLabel, looseLeads, NAMES, openSessions, projectOf, relativeDuration, rolesOf, runningPerHour,
+  dailyCounts, elapsed, endedPerHour, eventsIn, jobLabel, leadMission, leadModel, leadOfSession, limitWindowLabel, looseLeads, NAMES, openSessions, projectOf, relativeDuration, runningPerHour,
   sessionAgent, shownWindows, usageWindowName, unsettled, waitsOnUser,
 } from './model.ts';
 import { AgentMark, Chip, EmptyState, Icon, RollingNumber, StatusIcon, tNodes, useFade, useClock, useLanguage, useStableItems } from './ui.tsx';
@@ -314,7 +313,7 @@ function agentActivity(state: Snapshot, project: string, agent: string) {
     // Beside active sessions alone "idle" is clear; beside jobs it must say sessions.
     idle ? (open.length && !jobs.length ? t('{count} idle', { count: idle }) : idle === 1 ? t('1 idle session') : t('{count} idle sessions', { count: idle })) : null,
   ].filter(Boolean).join(' · ');
-  return { line, mark, title, leads: open.length > 0 };
+  return { line, mark, title };
 }
 
 /** A table cell's text, fading at its end when the column is too narrow for it. */
@@ -323,49 +322,30 @@ function FadeText({ text }: { text: string }) {
   return <span className="fade-line" ref={fade} title={text}>{text}</span>;
 }
 
-function FadeCaption({ text }: { text: string }) {
+function AgentActivity({ text }: { text: string }) {
   const fade = useFade<HTMLParagraphElement>(text);
-  return <p className="caption fade-line" ref={fade} title={text}>{text}</p>;
+  return <p className="agent-activity caption digits fade-line" ref={fade} title={text}>{text}</p>;
 }
 
 export const AgentPanel = memo(function AgentPanel({ state, project }: { state: Snapshot; project: string }) {
   useLanguage();
   const agents = ['claude', ...(['codex', 'antigravity'] as const).filter((agent) => state.agents[agent])];
-  const measured = state.usage != null && state.usage.source !== 'none';
   return (
     <Panel label={t('Agents')} className="agents">
       <ul className="agent-cards">
         {agents.map((agent, index) => {
-          const { line, mark, title, leads } = agentActivity(state, project, agent);
-          // A role that follows its parent to the same holders adds nothing to say, unless it names its own.
-          const held = rolesOf(state)
-            .filter(({ role, parent }) => {
-              const holders = holdersOf(state.roles[role]);
-              if (!holders.includes(agent as Holder)) return false;
-              const parentHolders = parent ? holdersOf(state.roles[parent]) : [];
-              const same = Boolean(parent) && parentHolders.length === holders.length && holders.every((holder) => parentHolders.includes(holder));
-              return !(same && !state.roleSettings?.[role]?.agents);
-            })
-            .map(({ label }) => t(label));
-          // Claude and Codex alike say Lead while one of their sessions here is active, not merely left open.
-          const role = [...(leads ? [t('Lead')] : []), ...held].join(' · ');
+          const { line, mark, title } = agentActivity(state, project, agent);
           return (
             <li className="agent-card" key={agent} data-agent={agent} data-flip={`agent:${agent}`} style={{ '--i': index } as CSSProperties}>
               <div className="agent-card-head">
                 <AgentMark agent={agent} size={26} />
                 <div>
                   <h3 className="card-title">{NAMES[agent as keyof typeof NAMES]}</h3>
-                  <FadeCaption text={role} />
+                  {line && <AgentActivity text={line} />}
                 </div>
                 <Chip state={mark}>{title}</Chip>
               </div>
-              {(line || !measured) && (
-                <div className="agent-card-row">
-                  {line && <span className="agent-activity">{line}</span>}
-                  {!measured && <AgentUsage state={state} agent={agent} />}
-                </div>
-              )}
-              {measured && <AgentUsage state={state} agent={agent} />}
+              <AgentUsage state={state} agent={agent} />
             </li>
           );
         })}
@@ -375,8 +355,7 @@ export const AgentPanel = memo(function AgentPanel({ state, project }: { state: 
 }, (a, b) => a.project === b.project &&
   a.state.jobs === b.state.jobs && a.state.claude === b.state.claude && a.state.leads === b.state.leads &&
   a.state.agents === b.state.agents && a.state.usage === b.state.usage &&
-  a.state.limits === b.state.limits && a.state.roles === b.state.roles &&
-  a.state.roleSettings === b.state.roleSettings && a.state.roleInfo === b.state.roleInfo);
+  a.state.limits === b.state.limits);
 
 /** Days as squares, weeks as columns; the darker, the more work started. One tooltip glides between squares. */
 /**
@@ -745,7 +724,7 @@ function useMissionPanels(state: Snapshot, openLead: (id: string) => void) {
       jobs: project ? missionJobs.filter((job) => inProject(project, job)) : missionJobs,
       missionJobs,
       owner,
-      // An app lead has its own line on the card, in place of its session's row.
+      // An app lead has its own row in place of its session's.
       lead: mission.state === 'active' && owner && !appLead && leadMission(owner, missions)?.id === mission.id ? owner : undefined,
       pulls: pullsByMission.get(mission.id),
     };

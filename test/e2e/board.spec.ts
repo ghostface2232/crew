@@ -44,9 +44,8 @@ const type = async (field: Locator, text: string) => {
   await field.fill(text);
   await field.press('Enter');
 };
-// A folding stage's heading is named by its button, which adds the job count: "Review, 2 jobs".
-const stage = (card: Locator, name: string) =>
-  card.locator('.stage-groups > .rows').filter({ has: card.page().getByRole('heading', { name: new RegExp(`^${name}(, \\d+ jobs?)?$`) }) });
+const missionTitle = (card: Locator) => card.locator('.mission-head button.title');
+const jobDetails = (card: Locator) => card.locator('button[data-job] .job-row-text > span');
 
 test('a shared lead appears on one mission and linked pulls show when their status is stale', async ({ page, request }, testInfo) => {
   const data = fixture();
@@ -73,12 +72,23 @@ test('a shared lead appears on one mission and linked pulls show when their stat
   const lead = '[data-session="lead-1"]';
   await expect(focusedCard.locator(lead)).toBeVisible();
   await expect(newerCard.locator(lead)).toHaveCount(0);
-  await expect(newerCard.locator('.mission-meta').first()).toContainText('2/5 tasks');
+  await newerCard.getByRole('button', { name: 'Mission options' }).click();
+  await expect(page.getByRole('menu', { name: 'Mission options' })).toContainText('2/5 tasks');
+  await page.keyboard.press('Escape');
+  await expect(newerCard.locator('.mission-foot')).not.toContainText('0 jobs');
   // The most urgent status names the chip, and the others the lead must act on are counted.
   const chip = newerCard.getByRole('link', { name: 'Pull request example/crew #42: Verify the desktop release · Conflict · Checks failing · Changes requested' });
   await expect(chip).toHaveAttribute('href', pull.url);
   await expect(chip).toHaveText('#42Conflict+2');
   await expect(chip).toHaveAttribute('data-state', 'failed');
+  await expect(chip).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const foot = newerCard.locator('.mission-foot');
+  await expect(foot).toHaveCSS('padding-block', '8px');
+  expect((await chip.locator('svg').first().boundingBox())!.x).toBe((await newerCard.locator('.mission-lead').boundingBox())!.x);
+  await chip.hover();
+  await expect(chip).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.mouse.move(0, 0);
+  expect((await newerCard.locator('.mission-foot').boundingBox())!.height).toBe((await focusedCard.locator('.mission-foot').boundingBox())!.height);
   await page.screenshot({ path: testInfo.outputPath('lead-mission-placement.png'), animations: 'disabled' });
 
   const push = (next: BoardPull) => request.post('/__push', { data: { type: 'pull', data: next } });
@@ -98,12 +108,16 @@ test('a shared lead appears on one mission and linked pulls show when their stat
   await newerCard.screenshot({ path: testInfo.outputPath('mission-tasks-and-pulls.png'), animations: 'disabled' });
   await push({ ...pull, error: 'gh: not found' });
   await expect(chips.first()).toHaveText('#42Could not be read1m');
-  // An ended mission starts closed, and its PRs still show at its foot.
-  data.missions = data.missions.map((mission) => (mission.id === 'mission-follow-up' ? { ...mission, state: 'done', endedAt: NOW } : mission));
+  // An ended mission starts closed; its PRs return with the foot when opened.
+  data.missions = data.missions.map((mission) => (mission.id === 'mission-follow-up' ? { ...mission, state: 'done', endedAt: NOW, summary: 'Verified the desktop release.' } : mission));
   data.pulls = [{ ...pull, state: 'merged' }];
   await request.post('/__push', { data: { type: 'state', data } });
-  await expect(newerCard.getByRole('button', { name: 'Expand mission' })).toBeVisible();
+  await expect(missionTitle(newerCard)).toHaveAttribute('aria-expanded', 'false');
+  await expect(newerCard.locator('.pull-chip')).toBeHidden();
+  await missionTitle(newerCard).click();
+  await expect(newerCard.locator('.pull-chip')).toBeVisible();
   await expect(newerCard.locator('.pull-chip')).toHaveText('#42Merged');
+  await expect(newerCard.getByRole('button', { name: 'Wrap-up' })).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('the palette offers to turn notifications on when browser permission is missing', async ({ page }) => {
@@ -192,21 +206,20 @@ test('short mission plans render in order with matching tracks', async ({ page, 
   const card = page.locator('[data-key="mission-1"]');
   await expect(card.locator('.track-name')).toHaveText(['Review', 'Fix', 'Final']);
   await expect(card.locator('.track > li[data-pos="past"]')).toHaveCount(0);
-  await expect(stage(card, 'Review').locator('button[data-job]')).toHaveCount(2);
+  await expect(jobDetails(card)).toHaveText([/^Review · /, /^Review · /]);
 
   data.missions[0].stage = 'final';
   await request.post('/__push', { data: { type: 'state', data } });
   data.missions[0].stages = ['final'];
   await request.post('/__push', { data: { type: 'state', data } });
   await expect(card.locator('.track-name')).toHaveText(['Final']);
-  await expect(stage(card, 'Final').locator('button[data-job]')).toHaveCount(2);
+  await expect(jobDetails(card)).toHaveText([/^Final · /, /^Final · /]);
 
-  // A language change streamed in after the mission is displayed renames the cached stage heading and the track together.
+  // A language change streamed in after the mission is displayed renames the stop in each row and the track together.
   await request.post('/api/language', { data: { language: 'ko' } });
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
   await expect(card.locator('.track-name')).toHaveText(['마무리']);
-  await expect(card.locator('.stage-groups h3.stage-name')).toHaveText(/^마무리/);
-  await expect(card.locator('.stage-groups h3.stage-name', { hasText: 'Final' })).toHaveCount(0);
+  await expect(jobDetails(card)).toHaveText([/^마무리 · /, /^마무리 · /]);
   await request.post('/api/language', { data: { language: 'en' } });
 });
 
@@ -214,50 +227,38 @@ test('a mission card names its lead the same way for Claude and Codex, and keeps
   const data = fixture();
   const card = page.locator('[data-key="mission-1"]');
   // A mission from before the lead was recorded takes it from its owning session.
-  await expect(card.locator('.mission-meta')).toContainText(/^Led by Claude · /);
+  await expect(card.locator('.mission-foot')).toHaveText('Claude · 10m · 2 jobs');
   await expect(card.locator('.mission-lead .agent-mark')).toHaveCount(1);
   data.missions[0].lead = 'codex';
   data.claude = data.claude.filter((session) => session.id !== data.missions[0].owner);
   await request.post('/__push', { data: { type: 'state', data } });
-  await expect(card.locator('.mission-meta')).toContainText(/^Led by Codex · /);
+  await expect(card.locator('.mission-foot')).toHaveText('Codex · 10m · 2 jobs');
   delete data.missions[0].lead;
   await request.post('/__push', { data: { type: 'state', data } });
-  await expect(card.locator('.mission-meta')).not.toContainText('Led by');
+  await expect(card.locator('.mission-foot')).toHaveText('10m · 2 jobs');
   await expect(card.locator('.mission-lead')).toHaveCount(0);
 });
 
-test('a mission with more than one job folds the busy stages it has moved past, and each stage folds on its own', async ({ page, request }) => {
+test('the lead and all jobs form one list ordered by stop, including busy past stops', async ({ page, request }) => {
   const data = fixture();
   data.missions[0].stages = ['plan', 'implement', 'cross-review'];
   data.missions[0].stage = 'cross-review';
   data.jobs = [
+    job({ id: 'cx-review-0', title: 'Review part 0', kind: 'review', missionStep: 2 }),
     ...Array.from({ length: 3 }, (_, at) => job({ id: `cx-plan-${at}`, title: `Plan part ${at}`, missionStep: 0, state: 'done', endedAt: NOW - 60_000 })),
     ...Array.from({ length: 4 }, (_, at) => job({ id: `cx-build-${at}`, title: `Build part ${at}`, missionStep: 1, state: 'done', endedAt: NOW - 60_000 })),
-    job({ id: 'cx-review-0', title: 'Review part 0', kind: 'review', missionStep: 2 }),
   ];
   await request.post('/__push', { data: { type: 'state', data } });
   const card = page.locator('[data-key="mission-1"]');
-  const plan = card.getByRole('button', { name: 'Plan, 3 jobs' });
-  const build = card.getByRole('button', { name: 'Build, 4 jobs' });
-  const review = card.getByRole('button', { name: 'Review, 1 job' });
-  // A passed stage of three jobs or fewer stays open; a busier one folds.
-  await expect(plan).toHaveAttribute('aria-expanded', 'true');
-  await expect(card.getByRole('button', { name: /Plan part 0/ })).toBeVisible();
-  await expect(build).toHaveAttribute('aria-expanded', 'false');
-  await expect(card.getByRole('button', { name: /Build part 0/ })).toBeHidden();
-  await expect(review).toHaveAttribute('aria-expanded', 'true');
-  await expect(card.getByRole('button', { name: /Review part 0/ })).toBeVisible();
+  await expect(card.locator('.job-row').first()).toHaveAttribute('data-session', 'lead-1');
+  await expect(card.locator('h3')).toHaveCount(0);
+  await expect(jobDetails(card)).toHaveText(['Plan', 'Plan', 'Plan', 'Build', 'Build', 'Build', 'Build', 'Review · Checking the data flow']);
+  for (const detail of await jobDetails(card).all()) await expect(detail).toBeVisible();
 
-  await build.click();
-  await expect(build).toHaveAttribute('aria-expanded', 'true');
-  await expect(card.getByRole('button', { name: /Build part 0/ })).toBeVisible();
-  await review.click();
-  await expect(card.getByRole('button', { name: /Review part 0/ })).toBeHidden();
-
-  // Two jobs are enough to fold.
-  data.jobs = data.jobs.slice(-2);
+  data.jobs = [data.jobs[0], data.jobs.at(-1)!];
   await request.post('/__push', { data: { type: 'state', data } });
-  await expect(card.getByRole('button', { name: 'Build, 1 job' })).toBeVisible();
+  await expect(jobDetails(card)).toHaveText(['Build', 'Review · Checking the data flow']);
+  await expect(card.locator('h3')).toHaveCount(0);
 });
 
 test('a quiet ended workload looks finished and the authenticated user can mark the mission done', async ({ page, request }) => {
@@ -278,12 +279,13 @@ test('a quiet ended workload looks finished and the authenticated user can mark 
   await expect(card.getByText('Looks finished', { exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Mission options' }).click();
   await page.getByRole('menuitem', { name: 'Mark Done' }).click();
-  await expect(card.locator('.mission-head .chip')).toHaveText('Done');
+  await expect(card.locator('.mission-head').getByText('Done', { exact: true })).toBeVisible();
   await expect(card.getByText('Looks finished', { exact: true })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Mission options' })).toHaveCount(0);
   // An ended mission starts collapsed, as in the app.
-  await card.getByRole('button', { name: 'Expand mission' }).click();
+  await missionTitle(card).click();
   await expect(card.locator('.track > li[data-pos="past"]')).toHaveCount(2);
+  await expect(card.locator('.mission-head .chip')).toHaveAccessibleName('Done');
   const calls = await (await request.get('/__requests')).json();
   expect(calls).toEqual([{ route: '/api/missions/mission-1', body: { done: true, outcome: 'Marked done on the board.' } }]);
 });
@@ -294,7 +296,8 @@ test('a finished mission keeps its wrap-up folded until its label opens it', asy
   await request.post('/__push', { data: { type: 'state', data } });
   // An ended mission starts collapsed; opened, it shows its outcome, and the wrap-up waits for its label.
   const card = page.locator('[data-key="mission-1"]');
-  await card.getByRole('button', { name: 'Expand mission' }).click();
+  await expect(missionTitle(card)).toHaveAttribute('aria-expanded', 'false');
+  await missionTitle(card).click();
   await expect(card.getByText('Shipped the board.')).toBeVisible();
   const wrapUp = card.getByRole('group', { name: 'Wrap-up' });
   const label = card.getByRole('button', { name: 'Wrap-up', exact: true });
@@ -315,11 +318,13 @@ test('a mission dropped with Stop Tracking can still be marked done, reopening i
   const card = page.locator('[data-key="mission-1"]');
   await card.getByRole('button', { name: 'Mission options' }).click();
   await page.getByRole('menuitem', { name: 'Stop Tracking' }).click();
-  await expect(card.locator('.mission-head .chip')).toHaveText('Abandoned');
+  await expect(card.locator('.mission-head').getByText('Abandoned', { exact: true })).toBeVisible();
+  await missionTitle(card).click();
+  await expect(card.locator('.mission-head .chip')).toHaveAccessibleName('Abandoned');
   await card.getByRole('button', { name: 'Mission options' }).click();
   await expect(page.getByRole('menuitem', { name: 'Stop Tracking' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Mark Done' }).click();
-  await expect(card.locator('.mission-head .chip')).toHaveText('Done');
+  await expect(card.locator('.mission-head .chip')).toHaveAccessibleName('Done');
   const calls = await (await request.get('/__requests')).json();
   expect(calls).toEqual([
     { route: '/api/missions/mission-1', body: { abandoned: true, outcome: 'Dismissed on the board.' } },
@@ -374,13 +379,13 @@ test('repeated stops keep jobs on their original round while the remaining plan 
   await request.post('/__push', { data: { type: 'state', data } });
   const card = page.locator('[data-key="mission-1"]');
   await expect(card.locator('.track-name')).toHaveText(['Build', 'Review', 'Fix', 'Review 2', 'Fix 2', 'Polish', 'Final']);
-  await expect(stage(card, 'Review').locator('button[data-job="cx-build"]')).toHaveCount(1);
-  await expect(stage(card, 'Review 2').locator('button[data-job="cx-question"]')).toHaveCount(1);
+  await expect(card.locator('button[data-job="cx-build"] .job-row-text > span')).toHaveText(/^Review · /);
+  await expect(card.locator('button[data-job="cx-question"] .job-row-text > span')).toHaveText(/^Review 2 · /);
   await expect(card.locator('.track > li[data-pos="now"] .track-name')).toHaveText('Fix 2');
   data.missions[0].stages = [...data.missions[0].stages.slice(0, 5), 'final', 'cross-review'];
   await request.post('/__push', { data: { type: 'state', data } });
   await expect(card.locator('.track-name')).toHaveText(['Build', 'Review', 'Fix', 'Review 2', 'Fix 2', 'Final', 'Review 3']);
-  await expect(stage(card, 'Review 2').locator('button[data-job="cx-question"]')).toHaveCount(1);
+  await expect(card.locator('button[data-job="cx-question"] .job-row-text > span')).toHaveText(/^Review 2 · /);
 });
 
 test('question drafts and focus survive stream updates and a reconnect', async ({ page, request }) => {
@@ -1141,16 +1146,23 @@ test('each project has its own instructions page', async ({ page, request }) => 
 test('a mission\'s preset can be chosen from its options menu', async ({ page, request }) => {
   const mission = page.locator('.mission[data-state="active"]').first();
   const options = mission.getByRole('button', { name: 'Mission options' });
-  // The default preset goes unnamed.
-  await expect(mission.locator('.mission-meta')).not.toContainText('Economy');
+  const menu = page.getByRole('menu', { name: 'Mission options' });
+  const presets = page.getByRole('menuitem', { name: 'Model Preset' });
   await options.click();
-  await mission.getByRole('menuitemradio', { name: 'Economy' }).click();
-  await expect(mission.locator('.mission-meta')).toContainText('Economy');
-  // The menu stays usable after a preset change, and the choice shows.
+  await expect(menu).not.toContainText('Economy');
+  await presets.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('menuitemradio', { name: 'Economy' }).click();
+  await lastBody(request, '/api/missions/mission-1').toEqual({ preset: 'economy' });
+  // The menu stays usable after a preset change, and the choice shows before opening the submenu.
   await options.click();
-  await expect(mission.getByRole('menuitemradio', { name: 'Economy' })).toHaveAttribute('aria-checked', 'true');
-  await mission.getByRole('menuitemradio', { name: 'Default' }).click();
-  await expect(mission.locator('.mission-meta')).not.toContainText('Economy');
+  await expect(menu).toContainText('Economy');
+  await presets.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Economy' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('menuitemradio', { name: 'Default' }).click();
+  await lastBody(request, '/api/missions/mission-1').toEqual({ preset: null });
+  await options.click();
+  await expect(menu).not.toContainText('Economy');
   const calls = await (await request.get('/__requests')).json();
   const sent = calls.filter((call: { route: string }) => call.route.startsWith('/api/missions/')).map((call: { body: unknown }) => call.body);
   expect(sent.slice(-2)).toEqual([{ preset: 'economy' }, { preset: null }]);
@@ -1161,18 +1173,69 @@ const settle = (page: Page) => page.evaluate(() => Promise.all(document.getAnima
   .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
   .map((animation) => animation.finished)));
 
-test('the live Overview has no endless animations during active work', async ({ page, request }) => {
+test('only working status icons turn on the live Overview, and only without reduced motion', async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await request.post('/__push', { data: { type: 'job', data: { id: 'cx-question', state: 'running', waiting: null } } });
   const mission = page.locator('[data-key="mission-1"]');
-  await expect(mission.locator('.mission-head .chip[data-state="running"]')).toBeVisible();
+  await expect(mission.locator('.mission-head .chip')).toHaveCount(0);
   await expect(mission.locator('.track > li[data-pos="now"]')).toBeVisible();
   await expect(page.locator('.nav-dot[data-state="working"]')).toBeVisible();
   await expect(page.getByText('Live', { exact: true })).toBeVisible();
   await settle(page);
-  expect(await page.evaluate(() => document.getAnimations()
+  const loops = () => page.evaluate(() => document.getAnimations()
     .filter((animation) => animation.effect?.getTiming().iterations === Infinity)
-    .map((animation) => (animation as CSSAnimation).animationName))).toEqual([]);
+    .map((animation) => {
+      const target = (animation.effect as KeyframeEffect).target;
+      return [(animation as CSSAnimation).animationName, target?.matches(':is(.status-icon, .chip):is([data-state="working"], [data-state="running"]) svg')];
+    }));
+  const spinning = await loops();
+  expect(spinning.length).toBeGreaterThan(0);
+  for (const loop of spinning) expect(loop).toEqual(['spin', true]);
+  await expect(mission.locator('[data-job="cx-build"] .status-icon svg')).toHaveCSS('animation-name', 'spin');
+  await expect(page.locator('.agent-card[data-agent="codex"] .chip svg')).toHaveCSS('animation-name', 'spin');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await loops()).toEqual([]);
+});
+
+test('an app-led mission folds its track into steps and keeps the conversation in its menu', async ({ page, request }) => {
+  const data = fixture();
+  Object.assign(data.missions[0], { owner: 'app-session', lead: 'claude', stages: ['implement', 'cross-review', 'final'], stage: 'cross-review', preset: 'best' });
+  data.leads = [lead({ latest: 'Checking the release checklist.' })];
+  data.jobs[0].missionStep = 0;
+  data.jobs[1] = job({ id: 'cx-review', kind: 'review', title: 'Review the board', phase: 'Reading the changes', missionStep: 1 });
+  await request.post('/__push', { data: { type: 'state', data } });
+  const card = page.locator('[data-key="mission-1"]');
+  await expect(card.locator('.job-row').first()).toContainText('Lead · Opus 5.5');
+  await expect(card.locator('.job-row').first()).toContainText('Checking the release checklist.');
+  await expect(jobDetails(card)).toHaveText(['Build · Checking the data flow', 'Review · Reading the changes']);
+  await expect(card.locator('.mission-head .chip')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await settle(page);
+
+  // Inspect the destination on the first frame so a busy machine cannot miss the motion.
+  const toggle = (selector: string) => card.evaluate(async (card, selector) => {
+    card.querySelector<HTMLButtonElement>('.mission-head button.title')!.click();
+    await new Promise(requestAnimationFrame);
+    return [...card.querySelectorAll(selector)].map((part) => part.getAnimations().some((animation) =>
+      (animation.effect as KeyframeEffect).getKeyframes().some((key) => 'transform' in key)));
+  }, selector);
+  const folded = '.mission-steps .track-segment, .mission-step-label';
+  expect(await toggle(folded)).toEqual([true, true, true, true]);
+  await settle(page);
+  await expect(card.locator('.mission-step-label')).toHaveText('Review');
+  const steps = card.locator('.mission-steps .track-segment');
+  expect(await steps.evaluateAll((steps) => steps.map((step) => [step.clientWidth, step.clientHeight]))).toEqual([[6, 6], [16, 6], [6, 6]]);
+  expect(await toggle('.track .track-segment, .track [data-current] .track-name')).toEqual([true, true, true, true]);
+  await settle(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await toggle(folded)).toEqual([false, false, false, false]);
+  await card.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Mission options' });
+  await expect(menu.locator('.menu-label')).toHaveText(['Opus 5.5 · Best', '24,000 tokens · Crew']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Open Conversation', 'Mark Done', 'Stop Tracking', 'Model Preset']);
+  await menu.getByRole('menuitem', { name: 'Open Conversation' }).click();
+  await expect(page.getByRole('dialog', { name: 'Split the release checklist' })).toBeVisible();
+  await expect(missionTitle(card)).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('Welcome settles out when it closes, as Settings does', async ({ page }) => {
@@ -1215,7 +1278,8 @@ test('entrances let go once played, so a mission\'s menu opens above the cards a
     .map((animation) => `${(animation as CSSAnimation).animationName} on ${(animation.effect as KeyframeEffect).target?.className}`))).toEqual([]);
   const mission = page.locator('[data-key="mission-1"]');
   await mission.getByRole('button', { name: 'Mission options' }).click();
-  const last = mission.getByRole('menuitemradio', { name: 'Best' });
+  await page.getByRole('menuitem', { name: 'Model Preset' }).click();
+  const last = page.getByRole('menuitemradio', { name: 'Best' });
   await settle(page);
   await last.scrollIntoViewIfNeeded();
   // A click lands on the item itself, not on a later card painted over it.
@@ -1914,8 +1978,7 @@ test('a round lock survives reopening and errors can retry', async ({ page, requ
 test('mission notes show when expanded', async ({ page }) => {
   const card = page.locator('[data-key="mission-1"]');
   await expect(card.getByText('Keep keyboard navigation available.')).toBeVisible();
-  await card.getByRole('button', { name: 'Collapse mission' }).click();
-  // A closed body stays mounted so it can animate; it is hidden, not removed.
+  await missionTitle(card).click();
   await expect(card.getByText('Keep keyboard navigation available.')).toBeHidden();
 });
 
@@ -2101,8 +2164,9 @@ test('a Codex lead session is shown as Codex\'s, on its card, in Needs You and i
   const data = fixture();
   Object.assign(data.claude[1], { host: 'codex', state: 'waiting', waitingFor: 'Codex needs your permission to use Bash', waitingId: 'w-3', ask: { tool: 'Bash', input: 'git push' } });
   await request.post('/__push', { data: { type: 'state', data } });
-  await expect(page.locator('.agent-card[data-agent="codex"] .caption')).toContainText('Lead');
-  await expect(page.locator('.agent-card[data-agent="codex"] .agent-activity')).toContainText('1 active session');
+  const codex = page.locator('.agent-card[data-agent="codex"]');
+  await expect(codex).not.toContainText('Lead');
+  await expect(codex.locator('.agent-card-head .agent-activity')).toHaveText('1 active session · 2 active jobs');
   await needsYou(page);
   const card = page.locator('article[data-session="lead-2"]');
   await expect(card.locator('.need-title')).toHaveText('Other project');
@@ -2116,7 +2180,7 @@ test('a Codex lead session is shown as Codex\'s, on its card, in Needs You and i
   // A desktop thread opens in Codex as a Claude desktop session opens in Claude; the terminal one keeps the hint.
   const thread = 'e97eb8b4-b9ff-4551-b625-3c06c77253c7';
   data.claude.push({ ...data.claude[1], id: thread, desktopId: thread, waitingId: 'w-4', title: 'Codex desktop' });
-  // With no Claude session open, Claude's card no longer says Lead, as Codex's does not without one.
+  // With no Claude session open, only Codex has activity to show.
   data.claude = data.claude.filter((session) => session.host === 'codex');
   await request.post('/__push', { data: { type: 'state', data } });
   const desktop = page.locator(`article[data-session="${thread}"]`);
@@ -2125,8 +2189,8 @@ test('a Codex lead session is shown as Codex\'s, on its card, in Needs You and i
   await expect(card.getByRole('button', { name: 'Open in Codex' })).toHaveCount(0);
   await expect(card.getByText('Answer in Codex.')).toBeVisible();
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: 'Overview' }).filter({ visible: true }).click();
-  await expect(page.locator('.agent-card[data-agent="claude"] .caption')).not.toContainText('Lead');
-  await expect(page.locator('.agent-card[data-agent="codex"] .caption')).toContainText('Lead');
+  await expect(page.locator('.agent-card[data-agent="claude"] .agent-activity')).toHaveCount(0);
+  await expect(codex.locator('.agent-activity')).toHaveText('2 active sessions · 2 active jobs');
 });
 
 test('a waiting Claude session shows what it asks, opens in Claude, and opens its panel from the card', async ({ page, request }, testInfo) => {
@@ -2177,11 +2241,34 @@ test('the panel resizes from its edge and keeps the width', async ({ page }) => 
 
 test('a closed mission opens from a click anywhere on it and closes from its title row', async ({ page }) => {
   const card = page.locator('[data-key="mission-1"]');
-  await card.getByRole('button', { name: 'Collapse mission' }).click();
+  const title = card.getByRole('button', { name: 'Make the agent board a desktop app', exact: true });
+  const head = card.locator('.mission-head');
+  const position = () => head.evaluate((head) => [head, head.querySelector('.mission-lead')!, head.querySelector('button.title')!].map((element) => {
+    const { x, y, height } = element.getBoundingClientRect();
+    return { x, y, height };
+  }));
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await expect(head).toHaveCSS('height', '28px');
+  await expect(head.getByRole('img', { name: 'Needs you' })).toHaveAttribute('title', 'Needs you');
+  await expect(head.locator('.chip')).toHaveText('');
+  await expect(head.locator('.chip')).toHaveCSS('width', '28px');
+  await expect(head.locator('.chip')).toHaveCSS('height', '28px');
+  const current = card.locator('.track [data-pos="now"]');
+  const warning = await current.locator('.track-segment').evaluate((part) => getComputedStyle(part).backgroundColor);
+  const ink = await current.locator('.track-name').evaluate((name) => getComputedStyle(name).color);
+  const open = await position();
+  expect(open[2].x - open[1].x - (await head.locator('.mission-lead').boundingBox())!.width).toBe(10);
+  await title.press('Enter');
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
   await expect(card.locator('.track')).toBeHidden();
-  await card.locator('.mission-meta').click();
+  await expect(card.locator('.mission-foot')).toBeHidden();
+  await expect(head.getByText('Needs you', { exact: true })).toBeVisible();
+  await expect(head.locator('.mission-steps [data-pos="now"] .track-segment')).toHaveCSS('background-color', warning);
+  await expect(head.locator('.mission-step-label')).toHaveCSS('color', ink);
+  expect(await position()).toEqual(open);
+  await card.click({ position: { x: 8, y: 24 } });
   await expect(card.locator('.track')).toBeVisible();
-  await card.locator('.mission-heading').click();
+  await card.locator('.mission-lead').click();
   await expect(card.locator('.track')).toBeHidden();
 });
 
@@ -2204,7 +2291,7 @@ test('History and Activity pair their cards on a wide page, each column stacked 
   const [first, beside, below] = ['a', 'b', 'c'].map((id) => page.locator(`[data-key="ended-${id}"]`));
   const top = async (card: Locator) => (await card.boundingBox())!.y;
   const before = [await top(beside), await top(below)];
-  await first.getByRole('button', { name: 'Expand mission' }).click();
+  await missionTitle(first).click();
   await expect(first.locator('.track')).toBeVisible();
   expect(await top(beside)).toBe(before[0]);
   expect(await top(below)).toBeGreaterThan(before[1]);
@@ -2243,10 +2330,11 @@ test('a finished-looking mission is marked done from its menu, and a dropped one
   await expect(card.getByText('Looks finished', { exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Mission options' }).click();
   await page.getByRole('menuitem', { name: 'Mark Done' }).click();
-  await expect(card.locator('.mission-head .chip')).toHaveText('Done');
+  await expect(card.locator('.mission-head').getByText('Done', { exact: true })).toBeVisible();
   data.missions[0] = { ...data.missions[0], state: 'abandoned', endedAt: NOW };
   await request.post('/__push', { data: { type: 'state', data } });
-  await card.getByRole('button', { name: 'Expand mission' }).click();
+  await expect(card.locator('.mission-head').getByText('Abandoned', { exact: true })).toBeVisible();
+  await missionTitle(card).click();
   await expect(card.locator('.track > li[data-pos="stopped"] .track-name')).toHaveText('Review');
   await expect(card.locator('.track > li[data-current]')).toHaveCount(1);
 });
@@ -2659,7 +2747,7 @@ test.describe('leads started from the board', () => {
     expect(await paste('', 'image.png')).toBe(false);
   });
 
-  test('an idle lead whose card has gone opens from search, and an ended mission\'s title opens its lead', async ({ page, request }) => {
+  test('an idle lead whose card has gone opens from search, and an ended mission opens its lead from the menu', async ({ page, request }) => {
     const data = fixture();
     data.leads = [lead({ state: 'idle', activeAt: NOW - 48 * 3_600_000 })];
     await request.post('/__push', { data: { type: 'state', data } });
@@ -2673,9 +2761,15 @@ test.describe('leads started from the board', () => {
     await expect(panel).toHaveCount(0);
     Object.assign(data.missions[0], { owner: 'app-session', state: 'done', endedAt: NOW });
     await request.post('/__push', { data: { type: 'state', data } });
-    const title = page.locator('[data-key="mission-1"]').getByRole('heading').getByRole('button');
-    await title.focus();
+    const card = page.locator('[data-key="mission-1"]');
+    const title = missionTitle(card);
+    await expect(title).toHaveAttribute('aria-expanded', 'false');
     await title.press('Enter');
+    await expect(title).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toHaveCount(0);
+    await card.getByRole('button', { name: 'Mission options' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Mark Done' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Open Conversation' }).click();
     await expect(panel).toBeVisible();
   });
 
@@ -2691,11 +2785,14 @@ test.describe('leads started from the board', () => {
     await request.post('/__push', { data: { type: 'state', data } });
     await request.post('/__push', { data: { type: 'leadEntry', data: { id: 'ld-1', entry: { seq: 1, at: NOW, kind: 'approval', approvalId: 'ask-1', tool: 'Bash', detail: approval.detail } } } });
     const card = page.locator('[data-key="mission-1"]');
-    await expect(card.locator('.mission-meta')).toContainText('Led by Claude · Opus 5.5');
+    const row = card.getByRole('button', { name: /Lead · Opus 5.5/ });
+    await expect(row).toBeVisible();
+    await expect(card.locator('.mission-head .chip')).toHaveAccessibleName('Needs you');
+    await expect(card.locator('.mission-foot')).toHaveText('Claude · 10m · 1 job');
     await expect(card).toContainText('Asks to run git merge crew-cx-build');
     await expect(page.getByText('Hook copy')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '1 request needs your attention' })).toBeVisible();
-    await card.locator('.mission-meta').click();
+    await row.click();
     const panel = page.getByRole('dialog', { name: 'Split the release checklist' });
     await expect(panel.getByText('git merge crew-cx-build', { exact: true })).toBeVisible();
     await panel.getByRole('button', { name: 'Allow', exact: true }).click();

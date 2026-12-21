@@ -960,8 +960,9 @@ struct ProjectSidebar: View {
     @State private var choosingIcon: String?
     /// The project whose right-click menu is open.
     @State private var menuTarget: String?
-    /// The pinned All Projects list's own height, measured, since a List does not size to its rows.
-    @State private var allProjectsHeight: CGFloat?
+    /// The fixed list's own height, measured, since a List does not size to its rows. Its top inset is the title bar's
+    /// safe area, which lies outside the frame: counting it left that much empty space under the rows.
+    @State private var fixedHeight: CGFloat?
     /// Which ends of the project list have rows scrolled past them, and so fade.
     @State private var fadedEdges = ScrollEdges(top: false, bottom: false)
     struct ScrollEdges: Equatable { var top: Bool; var bottom: Bool }
@@ -975,24 +976,25 @@ struct ProjectSidebar: View {
             get: { store.project },
             set: { path in store.project = path ?? "" }
         )
+        let pinned = store.pinnedProjects
+        // Pinned projects leave the scrolling list, so each project is in one place and one row is selected.
+        let rest = projects.filter { !pinned.contains($0) }
         VStack(spacing: 0) {
-            // All Projects stays put while the projects scroll; a list of its own keeps the system's selected-row look.
+            // All Projects and the pinned projects stay put while the rest scroll; a list of their own keeps the
+            // system's selected-row look.
             List(selection: selection) {
                 Label("All Projects", systemImage: "square.stack").tag("")
-            }
-            .listStyle(.sidebar)
-            .scrollDisabled(true)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, height in
-                allProjectsHeight = height
-            }
-            .frame(height: allProjectsHeight)
-            List(selection: selection) {
-                let pinned = store.pinnedProjects
-                // Pinned projects leave the list below, so each project is in one place and one row is selected.
-                let rest = projects.filter { !pinned.contains($0) }
                 if !pinned.isEmpty {
                     Section("Pinned") { ForEach(pinned, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: true) } }
                 }
+            }
+            .listStyle(.sidebar)
+            .scrollDisabled(true)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.bottom } action: { _, height in
+                fixedHeight = height
+            }
+            .frame(height: fixedHeight)
+            List(selection: selection) {
                 if !rest.isEmpty {
                     Section("Projects") { ForEach(rest, id: \.self) { row($0, among: projects, waiting: waiting, working: working, pinned: false) } }
                 }
@@ -1157,8 +1159,14 @@ private struct ProjectRow: View {
     @Environment(\.backgroundProminence) private var prominence
     var body: some View {
         HStack(spacing: Space.s) {
-            // Outlined and in one color, as in the icon picker, whatever the list asks for.
-            Label(name, systemImage: icon).symbolVariant(.none).symbolRenderingMode(.monochrome)
+            // Outlined and in one color, as in the icon picker, whatever the list asks for. The color is set here rather
+            // than left to the sidebar, whose blended icon color the list's fade mask erased.
+            Label {
+                Text(name)
+            } icon: {
+                Image(systemName: icon).symbolVariant(.none).symbolRenderingMode(.monochrome)
+                    .foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            }
             if waiting || working {
                 Spacer(minLength: 0)
                 // White on the selected row's accent, as the Settings sidebar's update dot turns.

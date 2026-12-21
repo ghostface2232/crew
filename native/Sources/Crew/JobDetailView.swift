@@ -51,7 +51,7 @@ struct JobDetailView: View {
         .safeAreaBar(edge: .top) {
             let header = current ?? job
             DetailHeader(title: header?.title, subtitle: header?.isActive == true ? header?.phase : nil, scrolled: scrolled, close: store.closeDetail) {
-                if let header { StatusLabel(state: header.stalled ? "stalled" : header.state, title: header.status) }
+                if let header { StatusBadge(state: header.stalled ? "stalled" : header.state, title: header.status) }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -440,7 +440,7 @@ struct SessionDetailView: View {
         .safeAreaBar(edge: .top) {
             DetailHeader(title: session?.title, subtitle: session.flatMap { $0.state == "working" ? $0.phase : nil }, scrolled: scrolled, close: store.closeDetail) {
                 if let session {
-                    StatusLabel(state: session.stalled ? "stalled" : session.state, title: session.stalled ? String(localized: "May be stuck") : localizedCrewLabel(session.state.capitalized))
+                    StatusBadge(state: session.stalled ? "stalled" : session.state, title: session.stalled ? String(localized: "May be stuck") : localizedCrewLabel(session.state.capitalized))
                 }
             }
         }
@@ -486,7 +486,7 @@ struct SessionDetailView: View {
                     HStack(spacing: Space.ml) {
                         Text(mission.title).font(Typeface.callout).lineLimit(2)
                         Spacer(minLength: WorkspaceStyle.rowSpacer)
-                        StatusLabel(state: mission.state == "active" ? "running" : mission.state, title: localizedCrewLabel(mission.state.capitalized))
+                        StatusBadge(state: mission.state == "active" ? "running" : mission.state, title: localizedCrewLabel(mission.state.capitalized))
                     }
                 }
             }

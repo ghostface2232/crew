@@ -14,7 +14,7 @@ struct AgentMark: View {
 struct StatusLabel: View {
     let state: String
     var title: String? = nil
-    /// An active mission's chip and a working agent's turn; a turning symbol on every running row would be restless.
+    /// Whether the symbol turns, for work under way.
     var spins = false
     var symbol: String {
         switch state {
@@ -39,6 +39,22 @@ struct StatusLabel: View {
     }
     var body: some View {
         Label { Text(title ?? localizedCrewLabel(state.capitalized)) } icon: { StatusSymbol(name: symbol, color: color, spins: spins) }.chip(color, insets: Chip.symbolInsets)
+    }
+}
+
+/// A status as its symbol alone on a round tint of its color, as every card and panel shows one; the title is its
+/// tooltip and what VoiceOver reads.
+struct StatusBadge: View {
+    let state: String
+    let title: String
+    var body: some View {
+        let label = StatusLabel(state: state)
+        // Work under way turns, as a row's status symbol does.
+        StatusSymbol(name: label.symbol, color: label.color, spins: ["running", "working", "active"].contains(state))
+            .font(Typeface.chip)
+            .frame(width: IconButton.diameter, height: IconButton.diameter)
+            .background(Palette.chip(label.color), in: Circle())
+            .help(title).accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 }
 
@@ -165,8 +181,9 @@ struct StatusIcon: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let label = StatusLabel(state: state)
-        Image(systemName: label.symbol).font(Typeface.body).foregroundStyle(label.color.ink(scheme))
-            .help(title).accessibilityLabel(title)
+        // Work under way turns, as on the agent cards; the turn is the render server's, so many rows cost nothing.
+        StatusSymbol(name: label.symbol, color: label.color, spins: state == "running" || state == "working")
+            .font(Typeface.body).help(title).accessibilityLabel(title)
     }
 }
 
@@ -567,11 +584,13 @@ struct JobRow: View {
     var selected = false
     var first = false
     var showsKind = true
+    /// The mission stop the job ran in, said first on a mission's card in place of a heading over its stage.
+    var stage: String? = nil
     let store: CrewStore
     var open: () -> Void
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let detail = [showsKind ? job.kindTitle : job.debate != nil ? String(localized: "Debate") : job.ask == true ? String(localized: "Question") : nil, job.error?.message ?? (job.isActive ? job.phase : nil),
+        let detail = [stage, showsKind ? job.kindTitle : job.debate != nil ? String(localized: "Debate") : job.ask == true ? String(localized: "Question") : nil, job.error?.message ?? (job.isActive ? job.phase : nil),
                       job.runsApp == true ? String(localized: "Runs the app") : nil, job.exclusive == true ? String(localized: "Runs alone") : nil]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         Button(action: open) {
@@ -598,6 +617,43 @@ struct JobRow: View {
         .accessibilityElement(children: .combine)
         // The mark is decorative to VoiceOver, so the agent it shows is read here.
         .accessibilityValue(agentName(job.agent))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A lead Crew runs, as the first row of its mission: what it is doing, opening its conversation.
+struct AppLeadRow: View {
+    let lead: AppLead
+    var selected = false
+    var first = false
+    let store: CrewStore
+    var body: some View {
+        let title = [String(localized: "Lead"), store.state.modelName(of: lead)].compactMap { $0 }.joined(separator: " · ")
+        Button { store.toggleLead(lead.id) } label: {
+            HStack(spacing: Space.l) {
+                HStack(spacing: WorkspaceStyle.rowMarkGap) {
+                    AgentMark(agent: lead.host, size: MarkSize.row).frame(width: WorkspaceStyle.iconColumn)
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(title).font(Typeface.bodyStrong).foregroundStyle(.primary).lineLimit(1)
+                        // A new line swaps in over the old one rather than cutting to it.
+                        ZStack(alignment: .leading) {
+                            if !lead.line.isEmpty {
+                                Text(lead.line).font(Typeface.caption).foregroundStyle(.secondary).lineLimit(1).id(lead.line).transition(.wordSwap(anchor: .leading))
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: WorkspaceStyle.rowSpacer)
+                ElapsedText(store: store, start: lead.startedAt, end: lead.isOpen ? nil : lead.activeAt).monospacedDigit().font(Typeface.caption).foregroundStyle(.secondary)
+                    .frame(minWidth: WorkspaceStyle.elapsedColumn, alignment: .trailing)
+                StatusIcon(state: lead.status, title: lead.statusTitle)
+                Image(systemName: "chevron.right").font(Typeface.micro).foregroundStyle(.tertiary)
+            }
+            .listRowContents()
+        }.buttonStyle(WorkspacePressStyle())
+        .listRow(selected: selected, first: first)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(agentName(lead.host))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

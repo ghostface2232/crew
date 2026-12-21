@@ -102,7 +102,12 @@ struct LeadChoice: Codable, Sendable, Equatable {
     var model: String?
     var effort: String?
 }
-struct LeadHost: Codable, Sendable, Equatable { var available: Bool; var models: [ModelChoice]; var defaultEffort: String? }
+struct LeadHost: Codable, Sendable, Equatable {
+    var available: Bool
+    var models: [ModelChoice]
+    var defaultEffort: String?
+    var defaultModel: String?
+}
 let leadHostOrder = ["codex", "claude"]
 
 /// A model as its host's list names it, or "Opus 5.5" for a Claude model ID, which no list has.
@@ -135,7 +140,8 @@ extension BoardState {
     }
     /// A choice in one line after its host's name: "Opus 5.5 · High".
     func detail(of choice: LeadChoice) -> String {
-        [choice.model.map { Crew.modelName($0, among: leadModels(choice.host)) } ?? String(localized: "Default model"),
-         choice.effort.map { localizedCrewLabel($0.capitalized) }].compactMap { $0 }.joined(separator: " · ")
+        let model = choice.model ?? leadHosts?[choice.host]?.defaultModel
+        return [model.map { Crew.modelName($0, among: leadModels(choice.host)) } ?? String(localized: "Default model"),
+                choice.effort.map { localizedCrewLabel($0.capitalized) }].compactMap { $0 }.joined(separator: " · ")
     }
 }

@@ -283,6 +283,7 @@ private struct PickerRow: View {
     let title: String
     var symbol: String? = nil
     var selected = false
+    var note: String? = nil
     let pick: () -> Void
     @State private var hovered = false
     var body: some View {
@@ -290,6 +291,7 @@ private struct PickerRow: View {
             HStack(spacing: Space.m) {
                 if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).frame(width: WorkspaceStyle.iconColumn) }
                 Text(title).lineLimit(1)
+                if let note { Text(note).font(Typeface.caption).foregroundStyle(.secondary).fixedSize() }
                 Spacer(minLength: WorkspaceStyle.rowSpacer)
                 if selected { Image(systemName: "checkmark").font(Symbol.control) }
             }
@@ -298,6 +300,7 @@ private struct PickerRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovered = $0 }
+        .accessibilityLabel(Text([title, note].compactMap { $0 }.joined(separator: ", ")), isEnabled: note != nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -332,20 +335,22 @@ struct LeadPicker: View {
     let hosts: [String: LeadHost]
     let choice: LeadChoice?
     let choose: (LeadChoice) -> Void
-    private var models: [ModelChoice] { choice.flatMap { hosts[$0.host]?.models } ?? [] }
-    /// Because the host's default model is unknown, offer only efforts shared by all models that support effort.
-    static func efforts(_ model: String?, among models: [ModelChoice]) -> [String] {
-        if let model { return models.first { $0.id == model }?.efforts ?? [] }
+    static func efforts(_ model: String?, among models: [ModelChoice], defaultModel: String? = nil) -> [String] {
+        if let model = model ?? defaultModel { return models.first { $0.id == model }?.efforts ?? [] }
+        // An unknown default can be any model, so offer only efforts shared by those that support effort.
         let taking = models.filter { $0.efforts?.isEmpty == false }
         return (taking.first?.efforts ?? []).filter { effort in taking.allSatisfy { $0.efforts?.contains(effort) == true } }
     }
     static func defaultEffort(_ choice: LeadChoice, hosts: [String: LeadHost]) -> String? {
         guard let host = hosts[choice.host] else { return nil }
-        return choice.model == nil ? host.defaultEffort : host.models.first { $0.id == choice.model }?.defaultEffort
+        let model = choice.model ?? host.defaultModel
+        let effort = host.models.first { $0.id == model }?.defaultEffort
+        return choice.model == nil ? effort ?? host.defaultEffort : effort
     }
     /// A new model drops an effort it does not take.
-    static func choice(_ current: LeadChoice, model: String?, among models: [ModelChoice]) -> LeadChoice {
-        LeadChoice(host: current.host, model: model, effort: current.effort.flatMap { efforts(model, among: models).contains($0) ? $0 : nil })
+    static func choice(_ current: LeadChoice, model: String?, among models: [ModelChoice], defaultModel: String? = nil) -> LeadChoice {
+        LeadChoice(host: current.host, model: model == defaultModel ? nil : model,
+                   effort: current.effort.flatMap { efforts(model, among: models, defaultModel: defaultModel).contains($0) ? $0 : nil })
     }
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
@@ -361,18 +366,26 @@ struct LeadPicker: View {
                 }
             }
             if let choice {
+                let host = hosts[choice.host]
+                let models = host?.models ?? []
+                let defaultModel = host?.defaultModel
                 section(String(localized: "Model")) {
                     ScrollView {
                         VStack(spacing: 0) {
-                            PickerRow(title: String(localized: "Default model"), selected: choice.model == nil) { choose(Self.choice(choice, model: nil, among: models)) }
+                            if defaultModel == nil {
+                                PickerRow(title: String(localized: "Default model"), selected: choice.model == nil) { choose(Self.choice(choice, model: nil, among: models)) }
+                            }
                             ForEach(models) { model in
-                                PickerRow(title: model.name, selected: model.id == choice.model) { choose(Self.choice(choice, model: model.id, among: models)) }
+                                PickerRow(title: model.name, selected: model.id == (choice.model ?? defaultModel),
+                                          note: model.id == defaultModel ? String(localized: "Default") : nil) {
+                                    choose(Self.choice(choice, model: model.id, among: models, defaultModel: defaultModel))
+                                }
                             }
                         }
                     }
                     .frame(maxHeight: WorkspaceStyle.leadPickerListHeight).fixedSize(horizontal: false, vertical: true)
                 }
-                let efforts = Self.efforts(choice.model, among: models)
+                let efforts = Self.efforts(choice.model, among: models, defaultModel: defaultModel)
                 if !efforts.isEmpty {
                     Divider()
                     EffortBar(efforts: efforts, value: choice.effort, fallback: Self.defaultEffort(choice, hosts: hosts)) { choose(LeadChoice(host: choice.host, model: choice.model, effort: $0)) }

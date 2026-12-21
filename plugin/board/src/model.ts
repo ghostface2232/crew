@@ -258,8 +258,10 @@ export const leadModel = (lead: AppLead, state: Pick<BoardState, 'leadHosts'>) =
   modelName(lead.resolvedModel ?? lead.model, state.leadHosts?.[lead.host]?.models);
 export const effortName = (effort: string) => t(effort.charAt(0).toUpperCase() + effort.slice(1));
 /** A choice in one line after its host's name: "Opus 5.5 · High". */
-export const choiceDetail = (choice: LeadChoice, state: Pick<BoardState, 'leadHosts'>) =>
-  [modelName(choice.model, state.leadHosts?.[choice.host]?.models) ?? t('Default model'), choice.effort && effortName(choice.effort)].filter(Boolean).join(' · ');
+export const choiceDetail = (choice: LeadChoice, state: Pick<BoardState, 'leadHosts'>) => {
+  const host = state.leadHosts?.[choice.host];
+  return [modelName(choice.model ?? host?.defaultModel, host?.models) ?? t('Default model'), choice.effort && effortName(choice.effort)].filter(Boolean).join(' · ');
+};
 /**
  * The folder name; when another project shares it, as many parent folders as tell them apart.
  * Paths may be POSIX or Windows, since the daemon reports them as its own platform writes them. Names that differ

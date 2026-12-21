@@ -474,7 +474,7 @@ const fallbackClaudeModels = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus',
   .map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS }));
 
 /**
- * Cached default efforts and Claude's model choices, refreshed on state reads (at most every 10 minutes) or
+ * Cached lead defaults and Claude's model choices, refreshed on state reads (at most every 10 minutes) or
  * when the user picks a lead (at most once a minute), and broadcast to clients on changes.
  */
 const leadEfforts: Record<'codex' | 'claude', LeadEfforts> = { codex: { models: {} }, claude: { models: {} } };
@@ -499,6 +499,7 @@ function leadHosts(live: Config) {
   const host = (id: 'codex' | 'claude', models: ModelChoice[]) => ({
     available: installedLeadBin(live[id].bin),
     models: models.map((model) => ({ ...model, defaultEffort: leadEfforts[id].models[model.id] })),
+    defaultModel: models.find((model) => model.id === leadEfforts[id].defaultModel)?.id,
     defaultEffort: leadEfforts[id].effort,
   });
   return { codex: host('codex', codexModels()), claude: host('claude', leadEfforts.claude.choices ?? fallbackClaudeModels) };

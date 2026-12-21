@@ -9,8 +9,9 @@ import { agentCommand, CLAUDE_EFFORTS, VERSION } from './config.ts';
 import { killProcessTree, RpcPeer } from './rpc.ts';
 import type { ModelChoice } from './tiers.ts';
 
-/** A host's default effort for its default model, per-model defaults, and model choices when supplied. */
+/** A host's default model and effort, per-model effort defaults, and model choices when supplied. */
 export interface LeadEfforts {
+  defaultModel?: string;
   effort?: string;
   models: Record<string, string>;
   choices?: ModelChoice[];
@@ -51,15 +52,26 @@ export async function codexEfforts(bin: string): Promise<LeadEfforts> {
       peer.request('model/list', {}, TIMEOUT_MS),
     ]);
     const all = named(read?.config?.model_reasoning_effort);
+    const configuredModel = named(read?.config?.model);
     const models: Record<string, string> = {};
+    let listedDefault: string | undefined;
     let first: string | undefined;
     for (const model of Array.isArray(list?.data) ? list.data : []) {
+      const id = named(model?.id);
+      if (!id) continue;
+      if (model.isDefault === true) listedDefault ??= id;
       const effort = all ?? named(model?.defaultReasoningEffort);
-      if (!named(model?.id) || !effort) continue;
-      models[model.id] = effort;
+      if (!effort) continue;
+      models[id] = effort;
       if (model.isDefault) first = effort;
     }
-    return { effort: all ?? models[read?.config?.model] ?? first, models };
+    // The daemon keeps it only while the picker lists it, so a model cache written after this answer still counts.
+    const defaultModel = configuredModel ?? listedDefault;
+    return {
+      ...(defaultModel ? { defaultModel } : {}),
+      effort: all ?? (configuredModel && Object.hasOwn(models, configuredModel) ? models[configuredModel] : undefined) ?? first,
+      models,
+    };
   })());
 }
 
@@ -90,29 +102,40 @@ export async function claudeEfforts(bin: string, fallbackIds: string[]): Promise
       child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: id, request: { subtype, ...more } })}\n`);
       return Promise.race([answer, gone.promise]);
     };
-    const applied = async () => named((await ask('get_settings')).response?.applied?.effort);
+    const applied = async () => (await ask('get_settings')).response?.applied;
     return await within(child, (async () => {
       const init = await ask('initialize');
       const listed = init.subtype === 'success' ? init.response?.models : undefined;
+      // Read the model applied at startup before set_model changes it during the effort probes.
+      const settings = await applied();
+      const appliedModel = named(settings?.model);
       const choices: ModelChoice[] = [];
+      const resolvedMatches: string[] = [];
       for (const model of Array.isArray(listed) ? listed : []) {
         const id = named(model?.value);
         const name = named(model?.displayName);
         if (!id || !name || id === 'default' || model.overflow) continue;
+        if (appliedModel && model.resolvedModel === appliedModel) resolvedMatches.push(id);
         const levels = model.supportedEffortLevels;
         const efforts = model.supportsEffort === true && Array.isArray(levels)
           ? levels.filter((level): level is string => CLAUDE_EFFORTS.includes(level)) : [];
         choices.push({ id, name, efforts });
       }
       const ids = choices.length ? choices.map((model) => model.id) : fallbackIds;
-      const effort = await applied();
+      const defaultModel = choices.find((model) => model.id === appliedModel)?.id
+        ?? (resolvedMatches.length === 1 ? resolvedMatches[0] : undefined);
       const models: Record<string, string> = {};
       for (const id of ids) {
         if ((await ask('set_model', { model: id })).subtype !== 'success') continue;
-        const own = await applied();
+        const own = named((await applied())?.effort);
         if (own) models[id] = own;
       }
-      return { effort, models, ...(choices.length ? { choices } : {}) };
+      return {
+        ...(defaultModel ? { defaultModel } : {}),
+        effort: named(settings?.effort),
+        models,
+        ...(choices.length ? { choices } : {}),
+      };
     })());
   } finally {
     fs.rmSync(files, { recursive: true, force: true, maxRetries: 5 });
